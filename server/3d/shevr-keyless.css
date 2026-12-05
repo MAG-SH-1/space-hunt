@@ -1,0 +1,21 @@
+/* t1738 SH+Evr keyless login / ticket panel: plain Xaman payment request (no API). Cyan #00c4e8 · Unbounded + Manrope */
+.kpay{margin:10px auto 6px;max-width:360px;text-align:left;border:1px solid rgba(0,196,232,.45);border-radius:12px;background:linear-gradient(180deg,rgba(0,196,232,.08),rgba(0,196,232,.02));box-shadow:0 0 18px rgba(0,196,232,.12) inset;padding:10px 12px;font:500 12.5px/1.45 "Manrope",system-ui,sans-serif;color:#d6e4f5}
+.kpay[hidden]{display:none!important}
+.kpay .kpH{font:700 10px/1 "Unbounded","Manrope",sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#00c4e8;margin:0 0 8px;padding:0 0 6px;border-bottom:1px solid rgba(0,196,232,.28);display:flex;justify-content:space-between;gap:8px}
+.kpay .kpH .kpT{font:700 10px/1 "JetBrains Mono",monospace;letter-spacing:.04em;color:#9fe8ff}
+.kpay .kpRow{display:grid;grid-template-columns:96px 1fr auto;align-items:center;gap:6px;margin:3px 0}
+.kpay .kpK{font:600 10px/1.2 "Unbounded","Manrope",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:rgba(159,232,255,.75)}
+.kpay .kpV{font:600 12px/1.3 "JetBrains Mono",monospace;color:#e8f7ff;word-break:break-all}
+.kpay .kpV b{color:#00c4e8}
+.kpay button.kpC{font:700 9.5px/1 "Unbounded","Manrope",sans-serif;letter-spacing:.08em;text-transform:uppercase;padding:5px 7px;min-height:0;border-radius:7px;border:1px solid rgba(0,196,232,.55);background:rgba(0,196,232,.10);color:#00c4e8;cursor:pointer}
+.kpay button.kpC:hover{background:rgba(0,196,232,.22)}
+.kpay button.kpC.ok{border-color:#3bf0ae;color:#3bf0ae}
+.kpay .kpN{margin:8px 0 0;font:500 11.5px/1.45 "Manrope",sans-serif;color:rgba(214,228,245,.78)}
+.kpay .kpN b{color:#00c4e8;font-weight:700}
+.kpay .kpA{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;justify-content:center;margin:9px 0 0}
+.kpay .kpA a,.kpay .kpA #authRetry,.kpay .kpA #ticketQrRefresh,.kpay .kpA button{display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex:1 1 auto;margin:0;min-height:44px;padding:0 12px;line-height:normal;border-radius:9px;font:700 10.5px/normal "Unbounded","Manrope",sans-serif;letter-spacing:.08em;text-transform:uppercase;text-decoration:none;text-align:center}
+.kpay .kpA a{border:1.5px solid #00c4e8;color:#00141a;background:#00c4e8}
+.kpay .kpA #authRetry,.kpay .kpA #ticketQrRefresh{background:transparent;color:#00c4e8;border:1.5px solid #00c4e8;box-shadow:none}
+.kpay .kpA #authRetry:hover:not(:disabled),.kpay .kpA #ticketQrRefresh:hover:not(:disabled){background:rgba(0,196,232,.18)}
+#authBox.keyless .box,#ticketBox.keyless .box{border-color:rgba(0,196,232,.6)}
+#authBox.keyless h2,#ticketBox.keyless h2{font-family:"Unbounded","Manrope",sans-serif;color:#00c4e8;letter-spacing:.06em}

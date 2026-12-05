@@ -1,0 +1,7 @@
+title = "space-hunt"
+[extend]
+useDefault = true
+[[allowlists]]
+description = "localStorage key names in the client and an XRPL r-address used as a test fixture (public, not secrets)"
+regexTarget = "match"
+regexes = ['''REFUND_(SEEN|DISMISS)_KEY''', '''AUTH_ALLOWLIST''']

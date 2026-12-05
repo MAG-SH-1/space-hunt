@@ -1,0 +1,469 @@
+{
+  "version": 1,
+  "baseline": {
+    "armor": 100,
+    "weapon": 100,
+    "speed": 100
+  },
+  "notes": "Сумма статов растёт с редкостью, но специализация всегда тянет другую ось вниз. Макс. отклонение одной оси ~+28 у Legendary. Визуальная масса растёт с редкостью.",
+  "rarity": {
+    "common": {
+      "weight": 40,
+      "frame": "#9CA3AF",
+      "label_ru": "Обычный",
+      "mass": 0.85
+    },
+    "uncommon": {
+      "weight": 28,
+      "frame": "#22C55E",
+      "label_ru": "Необычный",
+      "mass": 1
+    },
+    "rare": {
+      "weight": 18,
+      "frame": "#3B82F6",
+      "label_ru": "Редкий",
+      "mass": 1.15
+    },
+    "epic": {
+      "weight": 10,
+      "frame": "#A855F7",
+      "label_ru": "Эпический",
+      "mass": 1.35
+    },
+    "legendary": {
+      "weight": 4,
+      "frame": "#F59E0B",
+      "label_ru": "Легендарный",
+      "mass": 1.55
+    }
+  },
+  "base": {
+    "id": 0,
+    "name": "Needlefly",
+    "name_ru": "Иглокрыл",
+    "rarity": "starter",
+    "rarity_info": {
+      "frame": "#64748B",
+      "label_ru": "Стартовый",
+      "mass": 0.85
+    },
+    "mintable": false,
+    "role": "starter",
+    "armor": 86,
+    "weapon": 88,
+    "speed": 88,
+    "shot": {
+      "id": "pale_twin",
+      "label_ru": "Двойные бледные струи",
+      "style": "twin_stream",
+      "color": "#CFE8FF",
+      "length": 0.7,
+      "shape": "stream"
+    },
+    "sketch": "base-sketches/C-needlefly.jpg",
+    "blurb_ru": "Базовый корабль для воронов без NFT. Тонкий тёмный корпус-игла, прозрачные крылья-обрубки, двойные бледные струи. Не минтится."
+  },
+  "ships": [
+    {
+      "id": 1,
+      "name": "Bonewing",
+      "name_ru": "Костекрыл",
+      "rarity": "uncommon",
+      "role": "balanced",
+      "armor": 104,
+      "weapon": 102,
+      "speed": 106,
+      "shot": {
+        "id": "bone_shard",
+        "label_ru": "Костяные осколки",
+        "style": "short_bolt",
+        "color": "#7EC8FF",
+        "length": 0.55,
+        "shape": "shard"
+      },
+      "sketch": "2ff7315886189c32591cefc081f4f04e3e86bcba6cb60a999cd10fd74bff4e17.jpg",
+      "blurb_ru": "Универсал. Чуть быстрее базы. Короткие синие осколки."
+    },
+    {
+      "id": 2,
+      "name": "Raven Needle",
+      "name_ru": "Игла Ворона",
+      "rarity": "rare",
+      "role": "weapon",
+      "armor": 96,
+      "weapon": 128,
+      "speed": 108,
+      "shot": {
+        "id": "gold_needle",
+        "label_ru": "Золотые иглы",
+        "style": "long_lance",
+        "color": "#FFD700",
+        "length": 1.35,
+        "shape": "needle"
+      },
+      "sketch": "c547eb568929580ff3554649d46558dc82ab20ce1853424c3835fafeed630da4.jpg",
+      "blurb_ru": "Дальний укол. Тонкий корпус — броня ниже."
+    },
+    {
+      "id": 3,
+      "name": "Scarab",
+      "name_ru": "Скарабей",
+      "rarity": "uncommon",
+      "role": "armor",
+      "armor": 118,
+      "weapon": 98,
+      "speed": 92,
+      "shot": {
+        "id": "emerald_orb",
+        "label_ru": "Изумрудные сферы",
+        "style": "orb",
+        "color": "#2DD4BF",
+        "length": 0.4,
+        "shape": "sphere"
+      },
+      "sketch": "3df8da15a282aa9f5698f270c0a2317866b0e5ea526a43931dfbc779a4fb5d20.jpg",
+      "blurb_ru": "Панцирь. Медленнее. Шаровые залпы."
+    },
+    {
+      "id": 4,
+      "name": "Twinfin",
+      "name_ru": "Двухкиль",
+      "rarity": "common",
+      "role": "speed",
+      "armor": 90,
+      "weapon": 96,
+      "speed": 114,
+      "shot": {
+        "id": "twin_violet",
+        "label_ru": "Двойной след",
+        "style": "twin_stream",
+        "color": "#A78BFA",
+        "length": 0.7,
+        "shape": "twin"
+      },
+      "sketch": "b224be30ef2222a9947b9cd4d8918e0f9222fddaf291be64d4e6aa8d48a29581.jpg",
+      "blurb_ru": "Лёгкий курьер. Скорость выше, броня тоньше."
+    },
+    {
+      "id": 5,
+      "name": "Drift Manta",
+      "name_ru": "Дрейф-Манта",
+      "rarity": "uncommon",
+      "role": "speed",
+      "armor": 94,
+      "weapon": 100,
+      "speed": 118,
+      "shot": {
+        "id": "arc_wave",
+        "label_ru": "Дуговая волна",
+        "style": "arc_wave",
+        "color": "#60A5FA",
+        "length": 0.85,
+        "shape": "arc"
+      },
+      "sketch": "8c1ee23fe61e66e89f70c53a641ca93c3838d5abddaa66db0f2fef82370d8c86.jpg",
+      "blurb_ru": "Широкий скат. Быстрый. Мягкая дуга плазмы."
+    },
+    {
+      "id": 6,
+      "name": "Odin Spike",
+      "name_ru": "Шип Одина",
+      "rarity": "epic",
+      "role": "weapon",
+      "armor": 112,
+      "weapon": 142,
+      "speed": 94,
+      "shot": {
+        "id": "rune_ice",
+        "label_ru": "Рунный лёд",
+        "style": "long_lance",
+        "color": "#93C5FD",
+        "length": 1.45,
+        "shape": "spear"
+      },
+      "sketch": "2bc552529375d054b83c12e2f7e91842b28aa51e99c75b99c28024f65cc7bfe6.jpg",
+      "blurb_ru": "Ледяные копья. Мощь высокая, ход тяжёлый."
+    },
+    {
+      "id": 7,
+      "name": "Amber Beetle",
+      "name_ru": "Янтарный Жук",
+      "rarity": "common",
+      "role": "armor",
+      "armor": 112,
+      "weapon": 94,
+      "speed": 90,
+      "shot": {
+        "id": "amber_glob",
+        "label_ru": "Янтарные капли",
+        "style": "orb",
+        "color": "#F59E0B",
+        "length": 0.35,
+        "shape": "drop"
+      },
+      "sketch": "5f54dff1906c3bcb9f06f72d70c903a019477d995668ae938403df4004b48699.jpg",
+      "blurb_ru": "Плотный купол. Медленный. Короткие капли."
+    },
+    {
+      "id": 8,
+      "name": "Ghost Trireme",
+      "name_ru": "Призрачная Трирема",
+      "rarity": "rare",
+      "role": "balanced",
+      "armor": 112,
+      "weapon": 110,
+      "speed": 104,
+      "shot": {
+        "id": "ghost_trail",
+        "label_ru": "Призрачный след",
+        "style": "ghost_trail",
+        "color": "#E0E7FF",
+        "length": 1.1,
+        "shape": "wispy"
+      },
+      "sketch": "1da285a8e18bdb81b7531d1ac905060d0eb66a9e7c4fce910f6b7b991fe0ffb6.jpg",
+      "blurb_ru": "Ровный профиль. Полупрозрачные длинные следы."
+    },
+    {
+      "id": 9,
+      "name": "Hook Fang",
+      "name_ru": "Крюк-Клык",
+      "rarity": "legendary",
+      "role": "weapon",
+      "armor": 126,
+      "weapon": 154,
+      "speed": 88,
+      "shot": {
+        "id": "claw_burst",
+        "label_ru": "Коготь-вспышка",
+        "style": "short_bolt",
+        "color": "#EF4444",
+        "length": 0.5,
+        "shape": "claw"
+      },
+      "sketch": "35586578822c662d00e8fbbe1edd75bf518f000f24ef4e1e7b95e2707f0c080d.jpg",
+      "blurb_ru": "Грозный хищник. Удар сильнейший. Ход тяжёлый."
+    },
+    {
+      "id": 10,
+      "name": "Crystal Lance",
+      "name_ru": "Кристальное Копьё",
+      "rarity": "uncommon",
+      "role": "weapon",
+      "armor": 92,
+      "weapon": 116,
+      "speed": 104,
+      "shot": {
+        "id": "crystal_shard",
+        "label_ru": "Кристальный луч",
+        "style": "long_lance",
+        "color": "#C4B5FD",
+        "length": 1.25,
+        "shape": "crystal"
+      },
+      "sketch": "9f222b42d3b645b0524db57d0b7f21e757c95729a75f5f654f020b3cf7e2d03b.jpg",
+      "blurb_ru": "Острый нос. Длинный кристальный выстрел."
+    },
+    {
+      "id": 11,
+      "name": "Ring Diver",
+      "name_ru": "Кольцевой Ныряльщик",
+      "rarity": "rare",
+      "role": "speed",
+      "armor": 100,
+      "weapon": 108,
+      "speed": 124,
+      "shot": {
+        "id": "plasma_ring",
+        "label_ru": "Плазменные кольца",
+        "style": "ring",
+        "color": "#38BDF8",
+        "length": 0.75,
+        "shape": "ring"
+      },
+      "sketch": "b4efa674f5d85a30a223209fde327c33d7a9458d467091eedfda0db725c1c583.jpg",
+      "blurb_ru": "Быстрый нырок. Кольца энергии вместо болтов."
+    },
+    {
+      "id": 12,
+      "name": "Ember Wasp",
+      "name_ru": "Угольная Оса",
+      "rarity": "common",
+      "role": "weapon",
+      "armor": 88,
+      "weapon": 110,
+      "speed": 102,
+      "shot": {
+        "id": "ember_sting",
+        "label_ru": "Угольные жала",
+        "style": "short_bolt",
+        "color": "#FB923C",
+        "length": 0.45,
+        "shape": "sting"
+      },
+      "sketch": "2005d9e52a85897f32b3a4a116e781cec34a91a8655fd3cb0ec815d09c1f111a.jpg",
+      "blurb_ru": "Хрупкая оса. Короткие огненные уколы."
+    },
+    {
+      "id": 13,
+      "name": "Void Catamaran",
+      "name_ru": "Пустотный Катамаран",
+      "rarity": "rare",
+      "role": "balanced",
+      "armor": 108,
+      "weapon": 114,
+      "speed": 110,
+      "shot": {
+        "id": "dual_orb",
+        "label_ru": "Двойные сферы",
+        "style": "orb",
+        "color": "#C084FC",
+        "length": 0.5,
+        "shape": "dual_sphere"
+      },
+      "sketch": "9b618cd98f21afe9bb12652774b8bb8c4efc690e8e5d1e13fc100b718eb82446.jpg",
+      "blurb_ru": "Два корпуса. Парные пурпурные сферы."
+    },
+    {
+      "id": 14,
+      "name": "Stalker Ray",
+      "name_ru": "Сталкер-Скат",
+      "rarity": "epic",
+      "role": "speed",
+      "armor": 98,
+      "weapon": 116,
+      "speed": 134,
+      "shot": {
+        "id": "hunt_laser",
+        "label_ru": "Охотничий луч",
+        "style": "long_lance",
+        "color": "#F87171",
+        "length": 1.5,
+        "shape": "laser"
+      },
+      "sketch": "9821bbe3685e85a33778f058e474fbccde380c190edb8a9deffe5a6b7e068fc6.jpg",
+      "blurb_ru": "Очень быстрый. Длинный красный луч. Броня средняя."
+    },
+    {
+      "id": 15,
+      "name": "Iron Chrysalis",
+      "name_ru": "Железная Куколка",
+      "rarity": "legendary",
+      "role": "armor",
+      "armor": 158,
+      "weapon": 116,
+      "speed": 94,
+      "shot": {
+        "id": "iron_shell",
+        "label_ru": "Железные снаряды",
+        "style": "shell",
+        "color": "#F08A3C",
+        "length": 0.4,
+        "shape": "shell"
+      },
+      "sketch": "579f4e53111649fd2ea384bfdcdf501b7adec15f75b45f09c08e5397976c70fe.jpg",
+      "blurb_ru": "Танк охоты. Макс. броня. Тяжёлые короткие снаряды."
+    },
+    {
+      "id": 16,
+      "name": "Plasma Arrow",
+      "name_ru": "Плазменная Стрела",
+      "rarity": "common",
+      "role": "speed",
+      "armor": 86,
+      "weapon": 100,
+      "speed": 116,
+      "shot": {
+        "id": "pink_arrow",
+        "label_ru": "Розовая стрела",
+        "style": "long_lance",
+        "color": "#F472B6",
+        "length": 1.2,
+        "shape": "arrow"
+      },
+      "sketch": "e132d9e9364bbbe1a7c88e5d0ff49e33ac388271ab11d59550a9c5b829e758ac.jpg",
+      "blurb_ru": "Лёгкая стрела. Длинный розовый болт. Мало брони."
+    },
+    {
+      "id": 17,
+      "name": "Moon Barnacle",
+      "name_ru": "Лунный Усоног",
+      "rarity": "common",
+      "role": "armor",
+      "armor": 110,
+      "weapon": 92,
+      "speed": 94,
+      "shot": {
+        "id": "moon_blob",
+        "label_ru": "Лунные сгустки",
+        "style": "orb",
+        "color": "#F8FAFC",
+        "length": 0.4,
+        "shape": "blob"
+      },
+      "sketch": "c0df00754d69bf403851da87487d7494ce6d50c52bd0d0906bf24b71bb88978e.jpg",
+      "blurb_ru": "Наросты-щит. Мягкие белые шары."
+    },
+    {
+      "id": 18,
+      "name": "Forked Spear",
+      "name_ru": "Раздвоенное Копьё",
+      "rarity": "rare",
+      "role": "weapon",
+      "armor": 100,
+      "weapon": 126,
+      "speed": 102,
+      "shot": {
+        "id": "fork_spear",
+        "label_ru": "Вилка-копьё",
+        "style": "fork",
+        "color": "#67E8F9",
+        "length": 1.3,
+        "shape": "fork"
+      },
+      "sketch": "e8b1b4b6c14e70d7955ace4cbfe3fee738c8362571a8993dcc38b85714fc3b46.jpg",
+      "blurb_ru": "Два острия. Раздвоенный длинный залп."
+    },
+    {
+      "id": 19,
+      "name": "Softshell",
+      "name_ru": "Мягкий Панцирь",
+      "rarity": "common",
+      "role": "balanced",
+      "armor": 102,
+      "weapon": 98,
+      "speed": 100,
+      "shot": {
+        "id": "green_bubble",
+        "label_ru": "Зелёные пузыри",
+        "style": "orb",
+        "color": "#4ADE80",
+        "length": 0.35,
+        "shape": "bubble"
+      },
+      "sketch": "67c17339ec99521459db7139f37ee0b13f5ab742c48137a7186e2559da8dabde.jpg",
+      "blurb_ru": "Спокойный старт. Короткие зелёные пузыри."
+    },
+    {
+      "id": 20,
+      "name": "Orbit Disc",
+      "name_ru": "Орбитальный Диск",
+      "rarity": "epic",
+      "role": "armor",
+      "armor": 140,
+      "weapon": 110,
+      "speed": 98,
+      "shot": {
+        "id": "orbit_disc",
+        "label_ru": "Орбитальные диски",
+        "style": "ring",
+        "color": "#FB923C",
+        "length": 0.65,
+        "shape": "disc"
+      },
+      "sketch": "3d0e13a7c10ae104010b4dc3e288a328ed1ba16603bc51b50a892ea5a88b4d84.jpg",
+      "blurb_ru": "Массивный диск. Крепкая броня. Оранжевые диски-снаряды."
+    }
+  ]
+}

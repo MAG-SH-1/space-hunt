@@ -1,0 +1,86 @@
+{
+  "v": 1,
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-11-07",
+      "status": "baseline",
+      "description": {
+        "ru": "Исходная точка журнала: действующая тестовая сборка с FAQ для новичков.",
+        "en": "Changelog baseline: the existing test build with the beginner FAQ."
+      }
+    },
+    {
+      "version": "0.1.1",
+      "date": "2026-11-07",
+      "status": "released",
+      "description": {
+        "ru": "Мобильное управление: направление наклона, выравнивание корабля и закрытие QR после подтверждения билета.",
+        "en": "Mobile controls: tilt direction, ship leveling, and closing the QR after ticket confirmation."
+      }
+    },
+    {
+      "version": "0.1.2",
+      "date": "2026-11-07",
+      "status": "released",
+      "description": {
+        "ru": "FAQ: о проекте, банке и мобильных устройствах. Журнал изменений в закрытой аналитике. Фиксация банка и запрет добавления кладов во время охоты.",
+        "en": "FAQ: project, bank funding and mobile devices. Changelog in private analytics. Fixed hunt-start bank and no treasure additions during a hunt."
+      }
+    },
+    {
+      "version": "0.1.3",
+      "date": "2026-11-07",
+      "status": "released",
+      "description": {
+        "ru": "Выхлоп выключается в покое, появляется только при движении, соответствует редкости и усиливается на форсаже; добавлены резервное сенсорное управление и режимы «Авто/Вкл/Выкл».",
+        "en": "Exhaust is off at rest, appears only while moving, matches rarity and intensifies with boost; added fallback touch controls and Auto/On/Off modes."
+      }
+    },
+    {
+      "version": "0.1.4",
+      "date": "2026-11-07",
+      "status": "released",
+      "description": {
+        "ru": "Уточнена геометрия носа и сопел шести NFT-корпусов. Исправлена точка появления отложенной плазмы у текущего носа корабля. Скорость и урон не изменены; при низкой частоте кадров и у наблюдателей отдельные заряды ещё могут отставать.",
+        "en": "Refined nose and nozzle geometry for six NFT hulls. Delayed plasma bolts now originate at the ship’s current nose. Speed and damage are unchanged; at low frame rates and for observers, some bolts may still lag behind."
+      }
+    },
+    {
+      "version": "0.1.5",
+      "date": "2026-11-08",
+      "status": "released",
+      "description": {
+        "ru": "Гироскоп: исправлено направление наклона по вертикали — наклон планшета от себя ведёт корабль вниз, к себе — вверх, при любой ориентации экрана. Остальное управление без изменений.",
+        "en": "Gyro: fixed vertical tilt direction — tilting the tablet away moves the ship down, toward you moves it up, in any screen orientation. Other controls unchanged."
+      }
+    },
+    {
+      "version": "0.1.6",
+      "date": "2026-11-08",
+      "status": "released",
+      "description": {
+        "ru": "Добавлен режим технического обслуживания: предупреждение перед обновлением, запрет новых охот и покупок билетов, завершение текущей охоты и расчётов, затем отдельная страница с проверкой доступности и FAQ.",
+        "en": "Added a maintenance mode: a warning before an update, no new hunts or ticket purchases, the current hunt and its settlements are completed, then a separate page with an availability check and the FAQ."
+      }
+    },
+    {
+      "version": "0.1.7",
+      "date": "2026-11-08",
+      "status": "released",
+      "description": {
+        "ru": "Страница техобслуживания: вместо рисунка корабля теперь показан официальный логотип Space Hunt SH.",
+        "en": "Maintenance page: the ship drawing has been replaced with the official Space Hunt SH logo."
+      }
+    },
+    {
+      "version": "0.1.8",
+      "date": "2026-11-10",
+      "status": "released",
+      "description": {
+        "en": "Shared sector map for all players. The HOME marker clears when autopilot ends. Plasma leaves the ship's nose and keeps its speed. A new Raven License dock appears after the owner's first sign-in. Chat: images; News, Bugs, Hunts & trophies, Ships & NFT, Newbie help; pins, replies, @mentions, reactions, unread, slow mode, reports, and editing your messages. Names are unique. Chat shows who is online or in a hunt. Late Xaman signatures and matching manual payments are credited. The payment screen has Open the request in Xaman, New request, and Payment received. The lobby shows this version.",
+        "ru": "Общая карта сектора для всех игроков. Метка ДОМ снимается по окончании автопилота. Плазма выходит из носа корабля и сохраняет его скорость. Док новой лицензии Raven — после первого входа владельца. Чат: снимки; Новости, Баги, Охоты и трофеи, Корабли и NFT, Помощь новичкам; закрепления, ответы, @-упоминания, реакции, непрочитанное, медленный режим, жалобы и правка своих сообщений. Имена уникальны. В чате видно, кто в сети или в охоте. Поздняя подпись Xaman и ручной платёж засчитываются. На оплате: «Открыть запрос в Xaman», «Новый запрос» и «Оплата получена». В лобби показывается эта версия."
+      }
+    }
+  ]
+}

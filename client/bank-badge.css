@@ -1,0 +1,56 @@
+/* t1929u: drop the vault so its gap to the inner top and bottom rails is equal; size, left, texts and width stay. */
+/* t1928u: drop the text block below the inner top border; height 440u if needed; width 1480 / 600px and vault stay. */
+/* t1927u: large vault shifted right; labels and amounts shift right so bank numbers sit in the middle of the 1480×400 / 600px frame. */
+/* t1926b: revert width to 1480 / 600px; taller 400u frame so text clears the rails; vault stays centred in the measured left bay. */
+/* t1925u: widen whole frame (1680×340, --bw 680); show full left/right ornament; centre vault in measured left bay. */
+/* t1922u: keep text inside the rails; title padded in the plate; vault centred in the left bay. */
+/* t1921u: path 1 hint under gold 0 only; frame 1480×340 so EN/RU text stays inside with padding. */
+/* t1351u: lobby «Космический банк» badge — variant A (wide legendary frame reworked from the Legendary card art). */
+/* t1414u: two prize lines inside the same frame — In this hunt + Bank reserve (next hunt). */
+/* t1416u: prize amounts were centered in the 296–726 band (superseded by t1420). */
+/* t1420u: amounts left-aligned in one column right after the labels; frame widened by
+   stretching only the mid rails (9/5-slice). Corners, crown, bottom diamond and the vault
+   icon keep their proportions. Design width 1360×280 (was 1160×280); --u = bw/1360 so a
+   560px badge is about as tall as the old 470px one. */
+/* column: badge above the panel; safe centering + scroll so the panel is never clipped on short screens */
+#mainMenu{flex-direction:column;justify-content:flex-start;overflow-y:auto;overscroll-behavior:contain}
+#mainMenu>.box{flex:none;margin-bottom:auto}
+#bankBadge{--bw:min(600px,96vw);--u:calc(var(--bw) / 1480);position:relative;flex:none;box-sizing:border-box;width:var(--bw);height:calc(var(--u) * 440);margin:auto 0 calc(var(--u) * 16);background:none;pointer-events:none;user-select:none;-webkit-user-select:none;color:#e1f0f5;line-height:1;text-align:left}
+#bankBadge[hidden]{display:none!important}
+#bankBadge .bbFrameMid,#bankBadge .bbFrameL,#bankBadge .bbFrameR,#bankBadge .bbFrameC{position:absolute;top:0;bottom:0;pointer-events:none;z-index:0}
+#bankBadge .bbFrameMid{left:calc(var(--u) * 148);right:calc(var(--u) * 148);background:url(icons/bank-frame-rails.webp?v=t1420-bankwide-v1) 0 0 / auto 100% repeat-x}
+#bankBadge .bbFrameL{left:0;width:calc(var(--u) * 149);background:url(icons/bank-frame-a.webp?v=t1351-bank-v1) left center / auto 100% no-repeat}
+#bankBadge .bbFrameR{right:0;width:calc(var(--u) * 149);background:url(icons/bank-frame-a.webp?v=t1351-bank-v1) right center / auto 100% no-repeat}
+#bankBadge .bbFrameC{left:50%;width:calc(var(--u) * 600);transform:translateX(-50%);background:url(icons/bank-frame-a.webp?v=t1351-bank-v1) center / auto 100% no-repeat}
+#bankBadge .bbTitle,#bankBadge .bbIcon,#bankBadge .bbHuntLab,#bankBadge .bbAmt,#bankBadge .bbHuntMeta,#bankBadge .bbHint,#bankBadge .bbRule,#bankBadge .bbResLab,#bankBadge .bbResAmt,#bankBadge .bbResCap,#bankBadge .bbLive{z-index:1}
+#bankBadge .bbTitle{position:absolute;left:50%;top:calc(var(--u) * 75);transform:translate(-50%,-50%);font:700 calc(var(--u) * 20 * var(--tfs, 1))/1 var(--font-display);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;color:#ffd682;text-shadow:0 0 6px rgba(255,150,30,.45)}
+#bankBadge .bbIcon{position:absolute;left:calc(var(--u) * 160);top:calc(var(--u) * 136);width:calc(var(--u) * 210);height:calc(var(--u) * 210);background:url(icons/bank-vault.webp?v=t1351-bank-v1) center/contain no-repeat}
+#bankBadge .bbHuntLab{position:absolute;left:calc(var(--u) * 400);top:calc(var(--u) * 194);transform:translateY(-50%);font:700 max(8px,calc(var(--u) * 20))/1 "Manrope",var(--font-ui);letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;color:#ffd682}
+#bankBadge .bbAmt{position:absolute;left:var(--numX,calc(var(--u) * 690));top:calc(var(--u) * 226);transform:translateY(-50%);display:flex;align-items:baseline;justify-content:flex-start;gap:calc(var(--u) * 14);white-space:nowrap}
+#bankBadge .bbNum{--fs:1;font:800 calc(var(--u) * 72 * var(--fs))/1.05 var(--font-display);font-variant-numeric:tabular-nums;letter-spacing:-.01em;background:linear-gradient(180deg,#ffecaa 0%,#f6b83e 45%,#c87a1a 62%,#ffc860 100%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 calc(var(--u) * 8) rgba(255,150,30,.55)) drop-shadow(0 1px 0 rgba(70,40,8,.9))}
+#bankBadge .bbUnit{font:700 calc(var(--u) * 30 * max(.8,var(--fs,1)))/1 var(--font-display);color:#e1f0f5;letter-spacing:.02em}
+#bankBadge .bbHuntMeta{position:absolute;left:var(--capX,calc(var(--u) * 920));top:calc(var(--u) * 226);transform:translateY(-50%);font:600 max(7px,calc(var(--cfs, 1) * max(8.5px, calc(var(--u) * 22))))/1 "Manrope",var(--font-ui);color:#96afb9;white-space:nowrap}
+#bankBadge .bbRule{position:absolute;left:calc(var(--u) * 400);top:calc(var(--u) * 312);width:calc(100% - var(--u) * 561);height:1px;background:linear-gradient(90deg,rgba(0,196,232,.55),rgba(255,214,130,.28) 55%,transparent);pointer-events:none}
+#bankBadge .bbResLab{position:absolute;left:calc(var(--u) * 400);top:calc(var(--u) * 338);transform:translateY(-50%);font:700 max(8px,calc(var(--u) * 18))/1 "Manrope",var(--font-ui);letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;color:#8ad7e8}
+#bankBadge .bbResAmt{position:absolute;left:var(--numX,calc(var(--u) * 690));top:calc(var(--u) * 338);transform:translateY(-50%);display:flex;align-items:baseline;justify-content:flex-start;gap:calc(var(--u) * 8);white-space:nowrap}
+#bankBadge .bbResNum{font:800 calc(var(--u) * 34 * var(--rfs,1))/1 var(--font-display);font-variant-numeric:tabular-nums;letter-spacing:-.01em;color:#00c4e8;filter:drop-shadow(0 0 calc(var(--u) * 6) rgba(0,196,232,.45))}
+#bankBadge .bbResUnit{font:700 calc(var(--u) * 20 * var(--rfs,1))/1 var(--font-display);color:#9fe8ff;letter-spacing:.02em}
+#bankBadge .bbResCap{position:absolute;left:var(--capX,calc(var(--u) * 920));top:calc(var(--u) * 338);transform:translateY(-50%);font:600 max(7px,calc(var(--cfs, 1) * max(8.5px, calc(var(--u) * 22))))/1 "Manrope",var(--font-ui);color:#96afb9;white-space:nowrap}
+#bankBadge .bbLive{position:absolute;left:auto;right:calc(var(--u) * 161);top:calc(var(--u) * 194);transform:translateY(-50%);display:flex;align-items:center;gap:calc(var(--u) * 10);font:800 max(10px,calc(var(--u) * 26))/1 "Manrope",var(--font-ui);color:#00c4e8;white-space:nowrap}
+#bankBadge .bbLive::before{content:"";flex:none;width:max(6px,calc(var(--u) * 16));height:max(6px,calc(var(--u) * 16));border-radius:50%;background:#96f5ff;box-shadow:0 0 calc(var(--u) * 12) rgba(0,196,232,.85);animation:bbPulse 2s ease-in-out infinite}
+#bankBadge.stale .bbLive{color:#6f8794}
+#bankBadge.stale .bbLive::before{background:#55687a;box-shadow:none;animation:none}
+#bankBadge.stale .bbResNum,#bankBadge.stale .bbResUnit{color:#6f8794;filter:none}
+@keyframes bbPulse{0%,100%{opacity:1}50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){#bankBadge .bbLive::before{animation:none}}
+
+#bankBadge .bbHint{position:absolute;left:var(--numX,calc(var(--u) * 690));top:calc(var(--u) * 290);transform:translateY(-50%);font:600 max(8px,calc(var(--u) * 18 * var(--hfs, 1)))/1.2 "Manrope",var(--font-ui);letter-spacing:.02em;color:#d7c089;text-shadow:0 0 8px rgba(255,180,60,.18);white-space:nowrap;max-width:calc(100% - var(--numX, calc(var(--u) * 690)) - var(--u) * 170);overflow:hidden;pointer-events:none}
+#bankBadge .bbHint[hidden]{display:none!important}
+/* Short screens: keep using 96vw; do not shrink below ~400px when the viewport is wider,
+   so RU captions and 12,345 still fit. Height stays milder than the old 300px badge because
+   the new aspect is wider (280/1360 vs 280/1160). */
+@media (max-height:740px){#bankBadge{--bw:min(560px,96vw)}}
+@media (max-height:600px){#bankBadge{--bw:min(520px,96vw)}}
+
+/* t2560 bug5: no separate 'Next hunt pool' row */
+#bankBadge .bbResLab,#bankBadge .bbResAmt,#bankBadge .bbResCap{display:none !important}

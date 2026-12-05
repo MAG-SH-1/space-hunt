@@ -1,0 +1,14 @@
+{
+  "name": "space-hunt-hooks",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build:bank": "./build.sh live/bank-hook-v076",
+    "test": "for n in legacy/bank-hook-v073 legacy/bank-hook-v074 live/roster-hook-v7; do OPT=-O2 ./build.sh $n; done && node test/test-roster-v7-backup.mjs"
+  },
+  "dependencies": {
+    "ripple-address-codec": "^5.0.1",
+    "ripple-binary-codec": "^1.11.0"
+  }
+}

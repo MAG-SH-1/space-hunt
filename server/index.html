@@ -1,0 +1,94 @@
+<!DOCTYPE html><html lang="en"><head><script src="/locales/runtime.js?v=t1126-v1"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title data-i18n="m1024">Space Hunt — MVP (Elite-style generation)</title>
+<style>
+  :root { --bg:#0b0f1a; --panel:#141a2b; --line:#2a3350; --txt:#dfe6ff; --dim:#8a96b8; --gold:#ffcc4d; --red:#ff5d6c; --green:#4dd68c; --blue:#5aa9ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:radial-gradient(ellipse at top,#16203a,var(--bg)); color:var(--txt); font:14px/1.4 system-ui,sans-serif; min-height:100vh; }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  header h1 { font-size:18px; margin:0 12px 0 0; }
+  header .dim { color:var(--dim); font-size:12px; }
+  main { display:grid; grid-template-columns:minmax(320px,520px) minmax(280px,1fr); gap:16px; padding:16px; }
+  @media (max-width:820px){ main{ grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .panel h2 { font-size:14px; margin:0 0 8px; color:var(--blue); text-transform:uppercase; letter-spacing:.05em; }
+  #map { position:relative; width:100%; aspect-ratio:2/1; background:#070b17; border:1px solid var(--line); border-radius:8px; overflow:hidden;
+    background-image:linear-gradient(#13203d 1px,transparent 1px),linear-gradient(90deg,#13203d 1px,transparent 1px); background-size:12.5% 25%; }
+  .cell { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; border:1px solid transparent; background:transparent; cursor:pointer; padding:0; display:flex; align-items:center; justify-content:center; }
+  .cell:hover { border-color:var(--blue); z-index:2; }
+  .cell.sel { border-color:#fff; z-index:3; }
+  .cell.looted { opacity:.35; }
+  .cell .dot { width:8px; height:8px; border-radius:50%; }
+  .cell .c { position:absolute; left:14px; top:-6px; font-size:10px; font-weight:600; color:var(--gold); pointer-events:none; }
+  .cell .n { position:absolute; left:14px; top:6px; font-size:10px; color:#cfe0ff; white-space:nowrap; pointer-events:none; text-shadow:0 0 3px #000; }
+  .stats { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; }
+  .stats b { color:var(--gold); }
+  .hpbar { height:10px; background:#222a44; border-radius:5px; overflow:hidden; margin:6px 0; }
+  .hpbar i { display:block; height:100%; background:var(--green); }
+  button { background:#1f2a48; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; }
+  button:hover:not(:disabled) { border-color:var(--blue); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.primary { background:#2b4dbb; }
+  button.danger { background:#5a1f2a; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  #log { max-height:220px; overflow:auto; font-size:12px; color:var(--dim); }
+  #log div { padding:2px 0; border-bottom:1px dashed #222a44; }
+  .win { color:var(--green); } .lose { color:var(--red); } .gold { color:var(--gold); }
+  .ship { border:1px solid var(--line); border-radius:8px; padding:8px; margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .side { display:flex; flex-direction:column; gap:16px; }
+  #overlay { position:fixed; inset:0; background:rgba(0,0,0,.7); display:none; align-items:center; justify-content:center; }
+  #overlay .panel { max-width:420px; width:90%; }
+  input[type=date] { background:#10162a; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span data-i18n="m1025">🛸 Space Hunt</span></h1>
+  <label><span data-i18n="m1026">Universe date (UTC): </span><input type="date" id="date"></label>
+  <button id="regen"><span data-i18n="m1027">Generate</span></button>
+  <span class="dim" id="seedinfo"></span>
+  <span class="dim"><span data-i18n="m1028">MVP · no payments · virtual coins</span></span>
+</header>
+<main>
+  <section class="panel">
+    <h2><span data-i18n="m1029">Daily galactic map · 64 systems</span></h2>
+    <div id="map"></div>
+    <div class="dim" style="margin-top:8px"><span data-i18n="m1030">Elite-style map: x = s1_hi, y = s0_hi&gt;&gt;1. Edges wrap (torus). Numbers show coins; color shows guard strength; dim systems have been looted.</span></div>
+  </section>
+  <section class="side">
+    <div class="panel">
+      <h2><span data-i18n="m1031">Ship</span></h2>
+      <div class="stats" id="shipstats"></div>
+      <div class="hpbar"><i id="hpbar"></i></div>
+      <div id="flywarn" class="lose"></div>
+    </div>
+    <div class="panel">
+      <h2><span data-i18n="m1032">Planet</span></h2>
+      <div id="planet" class="dim"><span data-i18n="m1033">Select a planet on the map.</span></div>
+      <div class="row"><button class="primary" id="attack" disabled=""><span data-i18n="m1034">Attack</span></button></div>
+    </div>
+    <div class="panel">
+      <h2><span data-i18n="m1035">Galactic shop</span></h2>
+      <div class="row"><button id="repair"><span data-i18n="m0407">Repair</span></button></div>
+      <div id="shop"></div>
+    </div>
+    <div class="panel">
+      <h2><span data-i18n="m1036">Ship's log</span></h2>
+      <div id="log"></div>
+      <div class="row"><button class="danger" id="end"><span data-i18n="m1037">End session</span></button></div>
+    </div>
+  </section>
+</main>
+<div id="overlay"><div class="panel">
+  <h2><span data-i18n="m1038">Session results</span></h2>
+  <div id="summary" class="stats"></div>
+  <p class="dim"><span data-i18n="m1039">MVP: no payouts. A future version pays a positive balance when you leave.</span></p>
+  <div class="row"><button class="primary" id="restart"><span data-i18n="m1040">New session</span></button></div>
+</div></div>
+<script src="gen.js"></script>
+<script src="game.js"></script>
+
+
+</body></html>

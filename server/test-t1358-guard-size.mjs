@@ -1,0 +1,21 @@
+// t1358u: CPU-only. Wardspike (treasure + roaming guards) box diagonal = 17.27 (rare median t1352) by hullBox() rules;
+// hit sphere 14.38 keeps the old radius / half-diagonal ratio (9 / 5.405); server and client use the same radius.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+globalThis.document ??= { createElement: () => { const ctx = new Proxy({}, { get: (t,k)=> k==='createRadialGradient'||k==='createLinearGradient'||k==='createPattern' ? ()=>({addColorStop(){}}) : k==='getImageData'? ()=>({data:new Uint8ClampedArray(4)}) : k==='measureText'?()=>({width:1}) : (typeof k==='string'? (t[k]??(()=>{})) : undefined), set:(t,k,v)=>{t[k]=v;return true;} }); return { width:0, height:0, getContext: () => ctx, style:{} }; } };
+const threeUrl=new URL('./3d/vendor/three.module.js',import.meta.url).href, THREE=await import(threeUrl);
+const fix=s=>s.replace(/from 'three'/g,`from '${threeUrl}'`);
+const nftUrl='data:text/javascript;base64,'+Buffer.from(fix(readFileSync(new URL('./3d/nft-ships.js',import.meta.url),'utf8'))).toString('base64');
+const G=await import('data:text/javascript;base64,'+Buffer.from(fix(readFileSync(new URL('./3d/guard-ships.js',import.meta.url),'utf8')).replace("from './nft-ships.js'",`from '${nftUrl}'`)).toString('base64'));
+const g=G.guardMesh(), root=new THREE.Group(); root.add(g); root.updateWorldMatrix(true,true);
+const inv=root.matrixWorld.clone().invert(), box=new THREE.Box3(), t=new THREE.Box3(), M=new THREE.Matrix4();
+(function walk(o){for(const c of o.children){if(!c.visible||c.userData.fxOnly)continue;if(c.isMesh&&!c.isSprite&&c.geometry){if(!c.geometry.boundingBox)c.geometry.computeBoundingBox();t.copy(c.geometry.boundingBox).applyMatrix4(M.multiplyMatrices(inv,c.matrixWorld));box.union(t);}walk(c);}})(root);
+const s=box.getSize(new THREE.Vector3()), D=s.length();
+assert.ok(Math.abs(D-G.GUARD_DIAG)<1e-6,`guard diag ${D}`); assert.equal(G.GUARD_DIAG,17.27);
+assert.ok(Math.abs(s.z/s.x-8.5/4.888823334903304)<1e-6,'Wardspike proportions changed');
+assert.ok(Math.abs(G.GUARD_HIT_R/(D/2)-9/(10.81022565847396/2))<0.001,'hit sphere padding ratio');
+const hc=readFileSync(new URL('./hunt-combat.mjs',import.meta.url),'utf8'), mj=readFileSync(new URL('./3d/main.js',import.meta.url),'utf8');
+assert.ok(hc.includes('const GUARD_HIT_R=14.38;')&&(hc.match(/<=GUARD_HIT_ZONE\)/g)||[]).length===2&&hc.includes('const GUARD_HIT_ZONE=GUARD_HIT_R*(C.HIT_ZONE_MULT||1);')/*t1364u: зона ×2*/&&!/segmentDistance\([^)]*\)<=9\)/.test(hc),'server guard sphere');
+assert.ok(mj.includes('GUARD_HIT = GUARD_HIT_R')&&mj.includes("import { guardMesh, GUARD_HIT_R } from './guard-ships.js"),'client guard sphere');
+assert.equal(G.GUARD_HIT_R,14.38);
+console.log(`PASS t1358 Wardspike ${s.z.toFixed(2)}×${s.x.toFixed(2)}×${s.y.toFixed(2)} diag ${D.toFixed(2)}; hit sphere ${G.GUARD_HIT_R} client=server`);

@@ -1,0 +1,56 @@
+{
+ "v": 1,
+ "from": "stub",
+ "at": "1970-01-01T00:00:00.000Z",
+ "version": {
+  "version": "0.0.0",
+  "date": "1970-01-01",
+  "network": "mainnet",
+  "releases": []
+ },
+ "leaders": {
+  "ok": true,
+  "source": "seed",
+  "total": 0,
+  "sort": "unloaded",
+  "rows": []
+ },
+ "dockNames": {
+  "v": 1,
+  "at": 0,
+  "names": {}
+ },
+ "tickets": {
+  "live": false,
+  "liveWanted": false,
+  "missing": [],
+  "network": "mainnet",
+  "networkId": 21337,
+  "rpc": "https://xahau.network",
+  "pool": null,
+  "price": 10,
+  "ticketDrops": "10000000",
+  "dropsPerCoin": "1000000",
+  "xumm": true,
+  "settlement": "payment",
+  "memo": false,
+  "evernode": false
+ },
+ "bank": {
+  "pool": 0,
+  "dead": 0,
+  "carried": 0,
+  "queued": 0,
+  "released": 0,
+  "voided": 0,
+  "lastLedger": 0,
+  "nextIn": null,
+  "model": "session"
+ },
+ "huntRoom": null,
+ "licenses": {
+  "ok": true,
+  "count": 0,
+  "licenses": []
+ }
+}

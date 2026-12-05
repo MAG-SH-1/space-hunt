@@ -1,0 +1,74 @@
+/* t1572u: Fair Play public page, layout B */
+#fairPlayBox{position:fixed;inset:0;z-index:80;padding:12px;box-sizing:border-box;background:rgba(3,8,15,.94)}
+#fairPlayBox[hidden]{display:none}
+#fairPlayBox:not([hidden]){display:flex;align-items:center;justify-content:center}
+#fairPlayBox>.mfWrap{width:min(1180px,100%)}
+#fairPlayBox .fpPanel{display:flex;flex-direction:column;width:100%;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);box-sizing:border-box;text-align:left;overflow:hidden;padding:28px 32px 24px}
+#fairPlayBox .fpHead{display:flex;align-items:flex-start;gap:14px;margin:0 28px 8px 0}
+#fairPlayBox .fpHead .ico{width:40px;height:40px;color:var(--xh-cta,#00c4e8);flex:none;filter:drop-shadow(0 0 8px rgba(0,196,232,.35))}
+#fairPlayBox .fpHead h2{margin:0;font:700 26px/1.15 var(--font-display),Unbounded,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--xh-cta,#00c4e8)}
+#fairPlayBox .fpPromise{margin:8px 0 0;font:500 16px/1.5 var(--font-ui),Manrope,sans-serif;color:var(--xh-text,#e8f4f6);max-width:46rem}
+#fairPlayBox .fpClose{position:absolute;top:18px;right:22px;z-index:8;background:none;border:1px solid var(--xh-line,#2d3e44);color:var(--xh-dim,#8aa0a8);border-radius:8px;padding:6px 10px;font:600 12px var(--font-display),Unbounded,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:.4em;min-height:36px}
+#fairPlayBox .fpBody{min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 8px 4px 0;scrollbar-color:var(--xh-cta,#00c4e8) #0b1a1e}
+#fairPlayBox .fpSec{margin:0 0 18px}
+#fairPlayBox .fpSec h3{display:flex;align-items:center;gap:.5em;margin:0 0 10px;font:700 12px/1.2 var(--font-display),Unbounded,sans-serif;letter-spacing:.10em;text-transform:uppercase;color:var(--xh-cta,#00c4e8)}
+#fairPlayBox .fpSec p,#fairPlayBox .fpSec li{font:400 14px/1.55 Manrope,var(--font-ui),sans-serif;color:var(--xh-text,#e8f4f6)}
+#fairPlayBox .fpSec ul{margin:0;padding:0 0 0 1.15em}
+#fairPlayBox .fpSec li{margin:0 0 6px}
+#fairPlayBox .fpGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px 24px}
+#fairPlayBox .fpCards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0}
+#fairPlayBox .fpCard{background:rgba(15,35,40,.86);border:1px solid var(--xh-line2,#1c2d32);border-radius:10px;padding:10px 12px;min-width:0}
+#fairPlayBox .fpCard .k{display:block;font:600 10px/1.3 var(--font-display),Unbounded,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--xh-dim,#8aa0a8);margin-bottom:4px}
+#fairPlayBox .fpCard .v{font:700 20px/1.2 "Space Mono",ui-monospace,monospace;color:#fff;overflow-wrap:anywhere}
+#fairPlayBox .fpCard .v.mid{font-size:15px}
+#fairPlayBox .fpCard .v.addr{font-size:13px}
+#fairPlayBox .fpCard .s{display:block;margin-top:3px;font:12px/1.35 Manrope,sans-serif;color:var(--xh-dim,#8aa0a8)}
+#fairPlayBox .fpCard a,#fairPlayBox .fpWal a,#fairPlayBox .fpTable a{color:var(--xh-cta,#00c4e8);text-decoration:none;font:600 12px var(--font-ui),Manrope,sans-serif}
+#fairPlayBox a:hover{color:var(--xh-cta-hov,#33d3f0);text-decoration:underline}
+#fairPlayBox .fpTableWrap{overflow-x:auto;border:1px solid var(--xh-line2,#1c2d32);border-radius:10px}
+#fairPlayBox table.fpTable{width:100%;border-collapse:collapse;font:12px/1.4 "Space Mono",ui-monospace,monospace}
+#fairPlayBox table.fpTable th{text-align:left;padding:8px 10px;background:#0b1a20;color:var(--xh-dim,#8aa0a8);font-weight:600;font-family:var(--font-display),Unbounded,sans-serif;letter-spacing:.04em;font-size:11px;text-transform:uppercase}
+#fairPlayBox table.fpTable td{padding:8px 10px;border-top:1px solid var(--xh-line2,#1c2d32);color:var(--xh-text,#e8f4f6)}
+#fairPlayBox .fpWallets{display:grid;gap:8px}
+#fairPlayBox .fpWal{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;padding:10px 12px;border:1px solid var(--xh-line2,#1c2d32);border-radius:10px;background:rgba(5,13,16,.55)}
+#fairPlayBox .fpWal .lab{font:600 11px var(--font-display),Unbounded,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--xh-dim,#8aa0a8);min-width:7rem;flex:none}
+#fairPlayBox .fpWal code{font:13px "Space Mono",ui-monospace,monospace;color:var(--xh-text,#e8f4f6);overflow-wrap:anywhere}
+#fairPlayBox .fpWal .hint{flex:1 0 100%;margin:0;font:12px/1.35 Manrope,sans-serif;color:var(--xh-dim,#8aa0a8)}
+#fairPlayBox .fpWarn{margin:10px 0 0;padding:10px 12px;border:1px solid rgba(0,196,232,.35);border-radius:10px;background:rgba(0,196,232,.06);font:600 14px/1.45 var(--font-ui),Manrope,sans-serif;color:var(--xh-text,#e8f4f6)}
+#fairPlayBox .fpStatus{flex:none;min-height:1.3em;font-size:12px;line-height:1.35;margin:8px 0 0;color:var(--xh-dim,#8aa0a8)}
+#fairPlayBox :focus-visible{outline:2px solid var(--xh-cta,#00c4e8);outline-offset:3px}
+@media (max-width:900px){#fairPlayBox .fpGrid,#fairPlayBox .fpCards{grid-template-columns:1fr}#fairPlayBox .fpPanel{padding:22px 16px 18px}}
+
+#summary #sumtxt .sumVerify{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin:0 0 12px;font:700 14px/1.3 var(--font-display),Unbounded,sans-serif;letter-spacing:.03em;color:var(--xh-cta,#00c4e8);text-decoration:none}
+#summary #sumtxt .sumVerify[href]:hover{color:var(--xh-cta-hov,#33d3f0);text-decoration:underline}
+#summary #sumtxt .sumVerify:not([href]){color:var(--xh-dim,#8aa0a8);font-weight:600;cursor:default}
+#summary #sumtxt .sumPayout{margin:0 0 4px}
+
+/* t1575u: Fair Play title + shield = cosmic bank title gold #ffd682; button border stays cyan */
+#mainMenu .items button#mmFairPlay{color:#ffd682;text-shadow:0 0 6px rgba(255,150,30,.45)}
+#mainMenu .items button#mmFairPlay svg.ico{color:#ffd682}
+#fairPlayBox .fpHead .ico{color:#ffd682;filter:drop-shadow(0 0 8px rgba(255,150,30,.45))}
+#fairPlayBox .fpHead h2{color:#ffd682;text-shadow:0 0 6px rgba(255,150,30,.45)}
+
+/* t1578u: palette sketches 1–5; raven untouched; gold matches bank title #ffd682 */
+#fairPlayBox .fpSec h3{color:#8aa0a8}
+#fairPlayBox .fpCard .v:not(.mid):not(.addr){color:#ffd682;text-shadow:0 0 6px rgba(255,150,30,.35)}
+#fairPlayBox .fpCard #fpPaid24,#fairPlayBox .fpCard .s.amt{color:#ffd682}
+#fairPlayBox table.fpTable td.amt,#fairPlayBox table.fpTable tbody td:nth-child(3){color:#ffd682;font-weight:700}
+#fairPlayBox li[data-i18n="fair.refundHold"]{color:#ffd682}
+#summary #sumtxt .sumVerify,#summary #sumtxt .sumVerify[href]{color:#ffd682}
+#summary #sumtxt .sumVerify[href]:hover{color:#ffe7a8;text-decoration:underline}
+#mainMenu .items button.mmLobby:not(#mmFairPlay){color:#8aa0a8}
+#mainMenu .items button.mmLobby:not(#mmFairPlay) svg.ico{color:#8aa0a8}
+#mainMenu .items button.mmHelp{color:#8aa0a8}
+#mainMenu .mmLinks button#mmStats{color:#8aa0a8}
+#ticketBox .ticketPrice{font:800 28px/1.1 Unbounded,var(--font-display),sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.02em;color:#ffd682;text-shadow:0 0 6px rgba(255,150,30,.35);margin:8px 0 10px}
+#ticketBox .ticketPrice[hidden]{display:none!important}
+#ticketBox .ticketTimer.gold,#ticketBox .ticketTimer.gold b{color:#00c4e8}
+#ticketBox .ticketTimer.red,#ticketBox .ticketTimer.red b{color:#ff5a6a}
+#ticketBox[data-state="paid"] #ticketText{color:#00c940}
+#sectorFullBox .refundAmt{color:#ffd682;font-weight:800;text-shadow:0 0 6px rgba(255,150,30,.35)}
+#sectorFullBox[data-refund-tone="ok"] #sectorFullStatus{color:#00c940}
+#sectorFullBox[data-refund-tone="warn"] #sectorFullStatus{color:#ffd682}
+#sectorFullBox[data-refund-tone="err"] #sectorFullStatus{color:#ff5a6a}
+#deathBox h2,#deathBox .dzTitle{color:#ff5a6a}

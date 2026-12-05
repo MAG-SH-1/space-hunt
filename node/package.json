@@ -1,0 +1,26 @@
+{
+ "name": "sh-evr-cluster-node",
+ "version": "0.4.0",
+ "private": true,
+ "type": "module",
+ "description": "SH+Evr cluster node: deterministic live-rules hunt (game/hunt-core.mjs), WebSocket/TLS node mesh with node-key auth, leader election, majority-signed bank result, lease memo encryption, phase 3: lobby/tickets from the bank hook, player gateway, relayer (local sign, mainnet submit disabled), roster notice delivery, phase 4: cluster opens sessions and adds the treasure itself (O/B/K/F by node majority), browser adapter (client/), per-host TLS option",
+ "scripts": {
+  "test": "node test/live-rows.test.mjs && node test/lease-ops.test.mjs && node test/join-standby.test.mjs && node test/autolease.test.mjs && node test/failover.test.mjs && node test/tamper.test.mjs && node test/picker.test.mjs && node test/roster-notice.test.mjs && node test/relayer.test.mjs && node test/notice.test.mjs && node test/ops.test.mjs && node test/client.test.mjs && node test/hunt-5node.test.mjs && node test/hunt-live-diff.test.mjs && node test/presence.test.mjs && node test/net-5proc.test.mjs && node test/play-5proc.test.mjs",
+  "test:quick": "node test/live-rows.test.mjs && node test/lease-ops.test.mjs && node test/join-standby.test.mjs && node test/autolease.test.mjs && node test/failover.test.mjs && node test/tamper.test.mjs && node test/picker.test.mjs && node test/roster-notice.test.mjs && node test/relayer.test.mjs && node test/notice.test.mjs && node test/ops.test.mjs && node test/client.test.mjs && node test/hunt-5node.test.mjs && node test/hunt-live-diff.test.mjs && node test/presence.test.mjs",
+  "live-ref": "bash scripts/make-live-ref.sh",
+  "xver": "node scripts/xver-check.mjs",
+  "test:play": "node test/play-5proc.test.mjs",
+  "test:ops": "node test/ops.test.mjs",
+  "test:client": "node test/client.test.mjs",
+  "test:presence": "node test/presence.test.mjs"
+ },
+ "dependencies": {
+  "bson": "^4.5.3",
+  "hotpocket-js-client": "^0.5.7",
+  "libsodium-wrappers": "^0.7.15",
+  "ripple-address-codec": "^5.0.1",
+  "ripple-binary-codec": "^1.11.0",
+  "ripple-keypairs": "^1.1.0",
+  "ws": "^8.23.0"
+ }
+}

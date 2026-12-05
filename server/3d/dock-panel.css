@@ -1,0 +1,31 @@
+/* t1372u: home-dock / extract card — adopted menu frame + typography.
+   Reuses t1368 menu-frame-cyan / menu-gem-cyan (variables from menu-frames.css).
+   Full menu-frame thickness (31.5px), not the half-thickness t1367 chip.
+   Does not restyle #hudLite or the gold bank badge. */
+#dockWrap{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:none;z-index:7;min-width:0;pointer-events:none;overflow:visible}
+#dockWrap.isOn{display:block}
+#dockWrap>.panel,#dockWrap>#dock{position:relative;left:auto;bottom:auto;transform:none;display:block;min-width:320px;width:max-content;max-width:min(720px,calc(100vw - 48px));margin:0;pointer-events:auto;overflow:visible;border-color:transparent;padding:14px 18px 16px;font-family:"Manrope",var(--font-ui),system-ui,sans-serif;font-weight:600;font-size:13px;line-height:1.45;color:var(--xh-text,#e8f4f6)}
+/* ornamental frame + gems on the outer wrapper so scrolling/overflow never clips them */
+#dockWrap{box-sizing:border-box}
+#dockWrap::before{content:"";position:absolute;inset:-7px;box-sizing:border-box;border:31.5px solid transparent;border-image:var(--mf-frame) 63 / 31.5px / 0 stretch;pointer-events:none;z-index:5;filter:drop-shadow(0 0 5px rgba(0,196,232,.28))}
+#dockWrap::after{content:"";position:absolute;left:50%;top:-9.5px;bottom:-9.5px;width:25px;transform:translateX(-50%);background:var(--mf-gem) center top/25px 19px no-repeat,var(--mf-gem) center bottom/25px 19px no-repeat;pointer-events:none;z-index:6}
+html body #dockWrap>#dock,html body #dockWrap .panel{border-color:transparent!important}
+#dock .dockTitle{font-family:"Manrope",var(--font-ui),sans-serif;font-weight:700;color:var(--xh-cta,#00c4e8);letter-spacing:.01em}
+#dock .dockLine{font-family:"Manrope",var(--font-ui),sans-serif;font-weight:600;color:var(--xh-text,#e8f4f6)}
+#dock .dockNum,#dock .gold,#dock .dockCost{font-family:"Unbounded",var(--font-display),sans-serif;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+#dock .gold,#dock .gold .dockNum,#dock .dockCost{color:var(--xh-gold,#ffd75a)}
+#dock .dockExtract{font-family:"Manrope",var(--font-ui),sans-serif;font-weight:600;color:var(--xh-gold,#ffd75a)}
+#dock .dim{font-family:"Manrope",var(--font-ui),sans-serif;color:var(--xh-dim,#8aa0a8)}
+#dock button{font-family:"Manrope",var(--font-ui),sans-serif;font-weight:600;font-size:13px}
+#dock button .dockNum,#dock button .gold,#dock button .dockCost{font-family:"Unbounded",var(--font-display),sans-serif;font-weight:700}
+#dock button.warn{font-family:"Manrope",var(--font-ui),sans-serif;font-weight:700}
+#dock svg.ico{display:inline-block;width:1.1em;height:1.1em;vertical-align:-.18em;flex:none}
+#dock .gold svg.ico,#dock .dockCost svg.ico,#dock button .gold svg.ico{color:inherit;width:0.95em;height:0.95em;vertical-align:-.14em;margin-right:.12em}
+/* hide wrapper with the card in cloak / hub */
+body.authcloak #dockWrap,body.hubbg #dockWrap{visibility:hidden}
+
+/* t1402u: Q-hold fill on the home-dock exit button — cyan to red, lobby palette */
+#dock button.warn[data-a="exit"]{position:relative;overflow:hidden}
+#dock button.warn[data-a="exit"] .exitHoldFill{position:absolute;left:0;top:0;bottom:0;width:0;pointer-events:none;z-index:0;background:linear-gradient(90deg,rgba(0,196,232,.5),rgba(224,70,84,.78));display:none}
+#dock button.warn[data-a="exit"].isHolding .exitHoldFill{display:block}
+#dock button.warn[data-a="exit"] .exitHoldLbl{position:relative;z-index:1}

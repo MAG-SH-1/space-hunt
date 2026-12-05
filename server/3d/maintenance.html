@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title data-i18n="maintenance.page-title">Space Hunt · Maintenance</title>
+<link rel="icon" href="/icons/favicon.ico">
+<script src="/locales/runtime.js?v=t1193-maint-v1-t1807-notestnet-v1"></script>
+<style>
+:root{color-scheme:dark;--cta:#33d3f0;--line:#26414a;--text:#e6f4f8;--dim:#9fb6bf}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#03080f;color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#stars{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block}
+main{position:relative;z-index:1;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px;text-align:center;gap:10px}
+.logo{display:block;width:clamp(112px,32vmin,176px);height:auto;aspect-ratio:1/1;object-fit:contain;border-radius:22%;user-select:none;-webkit-user-drag:none;box-shadow:0 0 0 1px rgba(232,244,246,.10);filter:drop-shadow(0 0 18px rgba(51,211,240,.25))}
+h1{margin:6px 0 0;font-size:clamp(24px,5vw,36px);letter-spacing:.04em}
+p.body{margin:0;max-width:34em;color:var(--dim);font-size:clamp(15px,2.6vw,18px)}
+.actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:10px}
+button{min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--line);background:rgba(10,22,30,.85);color:var(--text);font:inherit;cursor:pointer}
+button.primary{border-color:var(--cta);color:#021016;background:var(--cta);font-weight:600}
+button:disabled{opacity:.6;cursor:progress}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--cta);outline-offset:3px}
+#status{min-height:1.5em;margin:4px 0 0;color:var(--dim)}
+#faq{position:relative;z-index:1;width:min(720px,100%);margin:0 auto 32px;padding:16px;border:1px solid var(--line);border-radius:12px;background:rgba(3,8,15,.9);text-align:left}
+#faq[hidden]{display:none}
+#faq h2{margin:0 0 8px;font-size:20px}
+#faq details{border-top:1px solid var(--line);padding:8px 0}
+#faq summary{cursor:pointer;font-weight:600;min-height:32px}
+#faq p{color:var(--dim);margin:6px 0}
+#faq a{color:var(--cta)}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style></head>
+<body>
+<canvas id="stars" aria-hidden="true"></canvas>
+<main>
+<img class="logo" src="/icons/logo-256.png" width="256" height="256" alt="Space Hunt" draggable="false" decoding="async">
+<h1 data-i18n="maintenance.title">Maintenance</h1>
+<p class="body" data-i18n="maintenance.body">We are updating the game. Entry is temporarily closed. Please try again later.</p>
+<div class="actions">
+ <button class="primary" id="check" type="button" data-i18n="maintenance.check">Check availability</button>
+ <button id="faqToggle" type="button" aria-controls="faq" aria-expanded="false" data-i18n="maintenance.faq">FAQ</button>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+</main>
+<section id="faq" aria-labelledby="faqTitle" hidden>
+<h2 id="faqTitle" data-i18n="faq.title">Pilot briefing · FAQ</h2>
+<div class="faqAbout"><p data-i18n="faq.about1">Space Hunt is an independent game created to popularize the Odin’s Eye protection protocol on the Xahau network. The game’s author is a protocol participant known as MAG. The game is not an official Odin’s Eye project and is not affiliated with the protocol’s development team.</p><p><span data-i18n="faq.about2a">Learn more about the protocol on the website of</span> <a href="https://odinseyes.io" rel="noopener noreferrer" target="_blank" referrerpolicy="no-referrer" data-i18n="faq.about-link">Odin’s Eye</a><span data-i18n="faq.about2b">.</span></p><p data-i18n="faq.about3">To take part in the game, your Xahau account must have a Raven License installed.</p></div><details open><summary data-i18n="faq.q1">1 · How do I start?</summary><p data-i18n="faq.a1">Sign in with Xaman, then choose Play and your role. Hunter admission needs a valid ticket and an eligible raven dock. If a dock already exists, wait for server readiness—do not generate another. Spectators cannot collect loot or fight.</p></details>
+<details><summary data-i18n="faq.q2">2 · How long is a hunt?</summary><p data-i18n="faq.a2">The first ticket starts the lobby; verification comes before the hunt. Follow the server’s phase countdown. Extraction can start early when all funded loot is collected. During extraction you can unload and fight, but cannot collect more treasure.</p></details>
+<details><summary data-i18n="faq.q3">3 · Where do ticket purchases and direct bank top-ups go?</summary><p data-i18n="faq.a3">Funds from accepted tickets form the hunt’s prize fund. With a pool of 100 ◉ or more, it is split as follows: 80% into small treasures across the map and 20% into a jackpot guarded by a sentinel. If the pool is below 100 ◉, the whole amount goes into small treasures.</p><p data-i18n="faq.a3b">The bank can also be topped up by sending XAH directly to the pool wallet, without buying a ticket. Such a top-up increases the available prize fund but does not grant entry to the hunt. Funds confirmed before a hunt starts may already end up in its treasures. Funds received during combat stay in the wallet and are distributed in the next lobby rather than added to the current hunt.</p><p data-i18n="faq.a3c">Treasure left uncollected during a session and the cargo of destroyed ships go to the cosmic bank and return to the map in the next session.</p><p data-i18n="faq.a3d">There is no author commission: the game rules provide for no deductions to the creator from either tickets or direct top-ups.</p><p data-i18n="faq.a3e">The pool wallet keeps a shared technical reserve of 10 XAH. Funds set aside to pay out prizes already earned and to refund tickets are not included in new treasure. Network fees for payouts are paid from the pool.</p><p data-i18n="faq.a3f">A ticket gives you the right to take part in the hunt but does not guarantee a profit or a return of its cost. The result depends on the loot a player manages to collect and deliver to a dock.</p></details>
+<details><summary data-i18n="faq.q4">4 · When is collected loot secured?</summary><p data-i18n="faq.a4">Cargo is at risk until you unload with E at your own dock or Eye. Unloading moves it to your saved game balance, not instantly to your wallet. The remaining saved balance is settled after the hunt; transaction confirmation can take time.</p></details>
+<details><summary data-i18n="faq.q5">5 · Which dock is safe?</summary><p data-i18n="faq.a5">Your home is marked by a station icon and your profile name or short wallet address. Inside your home safe radius you are protected and can fire outward. Another pilot’s home does not shield visitors. Unload and repair only at your own dock or Eye, not at somebody else’s dock.</p></details>
+<details><summary data-i18n="faq.q6">6 · Can I attack players near Eye?</summary><p data-i18n="faq.a6">Eye is a shared safe zone: protection is mutual, not a firing shelter for PvP. Outside protected zones, other hunters and roaming guards are dangerous. A visible dock by itself does not make every nearby player safe.</p></details>
+<details><summary data-i18n="faq.q7">7 · What happens if I die or leave?</summary><p data-i18n="faq.a7">Death—including from a roaming guard—ends your participation in that hunt: you cannot respawn into it. Unsaved cargo goes to the bank; saved balance remains for settlement. Leaving an active hunt also loses cargo and does not refund the ticket.</p></details>
+<details><summary data-i18n="faq.q8">8 · How does repair work?</summary><p data-i18n="faq.a8">Use R at your home or Eye. Repair is available once per hunt when damaged. It costs half the current ticket’s game-unit price, rounded up, from saved balance—not cargo. The dock screen shows the actual cost; unload first if you need saved funds.</p></details>
+<details><summary data-i18n="faq.q9">9 · When is a ticket refunded?</summary><p data-i18n="faq.a9">Eligible pre-start departures and failed admission, such as a missed window, can queue a refund. After the hunt starts, leaving is not a refund reason. Follow the displayed refund status until confirmation; do not pay again while a payment or refund is unresolved.</p></details>
+<details><summary data-i18n="faq.q10">10 · Why is the sector full, and where does leftover loot go?</summary><p data-i18n="faq.a10">Each hunt has 16 paid hunter seats; current and next hunts have separate capacity. A late already-signed payment can still arrive—use its admission/refund status. Uncollected and lost treasure returns to the bank for a later session, not a mid-hunt redistribution.</p></details>
+<details><summary data-i18n="faq.q11">11 · Do I need an NFT hull?</summary><p data-i18n="faq.a11">Needlefly, the base hull, is available without a ship NFT. Other hull selection requires verified ownership. An NFT hull does not replace a ticket or dock eligibility. Forge is on Xahau.</p></details>
+<details><summary data-i18n="faq.q12">12 · Where are the controls and help?</summary><p data-i18n="faq.a12">Open How to play (F1) for the keyboard and touch controls. E collects or unloads nearby; R repairs; Esc opens the menu. COMMS opens chat and support in a separate window. FAQ stays available here even if you turn off automatic display. Online hunts do not pause while you read menus.</p></details>
+<details><summary data-i18n="faq.q13">13 · Can I play on a phone or tablet?</summary><p data-i18n="faq.a13">Space Hunt is not yet fully adapted for mobile devices. On phones and tablets you may run into problems with controls, interface display, and performance. Correct and stable operation of the game on these devices is not guaranteed.</p><p data-i18n="faq.a13b">A computer with a keyboard and mouse is recommended for taking part in a hunt. Before buying a ticket on a mobile device, check how the game works in spectator mode. Note that this mode cannot fully test ship controls during a hunt.</p></details>
+<p><button id="faqClose" type="button" data-i18n="maintenance.faq-close">Close FAQ</button></p>
+</section>
+<script src="/maintenance-page.js?v=t1316-csp-v1"></script>
+</body></html>

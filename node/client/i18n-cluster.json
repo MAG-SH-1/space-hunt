@@ -1,0 +1,37 @@
+{
+ "en": {
+  "cl.connecting": "Connecting to the game cluster…",
+  "cl.lobby": "In the lobby: waiting for the session to start ({seats}/{cap} seats)",
+  "cl.waitSession": "No open session yet: the cluster opens the next one shortly",
+  "cl.live": "Connected to node {node}",
+  "cl.leaderChanged": "Game leader changed, reconnecting…",
+  "cl.reconnecting": "Connection lost, reconnecting to another node…",
+  "cl.nodeUnavailable": "Game nodes are not reachable. Retrying…",
+  "cl.authFailed": "This browser's game key does not match your ticket. Re-link the key (1-drop payment) to continue",
+  "cl.closed": "Disconnected from the cluster",
+  "cl.ticketTitle": "Ticket for session {sid}",
+  "cl.ticketMemo": "The ticket payment carries this browser's game key (memo). Game moves are signed by that key, never by your wallet",
+  "cl.ticketPrice": "Price: {xah} XAH to the game bank",
+  "cl.rekey": "Link this browser (1-drop payment with the new game key)",
+  "cl.treasure": "Treasure: tickets + {bonus} XAH added by the cluster",
+  "cl.refund": "The session ran out of time: the bank hook refunds every ticket"
+ },
+ "ru": {
+  "cl.connecting": "Подключение к игровому кластеру…",
+  "cl.lobby": "Лобби: ждём старта сессии ({seats}/{cap} мест)",
+  "cl.waitSession": "Открытой сессии пока нет: кластер скоро откроет следующую",
+  "cl.live": "Подключено к узлу {node}",
+  "cl.leaderChanged": "Сменился ведущий узел, переподключение…",
+  "cl.reconnecting": "Связь потеряна, подключаемся к другому узлу…",
+  "cl.nodeUnavailable": "Игровые узлы недоступны. Повторяем…",
+  "cl.authFailed": "Игровой ключ этого браузера не совпадает с билетом. Привяжите ключ (платёж 1 drop), чтобы продолжить",
+  "cl.closed": "Отключено от кластера",
+  "cl.ticketTitle": "Билет на сессию {sid}",
+  "cl.ticketMemo": "Платёж за билет несёт игровой ключ этого браузера (memo). Ходы в игре подписывает этот ключ, а не ваш кошелёк",
+  "cl.ticketPrice": "Цена: {xah} XAH в банк игры",
+  "cl.rekey": "Привязать этот браузер (платёж 1 drop с новым игровым ключом)",
+  "cl.treasure": "Сокровище: билеты + {bonus} XAH от кластера",
+  "cl.refund": "Время сессии вышло: хук банка возвращает каждый билет"
+ },
+ "status": { "connecting": "cl.connecting", "lobby": "cl.lobby", "live": "cl.live", "leader-changed": "cl.leaderChanged", "reconnecting": "cl.reconnecting", "node-unavailable": "cl.nodeUnavailable", "auth-failed": "cl.authFailed", "closed": "cl.closed" }
+}

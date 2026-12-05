@@ -1,0 +1,8 @@
+/* t1791: "open in another tab" — menu palette (cyan #00c4e8, Unbounded + Manrope) */
+#tabLockBox{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(2,8,14,.94);font-family:Manrope,system-ui,sans-serif}
+#tabLockBox[hidden]{display:none}
+#tabLockBox .tlCard{max-width:420px;margin:16px;padding:22px 24px;border:1px solid #00c4e8;border-radius:10px;background:rgba(0,20,30,.85);text-align:center;color:#d8f6ff;box-shadow:0 0 24px rgba(0,196,232,.18)}
+#tabLockBox .tlH{font-family:Unbounded,Manrope,sans-serif;font-size:16px;letter-spacing:.04em;color:#00c4e8;margin-bottom:10px}
+#tabLockBox .tlP{font-size:13px;line-height:1.45;margin:0 0 16px;opacity:.9}
+#tabLockBox .tlBtn{font-family:Unbounded,Manrope,sans-serif;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#001820;background:#00c4e8;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}
+#tabLockBox .tlBtn:hover{filter:brightness(1.12)}

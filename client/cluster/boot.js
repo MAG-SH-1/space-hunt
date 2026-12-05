@@ -1,0 +1,3 @@
+// t2124 stage 6: loaded as a module right before main.js; installs window.SH_CLUSTER only when the cluster mode is on (crew flag / html switch)
+import { installShCluster } from './sh-cluster.js?v=t2142-t2283-smooth-autoopen-v1-t2320-qr-v1-t2350-finish-smooth-v1-t2370-s71-v1-t2360c-standby-v1-t2497-wait-v7-t2560-hunt108-v1';
+try { installShCluster(); } catch (e) { console.warn('sh-cluster', e); }

@@ -1,0 +1,20 @@
+// t2123: a member behind on settings v gets the signed envelope as 'lset' (once per resend window); equal/newer peers get nothing.
+import { attachSettingsCatchup } from '../src/settings-catchup.mjs';
+let pass = 0, fail = 0; const ok = (n, c, x = '') => { if (c) { pass++; console.log('OK  ', n, x); } else { fail++; console.log('FAIL', n, x); } };
+let t = 1000; const out = []; const taps = new Map();
+const net = { tap: (k, f) => taps.set(k, f), send: (a, b, m) => out.push([b, m]), broadcast: (a, m) => out.push(['*', m]) };
+const env = { settings: { v: 17, peers: [] }, sigs: [{ slot: 1, sig: 'aa' }] };
+const c = attachSettingsCatchup({ net, myId: 4, v: 17, readEnv: () => env, everyMs: 1e9, resendMs: 600_000, now: () => t });
+c.tick(); ok('announces own v', out.at(-1)[0] === '*' && out.at(-1)[1].t === '_sv' && out.at(-1)[1].v === 17);
+out.length = 0; taps.get('_sv')(5, { t: '_sv', v: 16 });
+ok('lagging peer gets lset with the envelope', out.length === 1 && out[0][0] === 5 && out[0][1].t === 'lset' && out[0][1].env === env);
+taps.get('_sv')(5, { t: '_sv', v: 16 }); ok('no resend inside window', out.length === 1);
+t += 600_001; taps.get('_sv')(5, { t: '_sv', v: 16 }); ok('resend after window', out.length === 2);
+out.length = 0; taps.get('_sv')(6, { t: '_sv', v: 17 }); taps.get('_sv')(7, { t: '_sv', v: 18 }); taps.get('_sv')(8, { t: '_sv', v: 'x' });
+ok('equal / newer / junk peers get nothing', out.length === 0);
+const c2Out = []; const taps2 = new Map();
+attachSettingsCatchup({ net: { tap: (k, f) => taps2.set(k, f), send: (a, b, m) => c2Out.push(m), broadcast() {} }, myId: 1, v: 17, readEnv: () => ({ settings: { v: 16 }, sigs: [] }), everyMs: 1e9 }).stop();
+taps2.get('_sv')(5, { v: 3 }); ok('file envelope not matching running v -> nothing sent', c2Out.length === 0);
+const taps3 = new Map(); const c3 = attachSettingsCatchup({ net: { tap: (k, f) => taps3.set(k, f), send() { throw new Error('x'); }, broadcast() {} }, myId: 1, v: 17, readEnv: () => { throw new Error('io'); }, everyMs: 1e9 }); c3.stop();
+let threw = false; try { taps3.get('_sv')(5, { v: 3 }); } catch { threw = true; } ok('unreadable file -> no throw', !threw);
+console.log(JSON.stringify({ test: 'settings-catchup t2123', pass, fail })); process.exit(fail ? 1 : 0);

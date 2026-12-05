@@ -1,0 +1,25 @@
+# secrets and local config
+.env
+.env.*
+!.env.example
+*.secret
+*.secret.*
+*.pem
+*.key
+secrets/
+# runtime state
+data/
+.data/
+*.db
+*.db-*
+*.jsonl
+*.log
+# build output and deps
+node_modules/
+build/
+dist/
+*.wasm
+# backups and staging
+_bak*/
+_stage*/
+*.bak*

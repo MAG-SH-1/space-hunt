@@ -1,0 +1,9 @@
+{
+  "name": "spacehunt-pwa",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "xrpl-accountlib": "^3.6.1",
+    "xrpl-client": "^2.4.0"
+  }
+}

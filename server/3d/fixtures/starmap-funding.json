@@ -1,0 +1,19 @@
+{
+ "ok": true,
+ "eye": "rodinGM9xiKq7rDDnLPyieREkqGJ6zKyb",
+ "network": "mainnet",
+ "mode": "funding",
+ "nowLedger": 0,
+ "liveWindow": 2500,
+ "counts": {
+  "nodes": 0,
+  "edges": 0,
+  "live": 0
+ },
+ "nodes": [],
+ "edges": [],
+ "_ledgerHash": "",
+ "_fetchedAt": "1970-01-01T00:00:00Z",
+ "_stub": true,
+ "_note": "Player and funding graph stripped for the public repository. Fetch a live starmap from the game API or the ledger."
+}

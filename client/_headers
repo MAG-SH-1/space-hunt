@@ -1,0 +1,30 @@
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-hEaVPw2NYOMVcM+F/zgm2W0G8nYx19+xGbl4r12tAkM=' 'sha256-ls+NzzUKzN5CE8mC/OZXMH7BCMtOHq5DVl92IJrXIKs=' 'sha256-GqsWfEjHm73zbHa7lGbVXfv95jxypKuCtjd6kntjIRA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https: wss:; worker-src 'self' blob:; manifest-src 'self'; frame-src https://xumm.app https://oauth2.xumm.app; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'self'
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+/*.html
+  Cache-Control: no-cache
+/*.js
+  Cache-Control: no-cache
+/*.mjs
+  Cache-Control: no-cache
+/sh-*.json
+  Cache-Control: no-cache
+/.well-known/xahau.toml
+  Access-Control-Allow-Origin: *
+  Content-Type: application/toml; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/cluster/bundle.js
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Content-Type: application/javascript; charset=utf-8
+  Cache-Control: public, max-age=31536000, immutable
+
+/cluster/status.json
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: no-cache

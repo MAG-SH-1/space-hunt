@@ -1,0 +1,8 @@
+{
+  "name": "pwa-space-hunt",
+  "private": true,
+  "dependencies": {
+    "ws": "^8.22.0",
+    "xrpl": "^4.7.0"
+  }
+}

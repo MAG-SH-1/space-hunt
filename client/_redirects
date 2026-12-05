@@ -1,0 +1,7 @@
+/3d / 302
+/3d/ / 302
+/3d/index.html / 302
+/3d/* /:splat 200
+/index.html / 302
+/chart /chart/ 301
+/comms /comms/ 301

@@ -1,0 +1,150 @@
+/* t1123u: «Статистика сервера и аналитика» — dark/cyan Space Hunt style (uses --xh-* tokens from index.html). */
+#mainMenu .items button.saOpenBtn{display:inline-flex;align-items:center;justify-content:center;gap:.5em;text-align:center;line-height:1.25;white-space:normal}
+#mainMenu .items button.saOpenBtn[hidden]{display:none !important}
+#saBox{z-index:21;position:fixed !important;inset:0;padding:0 !important;box-sizing:border-box}
+/* Full analytics workspace, not a small dialog: wide on desktop, header/tabs/actions pinned, only the panel scrolls. */
+#saBox .box{width:min(1440px,calc(100% - 40px)) !important;max-width:none !important;height:min(calc(100% - 32px),1100px);max-height:none;display:flex;flex-direction:column;overflow:hidden;
+  background:#060b16 !important;backdrop-filter:none !important;border:1px solid var(--xh-cta,#00c4e8) !important;border-radius:14px;box-shadow:0 0 30px rgba(0,196,232,.14) !important;padding:16px 20px !important;box-sizing:border-box}
+#saBox .box>*{flex:none}
+#saBox .saBody{flex:1 1 auto !important;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-right:4px;scrollbar-width:thin;scrollbar-color:rgba(0,196,232,.45) transparent}
+#saBox .saBody[aria-busy="true"]:empty::before{content:"Загрузка раздела…";display:block;text-align:center;color:var(--xh-dim,#8aa0a8);padding:24px 0}
+#saBox h2{display:flex;align-items:center;justify-content:center;gap:.55em;margin:0 0 4px;font-family:var(--font-display);font-size:18px;text-align:center}
+#saBox h2 .ico{flex:none;width:1.4em;height:1.4em;color:var(--xh-cta,#00c4e8)}
+#saBox .saSub{margin:0 0 10px;text-align:center;font-size:11px}
+#saBox .saSample{color:var(--xh-gold,#ffd75a);letter-spacing:.06em}
+#saBox .saTabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px;margin-bottom:8px;justify-content:flex-start}
+#saBox .saTabs button{flex:none;margin:0;min-height:40px;padding:8px 14px;border-radius:10px;background:rgba(0,196,232,.06);border:1px solid var(--xh-line,#2d3e44);color:var(--xh-dim,#8aa0a8);font-family:var(--font-display);font-size:12px;font-weight:700;letter-spacing:.03em}
+#saBox .saTabs button.on{background:var(--xh-cta,#00c4e8);border-color:var(--xh-cta,#00c4e8);color:var(--xh-cta-ink,#050d10)}
+#saBox .saFilters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;justify-content:center;margin-bottom:6px}
+#saBox .saF{display:flex;flex-direction:column;gap:2px;font-size:11px;min-width:120px}
+#saBox .saFAddr{min-width:min(100%,280px)}
+#saBox select,#saBox input{background:#08131a;color:var(--xh-text,#e8f4f6);border:1px solid var(--xh-line,#2d3e44);border-radius:8px;padding:8px 10px;font:12px var(--font-mono);min-height:38px;box-sizing:border-box;width:100%}
+#saBox select:focus,#saBox input:focus,#saBox button:focus-visible,#saBox tr.saRowLink:focus{outline:2px solid var(--xh-cta,#00c4e8);outline-offset:1px}
+#saBox .saStatus{min-height:1.4em;margin:2px 0 8px;text-align:center;font-size:11px}
+#saBox .saBody{outline:none}
+#saBox .saSec{margin:0 0 12px}
+#saBox h3{display:flex;align-items:center;gap:.45em;margin:6px 0 8px;font:700 12px var(--font-display);letter-spacing:.08em;text-transform:uppercase;color:var(--xh-cta,#00c4e8)}
+#saBox h3 .ico{width:1.3em;height:1.3em}
+#saBox .saCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin:0 0 12px}
+@media (min-width:1100px){#saBox .saChartGrid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}}
+#saBox .saCard{background:var(--xh-panel-a,rgba(15,35,40,.86));border:1px solid var(--xh-line2,#1c2d32);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+#saBox .saCard .saK{font-size:10px;letter-spacing:.06em;text-transform:uppercase}
+#saBox .saCard .saV{font:700 17px var(--font-mono);color:#fff;overflow-wrap:anywhere}
+#saBox .saCard small{font-size:10px;overflow-wrap:anywhere}
+#saBox .saCard.saWarn{border-color:rgba(255,215,90,.55)} #saBox .saCard.saWarn .saV{color:var(--xh-gold,#ffd75a)}
+#saBox .saCard.saBad{border-color:rgba(255,90,106,.6)} #saBox .saCard.saBad .saV{color:var(--xh-red,#ff5a6a)}
+#saBox .saChart{margin:0 0 14px;padding:8px 10px;border:1px solid var(--xh-line2,#1c2d32);border-radius:10px;background:rgba(5,13,16,.6)}
+#saBox figcaption{font-size:12px;margin-bottom:6px}
+#saBox .saNote{color:var(--xh-dim,#8aa0a8);font-size:11px}
+#saBox .saPlot{position:relative;padding-left:44px}
+#saBox .saAxis{position:absolute;left:0;width:40px;text-align:right;font:10px var(--font-mono);color:var(--xh-mute,#556068)}
+#saBox .saMax{top:0} #saBox .saMin{bottom:0}
+#saBox .saSvg{display:block;width:100%;height:140px}
+#saBox .saGrid{stroke:rgba(85,96,104,.25);stroke-width:1;vector-effect:non-scaling-stroke}
+#saBox .saLine{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+#saBox .saXAxis{display:flex;justify-content:space-between;padding-left:44px;font:10px var(--font-mono);margin-top:2px}
+#saBox .saLegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;margin-top:4px;color:var(--xh-dim,#8aa0a8)}
+#saBox .saLegend>span{display:inline-flex;align-items:center;gap:5px}
+#saBox .saSw{display:inline-block;width:12px;height:4px;border-radius:2px}
+#saBox .saC0{stroke:#00c4e8} #saBox .saF0{fill:#00c4e8;background:#00c4e8}
+#saBox .saC1{stroke:#3bf0ae} #saBox .saF1{fill:#3bf0ae;background:#3bf0ae}
+#saBox .saC2{stroke:#ff5a6a} #saBox .saF2{fill:#ff5a6a;background:#ff5a6a}
+#saBox .saC3{stroke:#ffd75a} #saBox .saF3{fill:#ffd75a;background:#ffd75a}
+#saBox .saC4{stroke:#b48cff} #saBox .saF4{fill:#b48cff;background:#b48cff}
+#saBox .saEmpty{margin:6px 0;font-size:12px;text-align:center}
+#saBox .saTableBox{margin:0 0 12px}
+#saBox .saScrollHint{margin:0 0 4px;text-align:right;font-size:11px;color:var(--xh-cta,#00c4e8)}
+#saBox .saScrollHint[hidden]{display:none}
+/* horizontal scroll with edge-shadow cue (shadows appear only where more content exists) */
+#saBox .saTableWrap{overflow-x:auto;border:1px solid var(--xh-line2,#1c2d32);border-radius:10px;scrollbar-width:thin;scrollbar-color:rgba(0,196,232,.5) transparent;
+  background:linear-gradient(90deg,#060b16 30%,rgba(6,11,22,0)) left/40px 100% no-repeat local,linear-gradient(270deg,#060b16 30%,rgba(6,11,22,0)) right/40px 100% no-repeat local,
+  radial-gradient(farthest-side at 0 50%,rgba(0,196,232,.35),transparent) left/14px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(0,196,232,.35),transparent) right/14px 100% no-repeat scroll}
+#saBox .saTableWrap:focus-visible{outline:2px solid var(--xh-cta,#00c4e8)}
+#saBox .saTable{width:100%;border-collapse:collapse;font:11px/1.35 var(--font-mono)}
+#saBox .saTable caption{caption-side:top;text-align:left;padding:6px 8px;color:var(--xh-dim,#8aa0a8);font:11px var(--font-ui)}
+#saBox .saTable th{position:sticky;top:0;background:#0b1a20;color:var(--xh-dim,#8aa0a8);font-weight:600;text-align:left;padding:6px 8px;white-space:nowrap}
+#saBox .saTable td{padding:6px 10px;border-top:1px solid var(--xh-line2,#1c2d32);color:var(--xh-text,#e8f4f6);overflow-wrap:break-word;word-break:normal;max-width:360px;vertical-align:top}
+#saBox .saTable th,#saBox .saTable td.saNw,#saBox .saTable th.saNw{white-space:nowrap}
+#saBox .saTable th{white-space:normal;min-width:64px}
+#saBox tr.saRowLink{cursor:pointer} #saBox tr.saRowLink:hover td{background:rgba(0,196,232,.08)}
+#saBox .saWarnNote{margin:0 0 10px;padding:8px 10px;border:1px solid rgba(255,215,90,.45);border-radius:10px;background:rgba(40,28,8,.35);color:#ffe7a8;font-size:12px;text-align:center}
+#saBox .saAddr{font:12px var(--font-mono);overflow-wrap:anywhere;margin:0 0 8px;color:#fff}
+#saBox .saActions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;margin:12px 0 2px}
+#saBox .saActions button,#saBox .saBack{margin:0;min-height:44px;padding:10px 22px;border-radius:10px;font-family:var(--font-display);font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:.35em}
+#saBox #saRefresh{background:var(--xh-cta,#00c4e8);border-color:var(--xh-cta,#00c4e8);color:var(--xh-cta-ink,#050d10)}
+#saBox #saRefresh:disabled{opacity:.45;cursor:wait}
+#saBox .saBack{margin-bottom:10px}
+#saBox button .ico{width:1.1em;height:1.1em}
+@media (max-width:640px){
+  #saBox .box{width:100% !important;height:100%;border-radius:0;padding:10px 10px calc(8px + env(safe-area-inset-bottom)) !important;border-width:0 !important}
+  #saBox .saTabs{flex-wrap:nowrap;margin:0 -10px 6px;padding:0 10px 4px}
+  #saBox .saActions{margin-top:8px}
+  #saBox .saActions button{flex:1 1 40%;padding:10px 12px}
+  #saBox h2{font-size:15px}
+  #saBox .saCards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #saBox .saF{min-width:calc(50% - 6px)} #saBox .saFAddr{min-width:100%}
+  #saBox .saSvg{height:120px}
+  /* tables collapse to labelled cards on phones */
+  #saBox .saTable{min-width:0 !important}
+  #saBox .saScrollHint{display:none !important}
+  #saBox .saTableWrap{overflow-x:visible;background:none}
+  #saBox .saTable caption{display:block}
+  #saBox .saTable thead{display:none}
+  #saBox .saTable tr{display:block;border-top:1px solid var(--xh-line,#2d3e44);padding:4px 0}
+  #saBox .saTable,#saBox .saTable tbody{display:block}
+  #saBox .saTable td,#saBox .saTable td.saNw{display:flex;justify-content:space-between;gap:10px;border:0;padding:3px 8px;max-width:none;text-align:right;white-space:normal;overflow-wrap:anywhere}
+  #saBox .saTable td::before{content:attr(data-h);color:var(--xh-dim,#8aa0a8);text-align:left;flex:none;max-width:48%}
+}
+
+/* t1146u: private changelog cards fit the existing scrollable phone panel. */
+#saBox .saReleaseList{display:grid;gap:10px;min-width:0}
+#saBox .saRelease{min-width:0;padding:10px 12px;border:1px solid var(--xh-line2,#1c2d32);border-radius:10px;background:var(--xh-panel-a,rgba(15,35,40,.86));overflow-wrap:anywhere}
+#saBox .saRelease p{margin:5px 0;white-space:normal;line-height:1.5}
+#saBox .saRelease time{white-space:nowrap}
+/* t1427u: commander Wallets tab */
+#saBox .saTools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+#saBox .saTools input{flex:1 1 220px;min-width:160px;font-family:var(--font-ui)}
+#saBox .saPager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 0;font-size:12px}
+#saBox .saPager button{min-height:36px;padding:6px 14px;border-radius:10px;font-family:var(--font-display);font-size:12px;font-weight:700;background:rgba(0,196,232,.06);border:1px solid var(--xh-line,#2d3e44);color:var(--xh-text,#e8f4f6)}
+#saBox .saWalletHead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;margin:0 0 12px}
+#saBox .saWalletHead .saName{font:700 18px var(--font-display);color:#eafcff}
+#saBox .saWalletHead .saAddr{font-family:var(--font-mono,ui-monospace,monospace);font-size:12px;color:#b7c9ce;margin-top:2px;word-break:break-all}
+#saBox .saNote{margin:0 0 8px;font-size:11px;line-height:1.35}
+@media (max-width:640px){
+  #saBox .saCards{grid-template-columns:repeat(2,1fr)}
+}
+
+/* t1449u: sign-in without a raven licence — amber row marker (lobby palette) */
+#saBox .saTable tr.saNoRaven td{background:rgba(255,215,90,.07)}
+#saBox .saTable tr.saNoRaven td:first-child{box-shadow:inset 3px 0 0 var(--xh-gold,#ffd75a)}
+#saBox .saTable tr.saNoRaven td:nth-child(2){color:var(--xh-gold,#ffd75a);font-weight:700}
+#saBox .saTable tbody tr.saNoRaven:hover td{background:rgba(255,215,90,.12)}
+
+/* t1465u: explorer link next to the player wallet address */
+#saBox .saAddrRow{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 12px;margin-top:2px}
+#saBox .saWalletHead .saAddrRow .saAddr{margin:0}
+#saBox .saExplorer{font:600 11px "Manrope",var(--font-ui),sans-serif;color:var(--xh-cta,#00c4e8);text-decoration:none;white-space:nowrap;letter-spacing:.02em}
+#saBox .saExplorer:hover{text-decoration:underline}
+#saBox .saExplorer:focus-visible{outline:2px solid var(--xh-cta,#00c4e8);outline-offset:2px}
+
+/* t1467u: explorer + in-game names next to the wallet address */
+#saBox .saNameLines{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+#saBox .saNameLine{font:12px "Manrope",var(--font-ui),sans-serif}
+#saBox .saNameVal{color:#e8f4f6;font-weight:600}
+
+/* t1506u: sign-in platforms on the commander wallet card */
+#saBox .saPlatXaman td:first-child{box-shadow:inset 3px 0 0 var(--xh-cyan,#00c4e8)}
+
+/* t1568u: non-standard (held) incoming payments awaiting crew acknowledgement */
+#saBox .saTable tr.saReviewHeld td{background:rgba(255,215,90,.18);box-shadow:inset 0 0 0 1px rgba(255,215,90,.35)}
+#saBox .saTable td.saAckCell{width:2.4em;text-align:center;vertical-align:middle}
+#saBox .saAck{width:16px;height:16px;margin:0;accent-color:var(--xh-gold,#ffd75a);cursor:pointer;vertical-align:middle}
+
+/* t1631u: reviewed-case marks on the Suspicious table */
+#saBox .saTable tr.saReviewed td{opacity:.55}
+#saBox .saSuspectAck{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:4.6em}
+#saBox .saReviewedAt{font-size:10px;line-height:1.2;white-space:nowrap;color:var(--xh-dim,#8aa0a8)}
+
+#saBox .saMintOk{color:var(--xh-cta,#00c4e8);font-weight:700}
+#saBox .saMintFail{color:var(--xh-red,#ff5a6a);font-weight:700}
+#saBox .saMintRefund{color:var(--xh-gold,#ffd75a);font-weight:700}

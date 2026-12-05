@@ -1,0 +1,11 @@
+{
+ "bankNs": "2275C97536C097703093D1C36D13522A684140B56FFD46D8BB2868D4806FF149",
+ "rpcs": [
+  "https://xahau.network",
+  "https://xahau.org"
+ ],
+ "pool": "rshuntDAo3451etRiKw18juAknirjTtsnL",
+ "xaman": {
+  "apiKey": "YOUR_XAMAN_PUBLIC_API_KEY"
+ }
+}

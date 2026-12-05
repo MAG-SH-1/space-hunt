@@ -1,0 +1,24 @@
+[METADATA]
+modified = 2026-11-11T22:14:20Z
+
+[ORGANIZATION]
+name = "SpaceHunt"
+website = "https://spacehunt.space"
+
+[[ACCOUNTS]]
+address = "rMintN287Tm38htZAV9Xn1Hkzqu1no1g49"
+network = "main"
+name = "SpaceHuntMint"
+desc = "SpaceHuntMint - SpaceHunt NFT mint account"
+
+[[ACCOUNTS]]
+address = "rshuntDAo3451etRiKw18juAknirjTtsnL"
+network = "main"
+name = "SpaceHunt"
+desc = "SpaceHunt - main game account"
+
+[[ACCOUNTS]]
+address = "rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN"
+network = "main"
+name = "MAG"
+desc = "MAG - Space Hunt captain"
