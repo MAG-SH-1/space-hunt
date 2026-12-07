@@ -124,6 +124,7 @@
   'use strict';
   var NativeFetch = root.fetch && root.fetch.bind(root), NativeWS = root.WebSocket, NativeES = root.EventSource;
   var S = { nodes: [], bad: {}, ready: null, resolve: null, info: null, pkce: null, pkceReady: null, pkceResolve: null };
+  try { root.addEventListener('sh-session-renewed', function () { S.commsTok = null; }); } catch (e) {}   // t2718u: after a renewal /ws/comms auths with the new session token, not a chat token tied to the old exp
   S.ready = new Promise(function (r) { S.resolve = r; }); S.pkceReady = new Promise(function (r) { S.pkceResolve = r; });
   function sameOrigin(u) { try { var x = new URL(u, root.location.href); return x.host === root.location.host ? x : null; } catch (e) { return null; } }
   function route(u) {   // -> {kind:'node'|'local'|'hunt'|'pass', path}
@@ -267,7 +268,7 @@
         NativeFetch(base + 'sh-roster.seed.json').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })])
         .then(function (a) {
           var cfg = a[0], D = a[1];
-          import(base + 'sh-xaman-qr.js?v=t2320-t2330-t2320-xaman-v1-t2350-finish-smooth-v1').then(function (m) { api.setPkce(m.makeQr({ fetchImpl: NativeFetch })); }).catch(function () { api.setPkce(null); });   // t2320: QR sign-in (DO flow), no PKCE
+          import(base + 'sh-xaman-qr.js?v=t2320-t2330-t2320-xaman-v1-t2350-finish-smooth-v1-t2716u-refresh-v1').then(function (m) { api.setPkce(m.makeQr({ fetchImpl: NativeFetch })); }).catch(function () { api.setPkce(null); });   // t2320: QR sign-in (DO flow), no PKCE
           return D.discover({ fetchImpl: NativeFetch, seed: a[2], rosterSeed: a[3], ns: cfg.bankNs, rpcs: cfg.rpcs, storage: root.localStorage });
         })
         .then(function (res) { root.SH_DISCOVERY = { from: res.from, sv: res.sv, trace: res.trace, nodes: res.nodes.map(function (n) { return { id: n.id, base: n.base, up: n.up, ms: n.ms, publicOk: n.publicOk }; }) }; api.setNodes(res.nodes, res); return res; })

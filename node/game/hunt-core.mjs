@@ -53,6 +53,9 @@ export function createHunt(o) {
   // t2283 (settings-gated): o.volleyPlanOnJoin === true -> the volley plan is drawn once when the seat's welcome is built (inside the
   // journal step, deterministic) and fire-rejected carries the plan. Absent/false -> byte-identical t2249 behaviour and state hash.
   const VPJ = o.volleyPlanOnJoin === true;
+  // t2632 (settings-gated, game.lateWaitMs > 0): a paid seat that never entered keeps an EMPTY hunt open only for lateWaitMs of hunt time
+  // after the start (it may still enter while others play). Absent -> byte-identical behaviour and state hash (t1331u H2: waits to the end).
+  const LATE_WAIT = Number.isFinite(o.lateWaitMs) && o.lateWaitMs > 0 ? o.lateWaitMs : 0, T0 = room.tick * TICK_MS;
   const planOf = p => { const a = p && p.authority; return a && a.volleyCounts ? { start: a.volleyIndex, counts: a.volleyCounts.slice() } : null; };
   const timings = { huntMs: o.huntMs || C.HUNT_MS, extractMs: o.extractMs || C.EXTRACT_MS,
     resumeGraceMs: o.resumeGraceMs ?? RESUME_GRACE_MS, reconnectGraceMs: o.reconnectGraceMs ?? RECONNECT_GRACE_MS, staleMs: o.staleMs ?? STALE_MS };
@@ -61,6 +64,8 @@ export function createHunt(o) {
   const fold = (to, m) => { const s = JSON.stringify(m); evh.update((to || '*') + '>' + s + '\n'); if (events) events.push([room.tick, to, m]); if (o.onEvent) o.onEvent(room.tick, to || '*', s); };   // phase 4: player feed (read-only)
   const all = (m, except) => fold(except ? '!' + except.address : '*', m);
   const send = (p, m) => fold(p && p.address, m);
+  // t2721: log-only notes for drops that emit no event (hash-neutral: not folded, not journaled, no state read-modify, no clock/rng). Leader gateway -> hunt-log.
+  const note = (kind, f) => { if (o.onNote) try { o.onNote(kind, { ...f, tick: room.tick }); } catch {} };
   const bucket = (rate, t) => ({ rate, tokens: rate, at: t });
   const take = b => { const t = now(); b.tokens = Math.min(b.rate, b.tokens + (t - b.at) / 1000 * b.rate); b.at = t; if (b.tokens < 1) return false; b.tokens--; return true; };
   const ghpOf = t => { const hp0 = t.guardHp || C.GUARD_HP; if (!Array.isArray(t.ghp) || t.ghp.length !== t.guards) t.ghp = Array.from({ length: Math.max(0, t.guards | 0) }, () => hp0); return t.ghp; };
@@ -98,8 +103,11 @@ export function createHunt(o) {
     checkWipe();
   }
   function serverGuardHit(p, address, i, dmg) {
-    const t = room.treasures.get(address); if (!livePeer(p) || !t || t.coins <= 0 || !take(p.hits)) return false;
-    const hp = ghpOf(t); if (i < 0 || i >= hp.length) return false;
+    const t = room.treasures.get(address);
+    // t2721: same short-circuit order as before (take() only runs when the earlier checks pass) -> identical token use; only the reason is recorded
+    const why = !livePeer(p) ? 'role' : !t ? 'unknown' : t.coins <= 0 ? 'empty' : !take(p.hits) ? 'rate' : null;
+    if (why) { note('guard-drop', { a: p.address, chest: address, i, why, dmg, jackpot: !!(t && t.jackpot) }); return false; }
+    const hp = ghpOf(t); if (i < 0 || i >= hp.length) { note('guard-drop', { a: p.address, chest: address, i, why: 'index', n: hp.length, dmg, jackpot: !!t.jackpot }); return false; }
     hp[i] = Math.max(0, hp[i] - dmg);
     if (hp[i] > 0) { all({ t: 'guard-hp', address, i, hp: hp[i], dmg, by: p.address, ghp: hp.slice() }); return false; }
     hp.splice(i, 1); t.guards = hp.length; p.guardKills = (p.guardKills || 0) + 1;
@@ -109,7 +117,7 @@ export function createHunt(o) {
     if (!room.roamers) return;
     const k = Math.floor(+m.k); const r = Number.isInteger(k) ? room.roamers[k] : null; if (!r) return;
     if (!huntCombat(p) || !p.alive || p.dead) return send(p, { t: 'roam-miss', k, why: 'role' });
-    if (!take(p.hits)) return;
+    if (!take(p.hits)) { note('roam-drop', { a: p.address, k, why: 'rate' }); return; }
     if (r.deadUntil) return send(p, { t: 'roam-miss', k, why: 'dead' });
     const d = C.dist(p, r); if (d > R_HIT + HIT_SLACK) return send(p, { t: 'roam-miss', k, why: 'range', d: Math.round(d) });
     if (safe(p)) return send(p, { t: 'roam-miss', k, why: 'selfSafe' });
@@ -117,7 +125,7 @@ export function createHunt(o) {
     if (!res.killed) { if (!r.target && !r.returning && C.dist(r, p) <= RM.AGGRO * 1.6) { r.target = p.address; all({ t: 'roam-aggro', k, target: p.address, provoked: true }); } all({ t: 'roam-hurt', k, hp: r.hp, dmg: res.dmg, by: p.address }); return; }
     p.roamKills = (p.roamKills || 0) + 1; all({ t: 'roam-kill', k, by: p.address, respawnMs: res.respawnMs, x: r.x, y: r.y, z: r.z });
   }
-  const combat = createCombat({ room, live: livePeer, safe, emit: all, send, damage: serverDamage, guardHit: serverGuardHit, roamHit: (p, k, dmg) => roamHit(p, { k, dmg }), now, rnd });
+  const combat = createCombat({ room, live: livePeer, safe, emit: all, send, note, damage: serverDamage, guardHit: serverGuardHit, roamHit: (p, k, dmg) => roamHit(p, { k, dmg }), now, rnd });
 
   function startExtract(t, reason) {
     room.phase = 'extract'; room.phaseUntil = t + timings.extractMs; room.endReason = reason || 'timeout';
@@ -129,7 +137,7 @@ export function createHunt(o) {
   // t833u: parked hunters still inside RESUME_GRACE; t1331u H2: a paid seat that never entered may enter as hunter until the end of hunt/extract
   function parkedWaiting() {
     const t = now(); for (const [a, r] of room.parked) if (r.until > t && !room.peers.has(a)) return true;
-    if (room.phase === 'hunt' || room.phase === 'extract') for (const a of room.latePaid) if (!room.dead.has(a) && !room.parked.has(a)) return true;
+    if ((room.phase === 'hunt' || room.phase === 'extract') && (!LATE_WAIT || t < T0 + LATE_WAIT)) for (const a of room.latePaid) if (!room.dead.has(a) && !room.parked.has(a)) return true;
     return false;
   }
   const holdingEmpty = () => !!room.world && !room.peers.size && (room.phase === 'hunt' || room.phase === 'extract') && parkedWaiting();
@@ -253,26 +261,29 @@ export function createHunt(o) {
     const t = now();
     for (const p of [...room.peers.values()]) if (p.blip && p.blip <= t) { leave(p, { graceDone: true }); if (room.phase === 'end') return; }
     if (room.parked.size && !parkedWaiting()) { if (!room.peers.size) endSession('empty'); else checkWipe(); }   // grace over → delayed wipe / empty
+    else if (LATE_WAIT && room.world && !room.peers.size && !room.parked.size && room.latePaid.size && !parkedWaiting()) endSession('empty');   // t2632: nobody ever entered
   }
   function input(address, m) {
     if (address === '') return system(m);
     if (m && m.t === '_join' && room.phase !== 'end') return join(address, m);
     const p = room.peers.get(address);
     if (!p || !p.joined || !m || typeof m !== 'object' || room.phase === 'end') return;
-    if (m.c != null && p.conn != null && String(m.c) !== p.conn) return;              // t834u: the replaced window's inputs are ignored
+    if (m.c != null && p.conn != null && String(m.c) !== p.conn) { if (o.onNote) note('in-label', { a: address, t: m.t, have: p.conn, got: String(m.c).slice(0, 64), seq: m.seq }); return; }              // t834u: the replaced window's inputs are ignored (t2721: log-only note with both labels)
     p.lastIn = now();
     if (m.t === '_leave') return leave(p, { final: !!m.final });
-    if (gameplay.has(m.t) && !protocol(p, m, now())) return;
+    if (gameplay.has(m.t) && !protocol(p, m, now())) { if (o.onNote) { const ev = p.authority && p.authority.evidence, last = ev && ev[ev.length - 1]; const au = p.authority, ep = v => typeof v === 'string' ? v.slice(0, 4) : typeof v; note('in-proto', { a: address, t: m.t, why: last ? last.code : '?', seq: m.seq, haveEp: au ? ep(au.epoch) : null, gotEp: ep(m.epoch), haveSeq: au ? au.seq : null, gotSeq: Number.isSafeInteger(m.seq) ? m.seq : typeof m.seq }); } return; }   // t2721: log-only reason (read of the evidence protocol() just wrote); t2723: + have/got epoch prefix (4 hex of the 24, never the token) and seq (read only; protocol() leaves a.seq unchanged on a reject)
     switch (m.t) {
       case 'state': {
-        const mv = {}; if (!movement(p, m, { C, stats: weaponStats(p.nft), now: now(), pinned: C.flightMode({ ...p, started: true, phase: room.phase }) === 'pinned', out: mv })) { if (!(now() - (p.corrAt ?? -1e9) < CORR_MIN_MS)) { p.corrAt = now(); send(p, { t: 'correction', x: p.x, y: p.y, z: p.z, reason: 'movement', d: mv.d, allowed: mv.allowed }); } return; }   // t2370: one correction per 200 ms (not one per bunched state) + distance/allowance
+        const px = p.x, py = p.y, pz = p.z; const mv = {}; if (!movement(p, m, { C, stats: weaponStats(p.nft), now: now(), pinned: C.flightMode({ ...p, started: true, phase: room.phase }) === 'pinned', out: mv })) { if (!(now() - (p.corrAt ?? -1e9) < CORR_MIN_MS)) { p.corrAt = now(); send(p, { t: 'correction', x: p.x, y: p.y, z: p.z, reason: 'movement', d: mv.d, allowed: mv.allowed }); } if (o.onNote) { const ev = p.authority && p.authority.evidence, last = ev && ev[ev.length - 1]; note('state-rej', { a: address, why: last ? last.code : '?', node: [p.x, p.y, p.z], client: [m.x, m.y, m.z], seq: m.seq }); } return; }   // t2370: one correction per 200 ms (not one per bunched state) + distance/allowance
+        if (o.onNote) note('state-ok', { a: address, node: [px, py, pz], client: [m.x, m.y, m.z], seq: m.seq });
         p.max = hullMaxFor(p.address, p.nft); p.cargo = capCargo(p, p.held);
         all({ t: 'peer', ...pub(p) }, p); return;
       }
       case 'fire': {
         const rej = () => VPJ && planOf(p) ? { t: 'fire-rejected', requestSeq: m.seq, plan: planOf(p) } : { t: 'fire-rejected', requestSeq: m.seq };
-        if (!livePeer(p) || !take(p.fires)) return send(p, rej());
-        if (![m.dx, m.dy, m.dz].every(v => typeof v === 'number' && Number.isFinite(v)) || !combat.fire(p, m)) send(p, rej());
+        if (!livePeer(p)) return send(p, rej());
+        if (!take(p.fires)) { note('fire-drop', { a: p.address, why: 'rate', seq: m.seq }); return send(p, rej()); }
+        if (![m.dx, m.dy, m.dz].every(v => typeof v === 'number' && Number.isFinite(v)) || !combat.fire(p, m)) { note('fire-drop', { a: p.address, why: 'rejected', seq: m.seq, mvi: m.volleyIndex, svi: p.authority && p.authority.volleyIndex }); send(p, rej()); }
         else p.shotsFired = (p.shotsFired || 0) + 1;
         return;
       }

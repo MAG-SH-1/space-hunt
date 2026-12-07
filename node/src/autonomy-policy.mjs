@@ -38,6 +38,7 @@ export class HostPenalty {
   noteLoss(host, { leasedAtS = null, nowS = Date.now() / 1000, why = 'lease lost' } = {}) {
     if (leasedAtS !== null && nowS - leasedAtS >= this.minLifeS) return false;   // a long-lived lease that ended is not a burn
     const e = this.m[host] || { burns: [], why: '' }; e.burns = e.burns.filter(t => nowS - t < this.banS); e.burns.push(nowS); e.why = why; this.m[host] = e; this.save(); return true; }
+  undoLoss(host) { const e = this.m[host]; if (!e || !e.burns.length) return false; e.burns.pop(); if (!e.burns.length) delete this.m[host]; this.save(); return true; }   // t2651: a dead mark that was undone
   blocked(host, nowS = Date.now() / 1000) { const e = this.m[host]; if (!e) return false; const b = e.burns.filter(t => nowS - t < this.banS);
     return b.length >= 2 || (b.length === 1 && nowS - b[0] < this.cooldownS); }
   score(host, nowS = Date.now() / 1000) { const e = this.m[host]; return e ? e.burns.filter(t => nowS - t < this.banS).length : 0; }

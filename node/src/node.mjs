@@ -80,6 +80,7 @@ export class ClusterNode {
   }
   heartbeat() {
     if (this.stopped) return; this.net.broadcast(this.id, { t: 'hb', term: this.term, role: this.role, seq: this.journal.length, tick: this.world.tick, commit: this.commitSeq });
+    if (this.invoke && this.isLeader() && this.invMsg && (this.invN = (this.invN || 0) + 1) % 40 === 0) this.net.broadcast(this.id, this.invMsg);   // t2641 audit #1: re-offer the signed R sigs (late / restarted followers), every ~10 s
     // lossy links / leader change after the end: keep offering our result signature to the current leader until it has an Invoke
     if (this.finished && this.mySig && this.leaderId !== null && this.leaderId !== this.id && !this.faulty.has(this.leaderId) && !this.sigAcked) this.net.send(this.id, this.leaderId, this.mySig);
   }
@@ -88,15 +89,17 @@ export class ClusterNode {
   becomeLeader(term) {
     const prev = this.lastLeader ?? null;
     this.role = 'leader'; this.term = term; this.leaderId = this.id; this.lastLeader = this.id; this.acked = new Map();
+    this.ackAt = new Map(); this.leaseFrom = Date.now(); this.leaseLostAt = null;   // t2641 hole 5: lease clock starts at the takeover
     this.batch = { fromTick: this.world.tick, ticks: [] };
     this.log('leader', term, 'from tick', this.world.tick, 'seq', this.journal.length);
     this.net.broadcast(this.id, { t: 'leader', term, seq: this.journal.length });
+    if (this.finished && this.mySig) this.onSig(this.id, this.mySig);   // t2641 audit #6: a node that becomes leader AFTER its own finish() keeps its own result signature (was lost: only followers' sigs counted -> exactly M signers => no R). Not state, not journal: hash-neutral
     if (this.signals && prev !== null && prev !== this.id) this.signals.emit(this, 'LEADER_CHANGE', { from: prev, to: this.id, term });
     // players reconnect to the new leader; the world stays paused until then (nothing moves, timer stopped)
     const pausedAt = this.world.tick;
     this.resumeTimer = setTimeout(() => {
       if (this.stopped || !this.isLeader()) return;
-      this.pausedTicks.push(pausedAt); this.world.paused = false;
+      this.pausedTicks.push(pausedAt); this.world.paused = false; this.leaseFrom = Date.now();
       this.clients && this.clients.connect(this.id);
       this.tickTimer = setInterval(() => this.leaderTick(), this.tickMs);
       if (term > 1 && this.rt.lastLostAt) this.rt.lastWinMs = Date.now() - this.rt.lastLostAt;
@@ -105,6 +108,7 @@ export class ClusterNode {
   }
   leaderTick() {
     if (this.stopped || !this.isLeader() || this.world.paused) return;
+    if (this.leaseHold()) return;   // t2641 hole 5: no quorum -> no tick (hunt time stops, nothing journaled)
     if (this.world.tick >= this.world.endTick) { this.flushBatch(); clearInterval(this.tickTimer); this.finish(); return; }
     const inputs = this.clients ? this.clients.take(this.id, this.world.tick) : [];
     if (this.tamperInputs) this.tamperInputs(this.world.tick, inputs);
@@ -112,6 +116,19 @@ export class ClusterNode {
     if (this.tamperWorld) this.tamperWorld(this.world);
     this.batch.ticks.push(inputs);
     if (this.batch.ticks.length >= this.batchTicks) this.flushBatch();
+  }
+  // t2641 hole 5 (node pkg B): leader quorum lease. A leader that has no ack from >= quorum-1 followers within leaseMs (timing.leaseMs,
+  // default 2 x electMs; 0 = off) skips its ticks, like the election pause: hunt time (tick-based) stops, nothing new is journaled, so
+  // there is no uncommittable tail and no view events of a minority leader. It resumes on the first tick that has fresh acks again.
+  // Hash-neutral: followers never look at it; entries/ticks/hash are unchanged (a pause is the same as a slower leader).
+  leaseHold(now = Date.now()) {
+    const L = this.leaseMs ?? 2 * this.electMs, need = this.quorum - 1;
+    if (!(L > 0) || need <= 0) { this.leaseLostAt = null; return false; }
+    let fresh = 0; for (const i of this.ids) if (i !== this.id && now - Math.max(this.leaseFrom || 0, (this.ackAt && this.ackAt.get(i)) || 0) < L) fresh++;
+    if (fresh >= need) { if (this.leaseLostAt) { this.rt.leaseResumes = (this.rt.leaseResumes || 0) + 1; this.log('lease back at tick', this.world.tick, 'after', now - this.leaseLostAt, 'ms'); this.leaseLostAt = null; } return false; }
+    if (!this.leaseLostAt) { this.flushBatch(); this.leaseLostAt = now;   // journal the partial batch: world.tick must equal the journal end, else the step-down resync stalls ('tick')
+      this.rt.leasePauses = (this.rt.leasePauses || 0) + 1; this.log('lease lost: fresh acks', fresh, '<', need, 'pause at tick', this.world.tick); }
+    return true;
   }
   flushBatch() {
     if (!this.batch.ticks.length) return;
@@ -123,6 +140,7 @@ export class ClusterNode {
   }
   ack(to) { const n = this.journal.length; if (to !== null && to !== this.id) this.net.send(this.id, to, { t: 'ack', term: this.term, seq: n, hash: n ? this.journal[n - 1].hash : null }); }
   onAck(from, m) {
+    if (this.isLeader() && m.term === this.term) (this.ackAt ||= new Map()).set(from, Date.now());   // t2641 hole 5: a follower of this term answered
     if (!this.isLeader() || m.term !== this.term || !Number.isInteger(m.seq) || m.seq < 1 || m.seq > this.journal.length) return;
     if (this.journal[m.seq - 1].hash !== m.hash) return;   // a divergent tail does not count
     if ((this.acked.get(from) || 0) < m.seq) { this.acked.set(from, m.seq); this.advanceCommit(); }
@@ -162,6 +180,18 @@ export class ClusterNode {
     if (this.leaderId === id) { this.leaderId = null; this.role = 'follower'; this.world.paused = true; this.lastSeen.set(id, 0); }
   }
 
+  // t2656: hand the lead over (session.mjs: this node lost publicOk while a public peer is alive). The partial batch is journaled first
+  //   (world.tick == journal end), ticking stops, followers that get 'stepdown' from their leader clear it and elect the next in succession
+  //   (publicOk first). Players follow the existing failover path (gateway redirect / hold link). Old nodes ignore 'stepdown' and see a lost
+  //   leader after electMs (no heartbeat with role leader) - the same result, just slower. Hash-neutral: no state, journal content unchanged.
+  stepDown(why = '') {
+    if (!this.isLeader() || this.finished || this.stopped) return false;
+    this.flushBatch(); clearInterval(this.tickTimer); clearTimeout(this.resumeTimer);
+    this.role = 'follower'; this.leaderId = null; this.world.paused = true; this.stepDownUntil = Date.now() + 3 * this.electMs; this.rt.lastLostAt = Date.now();
+    this.rt.stepDowns = (this.rt.stepDowns || 0) + 1; this.log('step down', why, 'term', this.term, 'seq', this.journal.length);
+    this.net.broadcast(this.id, { t: 'stepdown', term: this.term, seq: this.journal.length });
+    return true;
+  }
   // ---------------- election ----------------
   watchdog() {
     if (this.stopped) return;
@@ -171,7 +201,11 @@ export class ClusterNode {
     if (!this.world.paused) { this.world.paused = true; this.log('pause at tick', this.world.tick); }
     if (this.leaderId !== null) { this.log('leader lost', this.leaderId); this.rt.lastLostAt = now; this.leaderId = null; }
     const alive = this.ids.filter(i => !this.gone(i, now));   // t2360b: a suspected (link closed) node is not alive
-    const cand = this.succ().find(i => alive.includes(i));
+    // t2656: a leader that stepped down (not publicOk) does not campaign again for 3 x electMs; with stuckFallback (lead publicOnly) a
+    //   leaderless cluster where nobody thinks it is first (divergent publicOk views) lets the first TWO alive in its order try after 4 x electMs
+    const order = this.succ().filter(i => alive.includes(i) && !(i === this.id && this.stepDownUntil && now < this.stepDownUntil));
+    const lostFor = this.rt.lastLostAt ? now - this.rt.lastLostAt : 0, stuck = this.stuckFallback === true && lostFor > 4 * this.electMs;
+    const asc = [...order].sort((x, y) => x - y), cand = stuck && asc.length ? asc[(Math.floor(lostFor / (4 * this.electMs)) - 1) % asc.length] : order[0];   // round-robin by ascending id, one slot per 4 x electMs
     if (alive.length < this.quorum) { this.signals && cand === this.id && this.signals.emit({ id: this.id, isLeader: () => true }, 'QUORUM_LOST', { alive: alive.length }); return; }
     if (cand !== this.id) return;
     if (this.campaignAt && now - this.campaignAt < Math.max(2 * this.hbMs, 400)) return;
@@ -245,9 +279,11 @@ export class ClusterNode {
         if (at > 0 && (at > this.journal.length || (m.hash && this.journal[at - 1].hash !== m.hash))) at = Math.max(0, Math.min(at, this.journal.length) - 16);   // t2360: follower's tail differs -> step back 16 entries
         for (const e of this.journal.slice(at)) this.net.send(this.id, from, { t: 'entry', term: this.term, e }); break; }
       case 'fault': if (!this.faulty.has(m.who)) { this.faulty.add(m.who); if (this.leaderId === m.who) { this.leaderId = null; this.world.paused = true; } } break;
+      case 'stepdown': if (from === this.leaderId && from !== this.id && !this.faulty.has(from)) { this.leaderId = null; this.world.paused = true; this.rt.lastLostAt = Date.now(); this.log('leader stepped down', from); this.watchdog(); } break;   // t2656
       case 'vote?': this.onVoteReq(from, m); break;
       case 'vote': this.onVote(from, m); break;
       case 'sig': this.onSig(from, m); break;
+      case 'inv': this.adoptInvoke(from, m); break;   // t2641 audit #1 (old nodes ignore unknown types)
     }
   }
 
@@ -261,11 +297,25 @@ export class ClusterNode {
     this.result = { rows, digest: d.toString('hex'), hash: this.engine.hash(this.world) };
     const sig = this.keyIndex == null ? null : signResult(this.key.priv, this.keyIndex, d);
     this.log('result', this.result.digest.slice(0, 16), 'rows', rows.length);
+    if (this.onFinish) try { this.onFinish(this); } catch {}   // t2715: node.log endReason line (read-only, hash-neutral)
+    if (this.pendingInv) { const p = this.pendingInv; this.pendingInv = null; this.adoptInvoke(p[0], p[1]); }   // t2641 audit #1
     if (this.keyIndex == null) return;   // t2124: not in the ledger roster -> computes the result, never signs it
     this.mySig = { t: 'sig', digest: this.result.digest, sig: sig.toString('hex') };
     const to = this.leaderId;
     if (to === this.id) this.onSig(this.id, { digest: this.result.digest, sig: sig.toString('hex') });
     else if (to !== null && !this.faulty.has(to)) this.net.send(this.id, to, { t: 'sig', digest: this.result.digest, sig: sig.toString('hex') });
+  }
+  // t2641 audit #1: the leader's collected result signatures, verified here against OUR OWN replayed result digest (same check as onSig), rebuild the
+  // same R invoke on a follower. The Account/Sequence are filled by the submitting node's relayer, so any node holding the invoke can send it.
+  adoptInvoke(from, m) {
+    if (this.invoke || this.faulty.has(from) || !m || typeof m.digest !== 'string' || !Array.isArray(m.sigs) || m.sigs.length > 5) return;
+    if (!this.result) { this.pendingInv = [from, m]; return; }
+    if (m.digest !== this.result.digest || m.hash !== this.result.hash) return;   // a node whose own replay ended on another state hash (tampered/diverged) never adopts
+    const ok = new Map();
+    for (const h of m.sigs) { if (typeof h !== 'string' || !/^[0-9a-f]{130}$/i.test(h)) continue; const s = Buffer.from(h, 'hex'), r = this.roster.find(k => k.keyIndex === s[0]); if (r && !ok.has(s[0]) && verifySig(r.pub, Buffer.from(m.digest, 'hex'), s.subarray(1))) ok.set(s[0], s); }
+    if (ok.size < this.quorum) return;
+    this.invoke = buildInvoke({ relayer: this.hunt.relayer, poolAddress: this.hunt.poolAddress, sid: this.hunt.sid, rows: this.result.rows, sigs: [...ok.values()], networkId: this.hunt.networkId });
+    this.invokeAt = Date.now(); this.invokeFrom = from; this.log('invoke adopted from', from, 'sigs', ok.size);
   }
   onSig(from, m) {
     if (!this.isLeader() || this.invoke) return;
@@ -278,6 +328,7 @@ export class ClusterNode {
     if (this.sigs.size >= this.quorum) {
       this.invoke = buildInvoke({ relayer: this.hunt.relayer, poolAddress: this.hunt.poolAddress, sid: this.hunt.sid, rows: this.result.rows, sigs: [...this.sigs.values()], networkId: this.hunt.networkId });
       this.log('invoke ready with', this.sigs.size, 'signatures');
+      this.invMsg = { t: 'inv', digest: this.result.digest, hash: this.result.hash, sigs: [...this.sigs.values()].map(x => x.toString('hex')) }; this.net.broadcast(this.id, this.invMsg);   // t2641 audit #1: followers rebuild the same R invoke -> any funded roster node can submit it
       this.onInvoke && this.onInvoke(this.invoke);   // phase 3: handed to the relayer (local sign; mainnet submit is disabled)
     }
   }

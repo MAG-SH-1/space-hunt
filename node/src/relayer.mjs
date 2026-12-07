@@ -33,6 +33,19 @@ export function mainnetKind(tx, pol) {
     if (!(BigInt(tx.Fee || 0) > 0n && BigInt(tx.Fee) <= BigInt(pol.maxPayFeeDrops || 20000))) return null;
     return 'P';
   }
+  // t2653 (captain 22:19 Kyiv via Lexx): roster hook v8 node ops, only with pol.rosterAuto (roster-auto.mjs). Exact parameter sets, no memo, no amount:
+  //   D = DEATH OP N + NSL 0x40..0x44 + NEP (roster) / NSL 0x50..0x51 (standby), no signature; T = TIDY OP N + NSL 0x60..0x64;
+  //   L = BIND OP N + NSL 0x20 + NKY + NLD + NEP + SG (own key, own lease); O = TAKEOVER OP N + NSL 0..4 + NKY + NEP + ONE S0 with key index 0x20/0x21.
+  if (pol.rosterAuto && tx.TransactionType === 'Invoke' && tx.Destination === pol.pool && Number(tx.NetworkID) === MAINNET_ID && tx.Amount === undefined && tx.Memos === undefined &&
+      BigInt(tx.Fee || 0) > 0n && BigInt(tx.Fee) <= BigInt(pol.maxFeeDrops || 250000)) {
+    const ps = (tx.HookParameters || []).map(q => [pname(q), q.HookParameter.HookParameterValue || '']), names = ps.map(x => x[0]), get = n => (ps.find(x => x[0] === n) || [])[1], only = l => names.length === l.length && l.every(n => names.includes(n));
+    if (get('OP') === '4E') { const nsl = String(get('NSL') || '').toUpperCase();
+      if (/^4[0-4]$/.test(nsl) && only(['OP', 'NSL', 'NEP']) && /^[0-9A-F]{8}$/i.test(get('NEP'))) return 'D';
+      if (/^5[01]$/.test(nsl) && only(['OP', 'NSL'])) return 'D';
+      if (/^6[0-4]$/.test(nsl) && only(['OP', 'NSL'])) return 'T';
+      if (nsl === '20' && only(['OP', 'NSL', 'NKY', 'NLD', 'NEP', 'SG']) && /^ED[0-9A-F]{64}$/i.test(get('NKY')) && /^[0-9A-F]{64}$/i.test(get('NLD')) && /^[0-9A-F]{8}$/i.test(get('NEP')) && /^[0-9A-F]{128}$/i.test(get('SG'))) return 'L';
+      if (/^0[0-4]$/.test(nsl) && only(['OP', 'NSL', 'NKY', 'NEP', 'S0']) && /^ED[0-9A-F]{64}$/i.test(get('NKY')) && /^[0-9A-F]{8}$/i.test(get('NEP')) && /^2[01][0-9A-F]{128}$/i.test(get('S0'))) return 'O'; }
+  }
   if (pol.autoReplace && tx.TransactionType === 'Invoke' && tx.Destination === pol.pool && Number(tx.NetworkID) === MAINNET_ID && tx.Amount === undefined &&
       BigInt(tx.Fee || 0) > 0n && BigInt(tx.Fee) <= BigInt(pol.maxFeeDrops || 250000)) {
     const ps = (tx.HookParameters || []).map(q => [pname(q), q.HookParameter.HookParameterValue || '']), names = ps.map(x => x[0]), get = n => (ps.find(x => x[0] === n) || [])[1];
@@ -99,7 +112,7 @@ export class Relayer {
   async prepare(invoke) { return this.sign(await this.autofill(invoke)); }
   async submit(signed) {
     const tx = decode(signed.blob), mk = this.mainnet ? mainnetKind(tx, this.mainnet) : null;
-    const why = mk ? null : this.submitUrl ? submitGuard(this.submitUrl, tx) : (this.mainnet ? 'refused: not an allowed mainnet kind (E / F / V / U / K / Q-cancel' + (this.mainnet.autoReplace ? ' / A / N / P 2 XAH' : '') + ', fee <= cap)' : 'refused: no submit endpoint configured');
+    const why = mk ? null : this.submitUrl ? submitGuard(this.submitUrl, tx) : (this.mainnet ? 'refused: not an allowed mainnet kind (E / F / V / U / K / Q-cancel' + (this.mainnet.autoReplace ? ' / A / N / P 2 XAH' : '') + (this.mainnet.rosterAuto ? ' / D / T / L / O' : '') + ', fee <= cap)' : 'refused: no submit endpoint configured');
     if (why) { this.log(why); return { submitted: false, refused: why, hash: signed.hash }; }
     const url = mk ? this.mainnet.url : this.submitUrl;
     if (mk) this.log('mainnet submit', mk, signed.hash, 'fee', tx.Fee);

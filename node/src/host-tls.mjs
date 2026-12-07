@@ -6,7 +6,8 @@
 //  - publicOk = false (no file / wrong host / expired) -> the node still runs the mesh (ephemeral cert, node-key auth) but tells
 //    players and the signed peer list it is NOT a player entry (health.tls.publicOk).
 // The key is read by this process only; it is never logged or reported (info = public certificate facts only).
-import { readFileSync, existsSync, watch } from 'node:fs';
+import { readFileSync, existsSync, watch, statSync, accessSync, constants as fsConstants } from 'node:fs';
+import { dirname } from 'node:path';
 import { X509Certificate, createPrivateKey, createPublicKey } from 'node:crypto';
 export const HOST_TLS_PATHS = [{ cert: '/contract/cfg/tlscert.pem', key: '/contract/cfg/tlskey.pem' }];
 const pubDer = k => (k.type === 'public' ? k : createPublicKey(k)).export({ format: 'der', type: 'spki' }).toString('hex');
@@ -33,10 +34,21 @@ export function loadHostTls({ paths = HOST_TLS_PATHS, host, now, read = f => rea
   }
   return { cert: null, key: null, info: null, publicOk: false, why: tried.join('; ') || 'no candidate paths' };
 }
+// t2656: why a node has no public cert (S115/S116: xsh, jino7, n26 'EACCES'). Read-only stat of the cert dir + files and the process uid/gid,
+//   shown in /health tls.diag. The fix itself is on the host (instance user must read cfg/tlscert.pem + tlskey.pem: evernode applyssl, or chown/chmod
+//   like Sashimono does: cert 644, key 600, owner = the instance user). No secrets: modes/owners/sizes only, never file contents.
+export function tlsDiag(paths = HOST_TLS_PATHS, { stat = statSync, access = accessSync } = {}) {
+  const one = f => { try { const st = stat(f); let readable = true; try { access(f, fsConstants.R_OK); } catch (e) { readable = e.code || false; }
+    return { path: f, uid: st.uid, gid: st.gid, mode: (st.mode & 0o7777).toString(8), size: st.size, mtime: st.mtime && st.mtime.toISOString ? st.mtime.toISOString() : null, readable }; } catch (e) { return { path: f, error: e.code || String(e.message).slice(0, 60) }; } };
+  const out = { proc: { uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null }, files: [] };
+  for (const p of paths) { if (!p || !p.cert) continue; out.files.push(one(dirname(p.cert)), one(p.cert), one(p.key)); }
+  return out;
+}
 export class HostTlsWatcher {
   // o: { server (tls/https Server with setSecureContext), host, paths, current (loadHostTls result), checkMs, onChange(info), log, now }
   constructor(o) { Object.assign(this, { checkMs: 3600e3, paths: HOST_TLS_PATHS, onChange: () => {}, log: () => {}, now: () => Date.now() }, o); this.reloads = 0; this.watchers = []; }
   check() {
+    if (this.server == null) return 'no server';
     const n = loadHostTls({ paths: this.paths, host: this.host, now: this.now() });
     const cur = this.current;
     if (!n.cert) { if (cur && cur.cert) this.log('host tls: files now invalid (' + n.why + '); keeping the loaded cert'); return 'kept'; }

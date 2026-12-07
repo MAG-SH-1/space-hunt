@@ -10,7 +10,29 @@ import { WsNet } from '../src/transport-ws.mjs';
 import { ClusterNode } from '../src/node.mjs';
 import { makeHuntEngine, JournalClients } from '../src/engine-hunt.mjs';
 const require = createRequire(import.meta.url);
-const log = (...a) => console.log(new Date().toISOString(), '[node]', ...a);
+// t2720 (hash-neutral, log files only; no core / journal / state-hash / network change):
+//  (1) hunt-log lines are ALSO appended to HOME/hunt.log (same dir as node.log), rotated at HUNT_LOG_MAX (keeps hunt.log.1), so the leader's
+//      join / leave / death / seat lines are not pushed out of the 12 KB `log` window by background chatter. node.log still gets them as before.
+//  (2) background repeat lines (cluster keys refused, ops lease DOOMED / not extending / A skip / no activation) are printed once per
+//      NOISY_WIN_MS per kind, then once more with the number of suppressed repeats. Nothing else is throttled (hunt-log / session / auth / errors untouched).
+import { appendFileSync, statSync, renameSync } from 'node:fs';
+const HUNT_LOG = join(process.env.HOME || '/tmp', 'hunt.log'), HUNT_LOG_MAX = 24 * 1024 * 1024, NOISY_WIN_MS = 600_000;
+let huntLogN = 0;
+const huntTee = line => { try { if ((huntLogN++ % 200) === 0) { try { if (statSync(HUNT_LOG).size > HUNT_LOG_MAX) renameSync(HUNT_LOG, HUNT_LOG + '.1'); } catch {} } appendFileSync(HUNT_LOG, line + '\n'); } catch {} };
+const NOISY = [[/^keys cluster keys refused to node (\d+)/, m => 'keys-refused-' + m[1]], [/^ops (lease DOOMED|not extending|A skip|no activation)/, (m, t) => 'ops-' + t.replace(/\d+/g, '#').slice(0, 160)]];
+const noisy = new Map();
+const quiet = text => {   // true = suppress this line
+  for (const [re, kf] of NOISY) { const m = re.exec(text); if (!m) continue; const k = kf(m, text), now = Date.now(), e = noisy.get(k);
+    if (!e || now - e.at >= NOISY_WIN_MS) { const sup = e ? e.n : 0; noisy.set(k, { at: now, n: 0 }); return sup ? { sup } : false; }
+    e.n++; return true; }
+  return false;
+};
+const log = (...a) => {
+  const noisyText = (a[0] === 'keys' || a[0] === 'ops') ? a.join(' ') : null, q = noisyText === null ? false : quiet(noisyText); if (q === true) return;
+  if (q && q.sup) console.log(new Date().toISOString(), '[node]', ...a, '(+' + q.sup + ' repeats suppressed in last ' + (NOISY_WIN_MS / 60000) + ' min)');
+  else console.log(new Date().toISOString(), '[node]', ...a);   // unchanged for every other line
+  if (a[0] === 'hunt-log' || a[1] === 'hunt-log') huntTee(new Date().toISOString() + ' [node] ' + a.join(' '));
+};
 const key = loadOrCreateNodeKey(process.env.SHEVR_KEY_DIR);
 const port = Number(process.env.PORT || 36525), host = process.env.HOST || '0.0.0.0';
 // t1995: the running settings = owner cluster.json OR a majority-signed settings envelope with a higher v (cluster-settings.mjs)
@@ -58,7 +80,7 @@ if (!me) {
   // tlsCert / tlsKey; the key file is read by the node only, never logged or reported (health shows public cert facts only).
   // t2091 (PLAN §19.3): default = the HOST's own CA cert inside the instance (/contract/cfg/tlscert.pem + tlskey.pem), checked
   // (parses, key matches, valid now, covers me.host) and re-read hourly + on file change (setSecureContext, no restart).
-  const { loadHostTls, HostTlsWatcher, HOST_TLS_PATHS } = await import('../src/host-tls.mjs');
+  const { loadHostTls, HostTlsWatcher, HOST_TLS_PATHS, tlsDiag } = await import('../src/host-tls.mjs');
   const { originAllowed, originList, applyCors } = await import('../src/web-policy.mjs');
   const { handlePublicApi, apiStats } = await import('../src/public-api.mjs');
   // t2283 (draft): /api/raven-stats — read-only account_tx over the node's own RPC client, pool = rshunt
@@ -112,8 +134,15 @@ if (!me) {
   net = new WsNet({ id: me.id, port, host, key, peers, tls, hbMs: (cluster.timing && cluster.timing.hbMs) || 1000, log: (...a) => log(...a) });
   const origins = originList(cluster.web); net.originOk = o => originAllowed(o, origins);
   await net.listen(); health.tls = { ...net.tlsInfo, publicOk: !!ht.publicOk, why: ht.why || null };
-  if (ht.cert) new HostTlsWatcher({ server: net.https, host: me.host, paths: tlsPaths, current: ht, log: (...a) => log(...a),
-    onChange: n => { health.tls = { source: 'provided', ...n.info, publicOk: n.publicOk, why: n.why, reloadedAt: new Date().toISOString() }; } }).start();
+  // t2656: the watcher ALWAYS runs (was: only when a host cert loaded at boot). A node that booted with EACCES / missing / self-signed files picks up
+  //   the host's fixed cert by itself (setSecureContext, no restart) - checked every 60 s while not public, hourly once public. tls.diag = stat of the
+  //   cert dir/files + process uid (no contents). pubOk(): this node may lead / be a player entry only with a valid CA cert for its host right now.
+  const tlsDiagNow = () => { try { return tlsDiag(tlsPaths); } catch (e) { return { error: String(e.message).slice(0, 80) }; } };
+  if (!ht.publicOk) health.tls.diag = tlsDiagNow();
+  const htw = cluster.web && cluster.web.hostTls === false ? null : new HostTlsWatcher({ server: net.https, host: me.host, paths: tlsPaths, current: ht, checkMs: ht.publicOk ? 3600e3 : 60e3, log: (...a) => log(...a),
+    onChange: n => { health.tls = { source: 'provided', ...n.info, publicOk: n.publicOk, why: n.why, reloadedAt: new Date().toISOString(), ...(n.publicOk ? {} : { diag: tlsDiagNow() }) }; log('host tls: publicOk', n.publicOk); } });
+  if (htw) { htw.start(); if (!ht.publicOk) { const t = setInterval(() => { if (!health.tls || !health.tls.publicOk) { htw.check(); if (!health.tls.publicOk) health.tls.diag = tlsDiagNow(); } }, 60e3); t.unref?.(); } }
+  const pubOkNow = () => { const t = health.tls; if (!t || t.publicOk !== true) return false; const to = Date.parse(t.validTo || ''); return !Number.isFinite(to) || to > Date.now(); };
   let peersBook = null, huntView = null, coreView = null;
   net.https.on('request', (q, s) => {
     if (applyCors(q, s, origins)) return;
@@ -121,7 +150,7 @@ if (!me) {
     if (path === '/peers') { if (!peersBook) { s.writeHead(503); return s.end('{"error":"peers not ready"}'); } return s.end(JSON.stringify(peersBook.envelope())); }
     if (path.startsWith('/api/')) return void (path.startsWith('/api/comms/') ? commsApi.handle(q, s) : parityApi.handle(q, s).then(d => d || playerApi.handle(q, s))).then(done => { if (!done) handlePublicApi(q, s, { web: cluster.web, hunt: huntView, ravenStats, leaders }); },
       e => { log('api error', e.message); try { if (!s.headersSent) s.writeHead(500); s.end('{"error":"internal"}'); } catch {} });   // t2120 stage 2 first, then stage 1 public reads
-    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqeh', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats } }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
+    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzh', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats } }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
   { const { attachSettingsCatchup } = await import('../src/settings-catchup.mjs');   // t2123: a member that missed a settings broadcast gets the envelope
     health.settingsCatchup = attachSettingsCatchup({ net, myId: me.id, v: cluster.v || 0, readEnv: () => existsSync(sf) ? JSON.parse(readFileSync(sf, 'utf8')) : null, log: (...a) => log(...a) }).stats; }
   leadersSync.attach().start();   // t2300
@@ -159,14 +188,16 @@ if (!me) {
       funder = new NodeFunder({ pool, selfPub: key.pubHex, rosterSource: rosterVia(rpc, pool, BANK_NS), balanceOf: balanceVia(rpc), ...(cluster.funder || {}), log: (...a) => log('funder', ...a) });
     }
     const mgr = new SessionManager({ funder, fundMs: (cluster.funder && cluster.funder.everyMs) || 60000, id: me.id, ids: peers.map(p => p.id), key, roster: peers.map(p => ({ keyIndex: p.id, pub: p.pub })), net, tickets, relayer,
-      engine: makeHuntEngine({ starmap: require('../game/live/3d/fixtures/starmap-active.json') }), timing: cluster.timing || {}, game: cs.game || {}, lobbyMs: cs.lobbyMs || 60000, verifyMs: Number.isInteger(cs.verifyMs) && cs.verifyMs >= 0 && cs.verifyMs <= 120000 ? cs.verifyMs : 0, lobbyFrom: cs.lobbyFrom === 'firstTicket' ? 'firstTicket' : 'open', volleyPlanFromSid: Number.isInteger(cs.volleyPlanFromSid) && cs.volleyPlanFromSid > 0 ? cs.volleyPlanFromSid : null, ops: cs.ops || {}, autoOpen: cs.observe !== true && (cs.openSales === true || OPEN_SALES), openUntilSid: Number.isInteger(cs.openSalesUntilSid) ? cs.openSalesUntilSid : null, keyIndex: null, slotOf: () => null, rTries: 6, rWaitMs: 90_000, resendMs: 60_000, observe: cs.observe === true, pollMs: cs.pollMs || (cs.observe === true ? 5000 : 2000), networkId: cs.networkId || 21337, log: (...a) => log('session', ...a) });
+      engine: makeHuntEngine({ starmap: require('../game/live/3d/fixtures/starmap-active.json') }), timing: cluster.timing || {}, game: cs.game || {}, lobbyMs: cs.lobbyMs || 60000, verifyMs: Number.isInteger(cs.verifyMs) && cs.verifyMs >= 0 && cs.verifyMs <= 120000 ? cs.verifyMs : 0, lobbyFrom: cs.lobbyFrom === 'firstTicket' ? 'firstTicket' : 'open', volleyPlanFromSid: Number.isInteger(cs.volleyPlanFromSid) && cs.volleyPlanFromSid > 0 ? cs.volleyPlanFromSid : null, ops: cs.ops || {}, lead: cs.lead || {}, pubOk: pubOkNow, tlsTo: () => (health.tls && health.tls.publicOk && health.tls.validTo) || null, autoOpen: cs.observe !== true && (cs.openSales === true || OPEN_SALES), openUntilSid: Number.isInteger(cs.openSalesUntilSid) ? cs.openSalesUntilSid : null, keyIndex: null, slotOf: () => null, rTries: 6, rWaitMs: 90_000, resendMs: 60_000, observe: cs.observe === true, pollMs: cs.pollMs || (cs.observe === true ? 5000 : 2000), networkId: cs.networkId || 21337, log: (...a) => log('session', ...a) });
     mgr.onHuntEnd = (sid, world) => { if (world && world.h && leaders.recordHunt(sid, world.h)) log('leaders: hunt', sid, 'counted');   // t2290
       try { const ss = mgr.sessions.get(sid), cl = ss && ss.cfg && ss.cfg.pub ? ss.cfg.pub.ledgerIndex : null;   // t2300: session map (display only)
         const rec = world && world.h ? recordFromHunt(sid, world.h, { tickMs: TICK_MS, closeLedger: cl, profileNameOf: a => { try { const g = players.get(a); return g && g.name || null; } catch { return null; } } }) : null;
         if (rec && !sessionMaps.has(rec.session)) (cl ? closeMsOf(ledgerHash, cl) : Promise.resolve(null)).then(ms => { if (!sessionMaps.has(rec.session) && sessionMaps.record(stampTimes(rec, ms, Date.now()))) log('session map', rec.session, 'saved'); }, () => {});
       } catch (e) { log('session map error', e.message); } };
     pMgr = mgr;
-    const gw = new PlayerGateway({ mgr, net, urls: Object.fromEntries(cluster.peers.map(p => [p.id, p.playUrl || `wss://${p.host}:${p.port}/play`])) });
+    const gw = new PlayerGateway({ mgr, net, log: (...a) => log(...a), urls: Object.fromEntries(cluster.peers.map(p => [p.id, p.playUrl || `wss://${p.host}:${p.port}/play`])) });
+    mgr.presence = () => gw.presence(); mgr.urls = gw.urls;
+    try { Object.defineProperty(health, 'lead', { enumerable: true, configurable: true, get: () => { try { return mgr.leadHealth(); } catch (e) { return { error: String(e.message).slice(0, 80) }; } } }); } catch {}   // t2656 /health.lead   // t2656: live player sockets per sid -> lead gossip (presence gate)
     // ledger roster -> my slot + every node's slot (by public key) + KM; refreshed every 60 s; until loaded this node signs nothing
     const { ledgerChain } = await import('../src/lease-ops.mjs'); const chainR = ledgerChain(rpc, tickets.poolAddress);
     const slots = async () => { try { const r = await chainR.roster(), bySlot = new Map(r.keys.map(k => [String(k.pubHex).toUpperCase(), k.slot]));
@@ -217,20 +248,25 @@ if (!me) {
       degradedOk: cluster.ops.degraded === true, maxMom: Math.max(1, Math.min(48, Number(cluster.ops.momMax || 1))) };   // t2147 (lease v4 / roster v6 only)
     const opsRelayer = new Relayer({ key, rpc, submitUrl: null, mainnet: MAINNET, log: (...a) => log('ops relayer', ...a) });
     health.submit = MAINNET ? 'mainnet E/F' + (cluster.ops.rvnInflow === true ? '/V/U' : '') + (cluster.ops.filecoinPin === true ? '/K' : '') + (AUTO ? '/A/N/P2' : '') + ', fee cap 250000' : 'off'; health.wallet = opsRelayer.address;
-    // t2015u: own top-up (roster hook v3): every node, for itself only, from its own wallet, when its balance < FLO 3 XAH
+    // t2015u: own top-up (roster hook v3): every node, for itself only, from its own wallet, when its balance < floDrops (t2651: 6 XAH, ops.funderFloDrops)
     if (MAINNET && cluster.ops.funder !== false) {
       const { NodeFunder, balanceVia, rosterVia } = await import('../src/node-funder.mjs');
       const { BANK_NS } = await import('../src/tickets.mjs');
-      const funder = new NodeFunder({ pool: POOL, selfPub: key.pubHex, minIntervalMs: 60 * 60_000, rosterSource: rosterVia(rpc, POOL, BANK_NS), balanceOf: balanceVia(rpc), log: (...a) => log('funder', ...a) });
+      const funder = new NodeFunder({ pool: POOL, selfPub: key.pubHex, minIntervalMs: 60 * 60_000, ...(Number(cluster.ops.funderFloDrops) > 0 ? { floDrops: Number(cluster.ops.funderFloDrops) } : {}), rosterSource: rosterVia(rpc, POOL, BANK_NS), balanceOf: balanceVia(rpc), log: (...a) => log('funder', ...a) });
       let busy = false;
       setInterval(async () => { if (busy) return; busy = true; try { funder.setRoster(await funder.rosterSource());
         for (const d of await funder.due()) { const sg = await opsRelayer.prepare({ ...d.invoke, NetworkID: 21337 }), r = await opsRelayer.submit(sg);
+          if (r.submitted && /HOOK_REJECTED/.test(String(r.engine_result))) funder.refused(d);   // t2651: hook FLO below our trigger -> 6 h pause
           log('funder', 'own top-up slot', d.slot, 'balance', d.balance, r.submitted ? 'submitted ' + r.engine_result + ' ' + sg.hash : r.refused); } }
         catch (e) { log('funder error', String(e.message || e).slice(0, 160)); } finally { busy = false; } }, 60_000).unref?.();
     }
-    // t2570: EVR caps + alarms (cluster.ops leaseAlarm*/rshunt*/restorer*); balance on every node, spend scan on the coordinator only
+    // t2570: EVR caps + alarms (cluster.ops leaseAlarm*/rshunt*/restorer*); balance on every node, spend scan on every node (coordinator every cycle)
     const { EvrCaps } = await import('../src/evr-caps.mjs'); let opsRef = null;
-    const evrCaps = new EvrCaps({ rpc, pool: POOL, ops: cluster.ops, isCoord: async () => !!opsRef && (await opsRef.coordId()) === me.id, file: process.env.SHEVR_KEY_DIR ? process.env.SHEVR_KEY_DIR + '/evr-spend.json' : null,
+    // t2570r: RPC failover (configured RPC first; on mainnet then xahau.network, xahau.org) + backoff on 'units quota' + checkpointed spend scan on every node (see evr-caps.mjs)
+    const { failoverFromUrls } = await import('../src/evr-caps.mjs'), mainnetRpc = ((cluster.session && cluster.session.networkId) || 21337) === 21337;
+    const evrRpcs = failoverFromUrls([RPC, ...(mainnetRpc ? ['https://xahau.network', 'https://xahau.org'] : [])], u => rpcClient(u, { timeoutMs: 10_000 }));
+    const evrCaps = new EvrCaps({ rpcs: evrRpcs, pool: POOL, ops: cluster.ops, isCoord: async () => !!opsRef && (await opsRef.coordId()) === me.id, file: process.env.SHEVR_KEY_DIR ? process.env.SHEVR_KEY_DIR + '/evr-spend.json' : null,
+      startDelayMs: 15_000 + ((Number(me.id) || 0) % 10) * 15_000,
       everyMs: Number(cluster.ops.evrCapsEveryMs) > 60_000 ? Number(cluster.ops.evrCapsEveryMs) : 600_000, log: (...a) => log(...a) });
     const ops = new LeaseOps({ id: me.id, key, net, peers: peersPub, chain, pool: POOL, owner: cluster.ops.owner || null, caps: evrCaps,
       secrets, hp: await hotpocketAdapter(), contractDir: process.env.SHEVR_CONTRACT_DIR || dirname(cf), payloadDir: process.env.SHEVR_PAYLOAD_DIR || null, pickHost: cluster.ops.acquire === false ? null : pickHost, picker,
@@ -251,6 +287,24 @@ if (!me) {
         } catch (e) { r = 'error'; } log(path === '/filecoin-session' ? 'filecoin-session seed:' : 'keys seed:', r); s.setHeader('content-type', 'application/json'); s.end(JSON.stringify({ result: r })); }); }); }
     Object.defineProperty(health, 'selfheal', { enumerable: true, get: () => { try { return { ...ops.selfhealStatus(), pendingSettings: idleAdopt ? idleAdopt.status() : null, idle: settingsIdle() }; } catch { return null; } } });   // t2380
     opsRef = ops; Object.defineProperty(health, 'evrCaps', { enumerable: true, get: () => { try { return evrCaps.status(); } catch { return null; } } }); evrCaps.start();   // t2570
+    // t2642: read-only lease watch on every node (/health.leaseWatch; LEASE_LOW < 6 h, EXTEND_OVERDUE, NO_FUNDED_COORD); never signs or submits
+    { const { LeaseWatch } = await import('../src/lease-watch.mjs');
+      const lw = new LeaseWatch({ chain, ops, policy: cluster.ops, startDelayMs: 20_000 + ((Number(me.id) || 0) % 10) * 7_000, log: (...a) => { log('lease-watch', ...a); if (String(a[0]).startsWith('LEASE ALERT')) try { ops.ev(...a); } catch {} } });
+      Object.defineProperty(health, 'leaseWatch', { enumerable: true, get: () => { try { return lw.status(); } catch { return null; } } }); lw.start(); }
+    // t2653 (captain 22:19 Kyiv via Lexx): roster hook v8 node ops from this node's own wallet (src/roster-auto.mjs): DEATH / TIDY on ledger proof
+    // (payer order + deterministic fallback), BIND of my own key to my lease, standby TAKEOVER; no aloneMin gate; epoch bumps only at strict idle.
+    // cluster.ops.rosterAuto === false = off; cluster.ops.rosterAutoOps = per-op switches / fee guard overrides. Hook re-checks everything.
+    if (MAINNET && cluster.ops.rosterAuto !== false) {
+      const { RosterAuto, v8Chain } = await import('../src/roster-auto.mjs');
+      MAINNET.rosterAuto = true; health.submit = String(health.submit) + ' +D/T/L/O';
+      const idOfPub = new Map(cluster.peers.map(p => [String(p.pub).toUpperCase(), p.id]));
+      const ra = new RosterAuto({ id: me.id, key, pool: POOL, relayer: opsRelayer, chain: v8Chain(rpc, POOL), networkId: (cluster.session && cluster.session.networkId) || 21337,
+        order: () => ops.coordSeq(), allIds: () => cluster.peers.map(p => p.id), live: () => ops.live(), myHost: me.host,
+        livePub: pub => { const id = idOfPub.get(String(pub).toUpperCase()); return id !== undefined && id !== me.id && ops.live().includes(id); },
+        idle: () => settingsIdle(), busy: () => [...ops.props.values()].some(p => !p.relayed && Date.now() - (p.at0 || p.at || 0) < 120_000),
+        policy: { file: process.env.SHEVR_KEY_DIR ? process.env.SHEVR_KEY_DIR + '/roster-auto.json' : null, ...(cluster.ops.rosterAutoOps || {}) }, log: (...a) => log('roster-auto', ...a) }).start();
+      Object.defineProperty(health, 'rosterAuto', { enumerable: true, get: () => { try { return ra.status(); } catch { return null; } } }); }
+    if (pMgr) pMgr.walletOf = id => ops.walletCached(id);   // t2651 audit #1: funded session coordinator (lease-ops balance cache)
     ops.start(); log('cluster ops on (extend/rotate/settings by majority; local sign only), settings v' + (cluster.v || 0), 'from', settingsFrom);
     // t2179u: daily RVN claim+sweep Invoke OP V. On when ops.rvnInflow===true (captain t2172u after a clean live test).
     if (MAINNET && cluster.ops.rvnInflow === true) {

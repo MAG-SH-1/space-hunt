@@ -33,9 +33,11 @@ const until = async (f, ms, step = 100) => { const t0 = Date.now(); while (Date.
 const IMPAIR = { latencyMs: Number(process.env.LAT || 30), jitterMs: Number(process.env.JIT || 20), loss: Number(process.env.LOSS || 0.02) };
 import { TIMING_RT } from '../src/node.mjs';
 import { reservePorts } from './free-ports.mjs';
-const TIMING = process.env.TIMING === 'old' ? { hbMs: 1000, electMs: 4000, resumeDelayMs: 2000, batchTicks: 4 } : { ...TIMING_RT };
+// t2632: idleDropMs = open-but-silent seat limit (hunt time). Production default 90 s; the scaled FAST runs use IDLE_MS (default 60000 for 'menu' so its 30 s menu pause still keeps the hunt, 8000 for 'menuidle').
+const IDLE_MS = Number(process.env.IDLE_MS || ((process.env.EMPTY || 'leave') === 'menuidle' ? 8000 : (process.env.EMPTY === 'menu' ? 60000 : 0)));
+const TIMING = { ...(process.env.TIMING === 'old' ? { hbMs: 1000, electMs: 4000, resumeDelayMs: 2000, batchTicks: 4 } : { ...TIMING_RT }), ...(IDLE_MS ? { idleDropMs: IDLE_MS } : {}) };
 const KILL = 'kill', OUTDIR = process.env.OUT || '/tmp', RUN = process.env.RUN || '1';
-const EMPTY = process.env.EMPTY || 'leave';   // leave | close | menu | do (default DO timings, leave)
+const EMPTY = process.env.EMPTY || 'leave';   // leave | close | menu | menuidle (t2632: silent open sockets -> idle drop -> grace -> end) | do (default DO timings, leave)
 const FAST = EMPTY !== 'do' && EMPTY !== 'closedo';
 const GAME = { huntMs: Number(process.env.HUNT_MS || (FAST ? 120000 : 240000)), extractMs: 15000, ...(FAST ? { reconnectGraceMs: 2000, resumeGraceMs: 6000, staleMs: 1500 } : {}) };
 const POOL = 'rshuntDAo3451etRiKw18juAknirjTtsnL', SID = 31, NET_ID = 21338;
@@ -108,7 +110,7 @@ try {
     // everybody closes the tab except the browser adapter, which only opens the menu: socket stays up, no inputs
     clients.forEach(c => c.stop()); par.stop(); clearInterval(ad.timer);
     await sleep(Number(process.env.MENU_MS || 30000));
-    ok('menu only: the last player keeps its socket but sends no input for ' + Math.round((Date.now() - t0) / 1000) + ' s -> the hunt is NOT ended', !fin0() && sess(0).node.role === 'leader' && sess(0).node.tick > tk0 + 200 && LIVE.every(i => sess(i).node.faulty.length === 0), `finished ${fin0()} tick ${tickNow()} (+${tickNow() - tk0}) gw.drops ${gwDrops()}`);
+    ok('menu only: the last player keeps its socket but sends no input for ' + Math.round((Date.now() - t0) / 1000) + ' s (< idle limit ' + Math.round(IDLE_MS / 1000) + ' s, t2632) -> the hunt is NOT ended', !fin0() && sess(0).node.role === 'leader' && sess(0).node.tick > tk0 + 200 && LIVE.every(i => sess(i).node.faulty.length === 0), `finished ${fin0()} tick ${tickNow()} (+${tickNow() - tk0}) gw.drops ${gwDrops()}`);
     ad.timer = setInterval(() => ad.tick(), 250);
     await sleep(2000);
     ok('menu only: closing the menu, the player plays on (still alive, inputs flow)', !fin0(), `finished ${fin0()}`);
@@ -119,11 +121,12 @@ try {
     const tL = Date.now();
     const smp = setInterval(() => { try { const L = IDS.find(i => sess(i) && sess(i).node && sess(i).node.role === 'leader'); const r = L != null && sess(L).node.world && sess(L).node.world.h && sess(L).node.world.h.room; console.log('SAMPLE t+' + Math.round((Date.now() - tL) / 1000) + 's leader ' + L + ' term ' + (L != null ? sess(L).node.term : '-') + ' tick ' + (L != null ? sess(L).node.tick : '-') + ' peers ' + (r ? r.peers.size : '-') + ' parked ' + (r ? r.parked.size : '-') + ' gwdrops ' + IDS.map(i => (st.get(i).gw.stats && st.get(i).gw.stats.drops) || st.get(i).gw.drops || 0).join('/')); } catch (e) { console.log('SAMPLE err', e.message); } }, 10000);
     if (EMPTY === 'close' || EMPTY === 'closedo') { clients.forEach(c => c.stop()); ad.stop(); par.stop(); }
+    else if (EMPTY === 'menuidle') { clients.forEach(c => c.stop()); par.stop(); clearInterval(ad.timer); }   // t2632: the browser adapter keeps its socket open and sends nothing (menu / lost Q leave / sign-out reload)
     else { clients.forEach(c => c.leaveFinal()); ad.sock.send(JSON.stringify({ t: 'leave', final: true })); par.sock.send(JSON.stringify({ t: 'leave', final: true })); await sleep(700); clients.forEach(c => c.stop()); }
     const ended = await until(fin0, Math.max(30000, (GAME.reconnectGraceMs ?? 20000) + (GAME.resumeGraceMs ?? 60000) + 40000), 250);
     clearInterval(smp);
     const dt = Date.now() - tL, ticks = tickNow();
-    const lim = FAST ? GAME.reconnectGraceMs + GAME.resumeGraceMs + 6000 + 4000 : 20000 + 60000 + 6000 + 8000;
+    const lim = FAST ? GAME.reconnectGraceMs + GAME.resumeGraceMs + 6000 + 4000 + (EMPTY === 'menuidle' ? IDLE_MS + 3000 : 0) : 20000 + 60000 + 6000 + 8000;
     ok(`${EMPTY}: all 16 players gone -> the hunt ended on every node ${Math.round(dt / 1000)} s later (DO rule: ${FAST ? 'scaled grace' : '20 s reconnect + 60 s resume'}), not at the hunt end (tick ${ticks} of ${endTick})`, ended && dt <= lim && ticks < endTick - 100, `ended ${ended} dt ${dt} ms limit ${lim} gw.drops ${gwDrops()}`);
   }
   const live = IDS.map(i => sess(i).node), Lid2 = IDS.find(i => sess(i).node.role === 'leader');
@@ -135,6 +138,9 @@ try {
   console.log('INFO payout sum', String(sum), 'bank cap', String(cap), 'rows', (paid || []).length, 'ended tick', tickNow());
   ok('money: payouts never exceed the session bank (leftover treasure stays in the bank/pool = the hook\'s remainder)', sum <= BigInt(cap), `paid ${sum} of bank ${cap}`);
   ok('no node faulty, no forged-input fault from the leader\'s _drop op', live.every(n => n.faulty.length === 0));
+  // t2632: the lobby then starts the next hunt normally (the cluster opens SID+1 itself after the early settle; no restart, nobody stuck behind the empty session)
+  const nextOpen = await until(() => mock.session(SID + 1), 40000, 250);
+  ok('next lobby: the cluster opened session ' + (SID + 1) + ' after the early settle (O, cap 16, fresh deadline)', nextOpen && mock.session(SID + 1).cap === 16 && mock.session(SID + 1).deadline > mock.ledger, nextOpen ? `deadline ${mock.session(SID + 1).deadline} @ledger ${mock.ledger}` : 'not opened');
 } finally { clients.forEach(c => c.stop()); ad && ad.stop(); par && par.stop(); for (const k of kids) try { k.kill('SIGKILL'); } catch {} mock.stop(); }
 const pass = results.filter(x => x.pass).length;
 console.log(`\nempty-hunt ${EMPTY}: ${pass}/${results.length} passed`); process.exit(fails ? 1 : 0);

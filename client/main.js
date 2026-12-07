@@ -1,15 +1,16 @@
 import { createFaqUI } from './faq-ui.js';
+import { fetchHuntSettlement, sidFromSession } from './hunt-settle.mjs?v=t2640-audit-v1';   // t2640: public ledger settlement
 import { inferScreen, applyScreenDom, touchAllowedFor, inHuntClass, HUB_SCREENS } from './screen-state.js?v=t1874-screens-v2-t1875-nodelay-v1-t1876-specfly-v1-t1887-mint-v1';   // t1869u: one screen at a time
 import { createFairPlayUI, explorerOriginFor, explorerTxUrl } from './fair-play.js?v=t1572-fairplay-v1-t1578-palette-v1-t1580-gyrohide-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t1807-notestnet-v1';   // t1572u
-import { initVersionBadge, refreshVersionBadge } from './version-ui.js?v=t1287-ver-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';
-import { initBankBadge, setBankBadge } from './bank-badge.js?v=t1351-bank-v1-t1362-bankcount-v1-t1403-bankcount-v1-t1414-banksplit-v1-t1416-bankcenter-v1-t1418-reserve-v1-t1420-bankwide-v1-t1432-nonext-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t1813-v05-v1-t1921-zerohint-v1-t1922-framefit-v1-t1925-baywiden-v1-t1926b-frameh-v1-t1927-vaultmid-v1-t1928-rowsdown-v1-t2560-hunt108-v1';   // t1351u: lobby «Космический банк» badge (variant A); t1414u bank split
+import { initVersionBadge, refreshVersionBadge } from './version-ui.js?v=t1287-ver-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2615-beta-v1';
+import { initBankBadge, setBankBadge } from './bank-badge.js?v=t2700u-carry-v1-t2655-pot-v1-t1351-bank-v1-t1362-bankcount-v1-t1403-bankcount-v1-t1414-banksplit-v1-t1416-bankcenter-v1-t1418-reserve-v1-t1420-bankwide-v1-t1432-nonext-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t1813-v05-v1-t1921-zerohint-v1-t1922-framefit-v1-t1925-baywiden-v1-t1926b-frameh-v1-t1927-vaultmid-v1-t1928-rowsdown-v1-t2560-hunt108-v1';   // t1351u: lobby «Космический банк» badge (variant A); t1414u bank split
 // Космическая охота · 3D-космос воронов. Мир = starmap Odin's Eye (через прокси serve.mjs) → звёзды-аккаунты на плоском торе.
 // Оси: логика (x, y — плоскость тора, z — высота) → Three.js (X = x, Z = y, Y = z). Рендер 3×3 копии сектора, шва нет.
 import * as THREE from 'three';
 import { pmSample, pmStep } from './peer-motion.mjs?v=t1781-peermotion-v1-t2283-smooth-v1-t2350-finish-smooth-v1';   // t1781u: плавное движение чужих кораблей при рваном приходе пакетов
 import { ckLeft, huntShownMs } from './hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-v7';   // t2370: one clock helper for HUD / hub bar / modal
 import { createSky } from './sky-bg.js?v=t1399-sky-b-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1399u: бесшовное небо
-import {createVolleyPlan,predictedVolley,createPlasmaView} from './plasma-authority-ui.mjs?v=t1229-own-origin-v1-t1381-range1200-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1562-boostplasma-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1381u: life cap 2→3 s (R_HIT 1200 / 540 = 2.22 s)
+import {createVolleyPlan,predictedVolley,createPlasmaView,createHitBudget} from './plasma-authority-ui.mjs?v=t1229-own-origin-v1-t1381-range1200-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1562-boostplasma-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2721u-s121-v3';   // t1381u: life cap 2→3 s (R_HIT 1200 / 540 = 2.22 s)
 import { ASSIST_CONE, ASSIST_BLEND, LOCK_CONE, LOCK_BREAK, TURN_ASSIST, nudgeDir, pickConeTarget, leadDir, lockStillValid } from './aim-assist.mjs?v=t1509-aimassist-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1509u: touch aim assist
 import {createServerAnalyticsUI} from './server-analytics-ui.mjs?v=t1449-ravendenied-v1-t1465-explorerlink-v1-t1467-walletnames-v1-t1506-signinplat-v1-t1509-aimassist-v1-t1527-mail-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1568-reviewack-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1629-adminstats-v1-t1631-suspectack-v1-t1632-sessionsmaponly-v1-t1633-scrollstyle-v1-t1636-suspectackoverview-v1-t1639-ticketclose-v1-t1641-lostbank-v1-t1642-sessmapfit-v1-t1643-statstrim-v1-t1644-sessmapsize-v1-t1644-sessmapsize-v1b-t1644-sessmapsize-v1c-t1645-hitflashB-v1-t1693-walletmint-v1-t1807-notestnet-v1';
 import{createSectorFullUI}from'./sector-full-ui.mjs?v=t1578-palette-v1-t1580-gyrohide-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';
@@ -22,7 +23,9 @@ import * as NFT from './nft-ships.js?v=t1319-trireme-nozzle-v1-t1324-chrysalis-v
 import { getOwnedShipIds, getOwnedShipCounts, ownershipNote, NFT_SHIP_OWNERSHIP_STUB, clearOwnedCache, shipIdFromMintUri } from './nft-ownership.js?v=t1889-reveal-v1';   // владение корпусами: только mainnet rMint
 import { shipCardState, shipPickerBanner, canSelectShip } from './ship-picker-logic.mjs';   // t1117u: база всегда доступна; NFT — по владению
 import { fetchPlayerDock, dockView, watchDock } from './dock-wait-ui.mjs';
-import { createHuntWaitBlock } from './hunt-wait-block.mjs?v=t2497-wait-v7';   // t2497: post-payment waiting block, sector not rendered behind it
+import { createHuntWaitBlock } from './hunt-wait-block.mjs?v=t2497-wait-v7-t2625-hud-v1-t2627-timer-v1-t2721u-s121-v3';
+import { flow as FLOW, PH as FPH, sidNum as fSid } from './session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3';   // t2714u: ONE session flow (phase, deadline, clock, pot, finished sids)
+import { createIdleCountdown, createIdleUI } from './idle-countdown.mjs?v=t2638-idle-v1';   // t2638: node-owned idle countdown (pause menu + HUD banner <= 30 s)   // t2497: post-payment waiting block, sector not rendered behind it
 const HW = { snaps: 0, lastSnap: 0, firstSnap: 0, since: 0, readyFor: null, huntSess: null };   // t2497
 import { applyMintSupplyDom } from './mint-supply-ui.mjs';   // t1119u: MINT badge — numbers only, label preserved
 import * as Profile from './player-profile.js';   // профиль: имя в игре + выбранный корпус (localStorage по аккаунту)
@@ -1089,7 +1092,8 @@ function updateChase(dt) {
     const r = rel(n), e = chase.get(n.address);
     const draw = r.d <= R_GUARD_DRAW;
     // агро меряется до ближайшего корпуса стража — той же мерой, что и моё попадание (guardRel → R_HIT)
-    const aggro = live && !safeNow && C.shouldAggro(n, guardDist(n, e, r), R_AGGRO);   // в безопасной зоне охрана не нападает
+    const authOn = net.ok && net.rules?.authority >= 2, snapG = authOn ? net.guardSnap?.get(n.address) : null;
+    const aggro = authOn ? !!(live && snapG && snapG.some(g => g && g.target != null && g.target === MY())) : (live && !safeNow && C.shouldAggro(n, guardDist(n, e, r), R_AGGRO));   // t2714u: online = guard-snap target only (no client aggro guess)
     // дальняя прорисовка: корпуса на орбите ещё до атаки
     if (!e && draw) spawnGuards(n, false);
     if (aggro && !e) startChase(n);
@@ -1213,10 +1217,13 @@ function boltOrigin(d) {
   const f = fwd(), NOSE = 9;   // ~кончик клюва (beak ~−5.6…−7.4 + запас)
   return { x: C.wrap(S.x + f.x * NOSE), y: C.wrap(S.y + f.y * NOSE), z: S.z + f.z * NOSE };
 }
+const HITS_FIRE_RATE = 8, hitBudget = createHitBudget({ rate: HITS_FIRE_RATE, now: () => performance.now() }); let plasmaCoolAt = 0;   // t2721u v2: = node hunt-core HITS_PER_SEC
 function firePlasma(aim) {
   const d = assistAim(aimDir(aim)), rt = right(), press = { aim, n: aim && (aim.n || aim.e.n), armed: !!(aim && (aim.kind === 'guard' || aim.armed)), hits: 0, resolved: false };
   if(net.ok && net.rules?.authority>=2){
-    const choice=net.volleyPlan.consume();if(!choice){showFlash(globalThis.SpaceHuntI18n.t("m0026"));return press;}
+    const pk=net.volleyPlan.peek();if(!pk){showFlash(globalThis.SpaceHuntI18n.t("m0026"));return press;}
+    {const an0=net.authoritativeNft||0,P0=NFT.shotProfile(an0||NFT.BASE_ID),nb=P0?.countHint||pk.count;if(!hitBudget.take(nb)){const t=performance.now();if(!(plasmaCoolAt>t)){plasmaCoolAt=t+1500;showFlash(globalThis.SpaceHuntI18n.t('hunt.plasmaCool',{p0:HITS_FIRE_RATE}));}return press;}}   // t2721u v2: rate option A (node HITS_PER_SEC)
+    const choice=net.volleyPlan.consume();
     sendState(true);const seq=net.seq+1,activeNft=nftActive()?nftDef.id:0,P=NFT.shotProfile(activeNft||NFT.BASE_ID),o=boltOrigin(d);
     // Counts are pre-reserved by the server, never independently rolled in this branch.
     // t1229u: predict with the hull the SERVER fires (authoritativeNft), not only when the displayed hull matches it: during a hull
@@ -1790,7 +1797,7 @@ function collectTreasure(n, granted) {
 function localCheckCleared() {
   if (net.ok || !S.started || S.ended || S.phase !== 'hunt' || !S.clock) return;
   if (world.treasures.some(n => n.treasure && n.treasure.coins > 0)) return;
-  S.cleared = true; S.phase = 'extract'; S.clock.left = C.EXTRACT_MS; sfx('warn1');
+  S.cleared = true; S.phase = 'extract'; S.clock.left = C.EXTRACT_MS; S.clock.at = performance.now(); sfx('warn1');
   showFlash("<span class=\"gold\">"+(globalThis.SpaceHuntI18n.ht("m0049"))+"</span>"); flashT = 5;
   log(globalThis.SpaceHuntI18n.t("m0050"), 'gold');
   if (!(S.cargo > 0)) localTimeoutEnd();
@@ -2691,6 +2698,7 @@ function ensureSignedHome() {
 }
 function joinHomeAddress() { return (AUTH && AUTH.address) || (HOME && HOME.address) || null; }
 async function afterAuth() {
+  try { const r = JSON.parse(localStorage.getItem('hunt.authLoss') || 'null'); if (r && !r.recoveredAt) { r.recoveredAt = Date.now(); localStorage.setItem('hunt.authLoss', JSON.stringify(r)); } } catch (_) {}   // t2631
   const auth = AUTH && { ...AUTH };
   let faqLocaleTimer;
   await Promise.race([globalThis.SpaceHuntI18n.syncAuth(auth),new Promise(resolve=>{faqLocaleTimer=setTimeout(resolve,8000);})]).finally(()=>clearTimeout(faqLocaleTimer));
@@ -2737,7 +2745,7 @@ function showDockWait(auth, initial) {
     close();
     try { localStorage.setItem('hunt.home', address); } catch (_) {}
     // Explicit click only. A stale local world is rebuilt on reload, never patched mid-hunt.
-    if (world.byAddr[address]?.type !== 'raven') { location.reload(); return; }
+    if (world.byAddr[address]?.type !== 'raven') { pageNav(null, 'user'); return; }
     applyAuthHome(AUTH); showMainMenu();
   };
 }
@@ -2758,6 +2766,12 @@ async function requireXamanAuth() {
   try { const r = await fetch('/api/xaman-auth', { cache: 'no-store' }); const j = r.ok ? await r.json() : null; live = !!(j && j.live); } catch (_) {}
   if (!live) return null;   // Xaman выключен (заглушка / нет ключей) — прежний вход без авторизации
   return new Promise(res => { authResolve = res; authStart(); });
+}
+// t2721u: the ONE page navigation (reload / replace) of the game page. A paid seat of a starting/running hunt never reloads by code.
+function pageNav(url, why) {
+  if (liveHuntHold() && why !== 'user') { try { console.warn('[nav] refused during a live seat:', why); } catch (_) {} return false; }
+  try { if (url == null) location.reload(); else location.replace(url); } catch (_) {}
+  return true;
 }
 // t1021u/t1043u: в том же кадре прячем WebGL/HUD и рубим render — без вспышки охоты при выходе/отзыве
 var authCloakOn = false;
@@ -2811,10 +2825,16 @@ function placeAuthRetry(kpayOn) {
   if (dest && btn.parentElement !== dest) dest.appendChild(btn);
 }
 function authUi(text, { qr = null, web = null, deep = null, meta = '', retry = false, kpay = null } = {}) {
+  if (AUTH && liveHuntHold()) { try { console.warn('[auth] sign-in UI refused: seat/hunt live (flow ' + FLOW.phase + ')'); } catch (_) {} return; }   // t2721u: the ONE auth-overlay opener asks the phase machine
   try { window.ShevrKeyless && window.ShevrKeyless.render($('authKpay'), kpay); $('authBox').classList.toggle('keyless', !!kpay); } catch (_) {}   // t1738 SH+Evr keyless login panel
   cloakHuntView(true);   // t1021u: до hideMenus — иначе кадр с 3D под полупрозрачным оверлеем
   hideMenus(); $('start').style.display = 'none'; $('roleBox').style.display = 'none';
   setIco($('authText'), text);
+  try {   // t2631: after a lost sign-in the sign-in screen says why (reason + time), not a bare QR
+    let ln = $('authLossNote'); const lt = authLossNote();
+    if (!ln && lt) { ln = document.createElement('p'); ln.id = 'authLossNote'; ln.className = 'dim'; ln.style.cssText = 'margin:0 0 8px;color:#ffd27a'; $('authText').parentNode.insertBefore(ln, $('authText')); }
+    if (ln) { ln.textContent = lt; ln.style.display = lt ? '' : 'none'; }
+  } catch (_) {}
   const img = $('authQr'); if (qr) { img.src = qr; img.style.display = 'block'; } else { img.style.display = 'none'; img.removeAttribute('src'); }
   const w = $('authWeb'); w.href = web || '#'; w.textContent = web ? globalThis.SpaceHuntI18n.t("m0085") : globalThis.SpaceHuntI18n.t("m0086");
   $('authDeep').href = deep || web || '#';
@@ -2905,6 +2925,7 @@ function tabLockYield() {
   if (ws) setTimeout(() => { if (net.ws === ws && ws.readyState <= 1) { net.ws = null; net.ok = false; try { ws.close(); } catch (_) {} } }, 30000);
 }
 function onAuthSigned(s) {
+  closeAuthPayloadWs();   // t2721u (S121): the signed payload's Xaman socket is done - its later {expired} must never reopen the sign-in box
   sectorFullUI?.reset();serverAnalytics?.reset();
   AUTH = { address: s.address, analyticsOnly:!!s.analyticsOnly,hasRaven: !!s.hasRaven, at: Date.now(), userToken: typeof s.userToken === 'string' && s.userToken ? s.userToken : null, sid: typeof s.sid === 'string' ? s.sid : null };   // t1298u: chat token only via /api/comms/game-token (live sid), not stored in hunt.auth
   try { localStorage.setItem('hunt.auth', JSON.stringify(AUTH)); } catch (_) {}
@@ -2923,39 +2944,52 @@ function onAuthSigned(s) {
 let authRevokedNow = false;
 var takeOverPending = 0;   // t1022u: идёт «Перехватить» (свой новый SignIn) — свой же отзыв старого sid не выбивает это окно
 // t2497 v7: is this window a paid player inside a running/starting hunt? (lobby seat, verify, hunt, extract)
-function liveHuntHold() {
-  try {
-    if (!AUTH || !S.started || S.ended || NET_OFF) return false;
-    const ph = S.phase, sess = net.session || ((readWaitSeat() || {}).session) || '';
-    if (!(ph === 'lobby' || ph === 'verify' || ph === 'hunt' || ph === 'extract' || ((!ph || ph === 'idle') && paidLatch(sess)))) return false;
-    return paidLatch(sess) || S.role === 'hunter' || (S.role === 'pending' && !!sess && ticketAdmissionMatches('ticket', sess));
-  } catch (_) { return false; }
+function liveHuntHold() {   // t2721u: the phase machine owns it (session-flow holdPage); the local S.* mirror is gone
+  try { return !!AUTH && !NET_OFF && FLOW.holdPage(); } catch (_) { return false; }
 }
 let authRevokeDeferred = null;
-function authRevokeDeferredTick() { if (authRevokeDeferred && !liveHuntHold()) { const r = authRevokeDeferred.reason; authRevokeDeferred = null; authRevoked(r, { now: true }); } }
+// t2619: hunt #113 — the 24 h Xaman sign-in expired mid-hunt; v7 deferred it, then applied it 1 s after the Q exit: location.replace('/')
+//   wiped the results and (with the old synchronous socket close) the final leave never reached the node. Now: wait 3 s after the exit
+//   (final leave flushed) and keep the session results on screen; the sign-in screen comes when the player leaves the results.
+function authResultsShown() { try { const el = $('summary'); return !!(el && el.style.display === 'flex' && S && S.ended); } catch (_) { return false; } }
+function authRevokeDeferredTick() {
+  if (!authRevokeDeferred || liveHuntHold()) return;
+  if (net.exitAt && Date.now() - net.exitAt < 3000) return;
+  if (authResultsShown()) return;
+  const r = authRevokeDeferred.reason; authRevokeDeferred = null; authRevoked(r, { now: true });
+}
+function qrSessionExpired() { try { const s = JSON.parse(localStorage.getItem('sh-qr-session') || 'null'); return !!(s && s.address && Number(s.exp) > 0 && Number(s.exp) <= Date.now()); } catch (_) { return false; } }
+function authLostReason() { try { return authLossInfo().text; } catch (_) { return qrSessionExpired() ? globalThis.SpaceHuntI18n.t('auth.expired') : globalThis.SpaceHuntI18n.t("m0102"); } }   // t2631: exact reason
 setInterval(authRevokeDeferredTick, 1000);
+function authAdoptStored() {   // t2714u: the browser still holds a valid sign-in for this address (another tab / a re-sign) -> adopt it, no revoke, no prompt
+  try { const q = JSON.parse(localStorage.getItem('sh-qr-session') || 'null');
+    if (AUTH && q && q.token && q.address === AUTH.address && q.sid && Number(q.exp) > Date.now()) { if (AUTH.sid !== q.sid) { AUTH.sid = q.sid; try { localStorage.setItem('hunt.auth', JSON.stringify(AUTH)); } catch (_) {} authWatchStop(); setTimeout(authWatch, 50); } return true; } } catch (_) {}
+  return false;
+}
 function authRevoked(reason, opts) {
   if (authRevokedNow || !AUTH) return;
-  if (!(opts && opts.now) && liveHuntHold()) {   // t2497 v7: never sign a live hunter out mid-hunt; applied when the hunt ends
-    if (!authRevokeDeferred) { authRevokeDeferred = { reason, at: Date.now() }; try { console.warn('[auth] sign-in expired/revoked during a live hunt: deferred until the hunt ends'); } catch (_) {} }
+  if (authAdoptStored()) return;
+  if (!(opts && opts.now) && (liveHuntHold() || (net.exitAt && Date.now() - net.exitAt < 3000) || authResultsShown())) {   // t2714u: never mid-hunt: no bar, no leave, no Xaman UI; applied silently between hunts
+    if (!authRevokeDeferred) { authRevokeDeferred = { reason, at: Date.now() }; try { authLossRecord(authLossInfo(), { heldAt: Date.now() }); console.warn('[auth] sign-in ended during a seat/hunt: deferred until the hunt ends'); } catch (_) {} }
     return;
   }
   if (takeOverPending && Date.now() - takeOverPending < 6 * 60 * 1000) { authWatchStop(); return; }
+  try { authLossRecord(authLossInfo(), { appliedAt: Date.now() }); } catch (_) {}
+  try { markHubChosen(); } catch (_) {}
   authRevokedNow = true;
   authWatchStop();
-  cloakHuntView(true);   // t1021u: сразу без корабля — до hideMenus/reload
-  try { net.kicked = true; netClose(); } catch (_) {}
+  cloakHuntView(true);
+  try { net.kicked = true; netClose(); } catch (_) {}   // non-final 'leave' (never final)
   try { localStorage.removeItem('hunt.resume'); } catch (_) {}
   clearInterval(authPollT); dockWaitController?.stop(); dockWaitOn = false; dockWaitIdentity = ''; if ($('dockWaitBox')) $('dockWaitBox').style.display = 'none'; sectorFullUI?.reset();serverAnalytics?.reset(); faqUI.reset(); faqSignInIdentity = ''; AUTH = null; globalThis.SpaceHuntI18n.clearAuth();
   try { localStorage.removeItem('hunt.auth'); } catch (_) {}
-  try { localStorage.removeItem('hunt.home'); } catch (_) {}   // t1087u
-  profileGen++; profile = Profile.emptyProfile(null); try { if ($('pfName')) $('pfName').value = ''; } catch (_) {}   // t1115u
+  try { localStorage.removeItem('hunt.home'); } catch (_) {}
+  profileGen++; profile = Profile.emptyProfile(null); try { if ($('pfName')) $('pfName').value = ''; } catch (_) {}
   try { clearOwnedCache(); owned = null; } catch (_) {}
   try { hideMenus(); } catch (_) {}
   try { log('⏏ ' + (reason || globalThis.SpaceHuntI18n.t("m0100")), 'red'); } catch (_) {}
-  // t1021u: экран входа поверх cloaked 3D — не оставляем сектор голым на 300 мс до reload
   try { authUi(globalThis.SpaceHuntI18n.t("m1398",{p0:(reason || globalThis.SpaceHuntI18n.t("m0100"))})); } catch (_) {}
-  setTimeout(() => { location.replace('/'); }, 300);   // t1078u: без ?revoked= в баре (флаг не читался)
+  setTimeout(() => { pageNav('/', 'auth'); }, 300);
 }
 async function authSessionCheck() {
   sectorFullUI?.syncAuth();serverAnalytics?.syncAuth();
@@ -2966,7 +3000,7 @@ async function authSessionCheck() {
     const j = r.ok ? await r.json() : null;
     if(AUTH?.address!==sessionAuth.address||AUTH?.sid!==sessionAuth.sid)return;
     if(j?.ok===true)AUTH.analyticsOnly=!!j.analyticsOnly;
-    if (j && j.ok === false) authRevoked(globalThis.SpaceHuntI18n.t("m0102"));
+    if (j && j.ok === false && !authAdoptStored()) authRevoked(authLostReason());   // t2714u: adopt a valid stored sign-in first   // t2619: 'expired' when the 24 h sign-in ran out (not 'another device')
   } catch (_) {}
 }
 setInterval(authSessionCheck, 2000);   // t1022u: 2 с (было 5) + SSE-пуш ниже
@@ -2982,7 +3016,7 @@ function authWatch() {
   authWatchStop(); authESKey = key;
   try {
     authES = new EventSource('/api/xaman-auth/watch?address=' + encodeURIComponent(AUTH.address) + '&sid=' + encodeURIComponent(AUTH.sid || ''));
-    authES.addEventListener('revoked', () => { if(authESKey!==key)return;authWatchStop(); if (AUTH && (AUTH.address + '|' + (AUTH.sid || '')) === key) authRevoked(globalThis.SpaceHuntI18n.t("m0102")); });
+    authES.addEventListener('revoked', () => { if(authESKey!==key)return;authWatchStop(); if (AUTH && (AUTH.address + '|' + (AUTH.sid || '')) === key) authRevoked(authLostReason()); });
     authES.onerror = () => { if(authESKey!==key)return;   // t1047u: CLOSED — сами открываем снова (фон/прокси убили канал); CONNECTING — нативный retry
       authSessionCheck();
       if (authES && authES.readyState === 2) { authWatchStop(); setTimeout(authWatch, 500); }
@@ -3007,19 +3041,14 @@ function endAuthSession() {
 }
 // нет ворона у вошедшего аккаунта (и билеты живые) → «Игрок» / «оплатить билет» погашены, без подсветки
 // t2497 v7: node session window (t2400c5f2b4c: /api/hunt-room cluster.sellable / window / windowReason). Missing fields (c5f2) = sellable.
-let SALE_WIN = null;
-function noteSaleWindow(info) {
-  const c = info && info.cluster, off = !!(c && typeof c === 'object' && c.sellable === false);
-  const prev = SALE_WIN ? SALE_WIN.reason : null;
-  SALE_WIN = off ? { reason: typeof c.windowReason === 'string' ? c.windowReason.slice(0, 400) : '', session: info.session || null } : null;
-  if ((SALE_WIN ? SALE_WIN.reason : null) !== prev) { try { applyTicketGate(); } catch (_) {} }
-}
-function saleWindowText() { if (!SALE_WIN) return ''; const I = globalThis.SpaceHuntI18n; return SALE_WIN.reason ? I.localizeText(SALE_WIN.reason) : I.t('sales.windowClosed'); }
+// t2714u: SALE_WIN removed - sales verdict = FLOW (cluster.gate -> CLOSED / NO_LEADER, cluster.window.sellable -> closed ticket mode)
+function saleWindowText() { const I = globalThis.SpaceHuntI18n; return FLOW.phase === FPH.NO_LEADER ? I.t('cluster.note.leaderDown') : I.t('sales.windowClosed'); }
 setInterval(() => { try { const w = document.getElementById('huntWait'), tb = $('ticketBox'); if (!document.hidden && ((w && w.classList.contains('on')) || (tb && tb.style.display === 'flex'))) fetchRoomInfo().catch(() => {}); } catch (_) {} }, 5000);   // window state while the block / ticket window is up (hub poll sleeps in-session)
-const salesPaused = () => !!globalThis.__shSalesPaused || !!SALE_WIN;   // t2026: paid hunts paused (server flag via /api/maintenance); t2497 v7: or the node says not sellable
+const flowSalesShut = () => flowOn() && (FLOW.phase === FPH.CLOSED || FLOW.phase === FPH.NO_LEADER || (!FLOW.sellable && FLOW.phase === FPH.SALE));
+const salesPaused = () => !!globalThis.__shSalesPaused || flowSalesShut();   // t2026: paid hunts paused (server flag via /api/maintenance); t2497 v7: or the node says not sellable
 addEventListener('spacehunt-sales', () => { try { applyTicketGate(); } catch (_) {} });   // t2026
 function applyTicketGate() {
-  const sp = salesPaused(), g = ticketGated() || sp, gm = sp ? (SALE_WIN && !globalThis.__shSalesPaused ? saleWindowText() : globalThis.SpaceHuntI18n.t('sales.paused')) : GATE_RU;   // t2026; t2497 v7 window reason
+  const sp = salesPaused(), g = ticketGated() || sp, gm = sp ? (flowSalesShut() && !globalThis.__shSalesPaused ? saleWindowText() : globalThis.SpaceHuntI18n.t('sales.paused')) : GATE_RU;   // t2026; t2497 v7 window reason
   const rh = $('roleHunter'); if (rh) { rh.disabled = g; rh.classList.toggle('gated', g); rh.title = g ? gm : ''; }
   const sb = $('startBtn'); if (sb) { const off = g && ROLE !== 'spectator'; sb.disabled = off; sb.classList.toggle('gated', off); sb.title = off ? gm : ''; }
   const pn = $('payNext'); if (pn && g) pn.style.display = 'none';
@@ -3068,7 +3097,7 @@ async function fetchRoomInfo() {
   const rk = resumeKeyGet(), a = AUTH && AUTH.address, sid = AUTH && AUTH.sid;
   const q = []; if (rk) q.push('resume=' + encodeURIComponent(rk)); if (a && sid) q.push('address=' + encodeURIComponent(a));
   try { const ac = new AbortController(), to = setTimeout(() => ac.abort(), 2500); const r = await fetch('/api/hunt-room' + (q.length ? '?' + q.join('&') : ''), { cache: 'no-store', signal: ac.signal, headers: a && sid ? { 'x-hunt-sid': sid } : {} }); clearTimeout(to); if (r.ok) info = await r.json(); } catch (_) {}
-  if (info) try { noteSaleWindow(info); } catch (_) {}   // t2497 v7 (a failed poll keeps the last window state)
+  if (info) try { applyTicketGate(); } catch (_) {}   // t2714u: flow already ingested the room (fetch tap)
   return info;
 }
 // t1403u: after session end the server has no world for ~2 min (payouts, then a new idle map) and /api/hunt-room carries no stats;
@@ -3084,9 +3113,8 @@ function feedBankBadge(st) {
 }
 async function fetchRoomClock() {
   const info = await fetchRoomInfo();
-  if (info) feedBankBadge(info.stats);   // t1351u: lobby bank badge = stats.bank; t1403u: no stats between sessions → hold last value
-  const skew = info && Number.isFinite(+info.serverTime) ? Math.max(0, Math.min(2000, Date.now() - info.serverTime)) : 0;   // t2350: network age of the answer only (never trust the wall-clock offset beyond 2 s)
-  ticketClk = info ? { phase: info.phase || null, left: Math.max(0, (+info.leftMs || 0) - skew), hasLeft: info.leftMs != null && +info.leftMs > 0, hunt: String(info.session || '').replace(/\D/g, '') || null, at: performance.now(), resumable: !!info.resumable, paidHunter: !!info.paidHunter, paidSeat: !!info.paidSeat, session: info.session || null, lobbyOpen: !!info.lobbyOpen, stats: info.stats || null } : null;
+  if (info) feedBankBadge(info.stats);
+  ticketClk = info ? { phase: info.phase || null, hunt: fSid(info.session) || null, session: info.session || null, stats: info.stats || null, resumable: !!info.resumable, paidHunter: !!info.paidHunter, paidSeat: !!info.paidSeat, lobbyOpen: !!info.lobbyOpen, at: performance.now() } : null;   // t2714u: room facts only; the clock lives in FLOW
   return ticketClk;
 }
 // t1378u: оплаченный охотник не остаётся на фоне хаба. Сервер (/api/hunt-room по address + x-hunt-sid) говорит «место твоё» →
@@ -3101,36 +3129,32 @@ function clearHubChosen() { try { sessionStorage.removeItem(HUB_CHOSEN_KEY); } c
 function hubChosenFor(session) {
   let v = null; try { v = JSON.parse(sessionStorage.getItem(HUB_CHOSEN_KEY) || 'null'); } catch (_) {}
   if (!v || !(Date.now() - (+v.at || 0) < HUB_CHOSEN_TTL)) return false;
-  return !v.session || !session || v.session === session;
+  return !v.session || !session || sessSame(v.session, session);   // t2631
 }
 // сокет сектора ещё жив (сервер держит нас охотником), а клиент вне сессии — по нашему билету этой сессии
 function paidLiveSocket(ck) {
   try { return !!(net.ws && net.ws.readyState <= 1 && net.session && (!ck || !ck.session || ck.session === net.session) && ticketAdmissionMatches('ticket', net.session)); } catch (_) { return false; }
 }
-function paidSeatFromRoom(ck) {
-  if (!ck) return false;
-  const live = ck.phase === 'hunt' || ck.phase === 'extract', lobby = ck.phase === 'lobby' || ck.phase === 'verify';
-  return (live && (ck.paidHunter || ck.resumable)) || (lobby && ck.paidSeat) || ((live || lobby) && (paidLiveSocket(ck) || paidLatch(ck.session)));   // t2515: confirmed-payment seat counts (a fresh bridge is not 'seated' yet after a reload)
+function paidSeatFromRoom() {   // t2714u: the flow decides (paid pending seat or joined seat of THIS sid, never a finished sid)
+  return FLOW.paidHere() && (FLOW.phase === FPH.LOBBY || FLOW.phase === FPH.VERIFY || FLOW.phase === FPH.HUNT || FLOW.phase === FPH.SALE) && !FLOW.isFinished(FLOW.sid);
 }
 const paidUiBusy = () => ['authBox', 'takeOverBox', 'summary', 'mintBox', 'mintReveal'].some(id => { const e = $(id); return !!e && e.style.display !== 'none' && e.style.display !== ''; });
 // true — вошли охотником. ck — ответ fetchRoomClock (или null → спросим сами).
-async function autoEnterPaidSeat(why, ck, opts = {}) {
+async function autoEnterPaidSeat(why, ck, opts = {}) {   // t2714u: a paid seat of the CURRENT sid enters by itself (reload with the key, hub, results); a finished sid never
   if (paidEnterBusy || (S.started && !S.ended)) return false;
-  if (!AUTH || !AUTH.address || !AUTH.sid || AUTH.analyticsOnly || !AUTH.hasRaven) return false;
+  if (!AUTH || !AUTH.address || AUTH.analyticsOnly || !AUTH.hasRaven) return false;
   if (qs.get('solo') === '1' || net.updateRequired || takeOverPending) return false;
   if (!opts.loadingOk && document.body.classList.contains('loading')) return false;
-  if (paidUiBusy()) return false;   // вход/перехват/итоги (свой watch)/минт — не перебиваем
+  if (paidUiBusy()) return false;
+  if (!paidSeatFromRoom()) return false;
+  if (why !== 'manual' && hubChosenFor('S' + FLOW.sid)) return false;   // the player went to the menu from this sid: Play resumes, nothing pulls him back
+  if (ticketGated()) return false;
   paidEnterBusy = true;
   try {
-    if (!ck) ck = await fetchRoomClock();
-    if (!ck || (S.started && !S.ended) || !AUTH || !AUTH.sid || paidUiBusy()) return false;
-    if (!paidSeatFromRoom(ck)) return false;
-    if (hubChosenFor(ck.session)) return false;   // сам вышел в хаб — не возвращаем
-    if (ticketGated()) return false;   // без ворона — не в зрители насильно
-    if (net.ws) { const w = net.ws; net.ws = null; net.ok = false; try { w.close(); } catch (_) {} }   // живой сокет без leave: сервер видит обрыв (20 с держит), вход ниже переподключит того же охотника
+    if (net.ws) { const w = net.ws; net.ws = null; net.ok = false; try { w.close(); } catch (_) {} }
     try { applyAuthHome(AUTH); } catch (_) {}
-    enterPaidSeat(ck.phase === 'hunt' || ck.phase === 'extract' ? 'new-' + ck.phase : ck.phase);
-    try { console.info('[t1378] paid-enter', why, ck.phase); } catch (_) {}
+    enterPaidSeat(FLOW.phase === FPH.HUNT ? 'new-hunt' : 'lobby');
+    try { console.info('[t2714u] paid-enter', why, FLOW.phase, FLOW.sid); } catch (_) {}
     return !!(S.started && !S.ended);
   } finally { paidEnterBusy = false; }
 }
@@ -3235,7 +3259,7 @@ function showMainMenu() {
   // t1087u: Пилот/Ворон из AUTH, не из stale HOME (DEFAULT_HOME=MAG)
   if ($('mmPilot')) {
     const ownHome = AUTH && AUTH.address && HOME && HOME.address === AUTH.address;
-    $('mmPilot').textContent = myNick() || (AUTH && AUTH.address ? C.short(AUTH.address) : '—');   // t1115u: не подставлять имя ворона со стримапа
+    $('mmPilot').textContent = AUTH && AUTH.address ? pilotLabel(AUTH.address) : '—';   // t2655: dock name wins   // t1115u: не подставлять имя ворона со стримапа
   }
   $('mmRaven').textContent = (() => {
     if (AUTH && AUTH.address) {
@@ -3266,7 +3290,7 @@ function showMainMenu() {
 }
 function menuBack() { showMainMenu(); }
 $('mmNew').onclick = () => { clearHubChosen(); hideMenus(); showRoleModal(); };   // t704u: «Играть» → роль (профиль не обязателен — ник/корпус запомнены)
-$('mmResume').onclick = () => { hideMenus(); };
+$('mmResume').onclick = () => { hideMenus(); try { seatGateTick(true); } catch (_) {} };   // t2631: resume re-checks the node seat at once
 $('mmLobby') && ($('mmLobby').onclick = () => { if (S.started && !S.ended && ROLE !== 'spectator' && !S.dead) { showLeaveConfirm(); return; } exitToMainMenu(); });   // t846u: зритель покидает охоту → хаб, без перезагрузки и SignIn
 // t859u: живой охотник — «Выйти в лобби» → окно подтверждения (стекло хаба). Да — тот же выход, что у зрителя (leave → сервер: трюм → банк, баланс → выплата в конце сессии).
 function leaveConfirmOpen() { const b = $('leaveBox'); return !!(b && b.style.display === 'flex'); }
@@ -3280,7 +3304,7 @@ function showLeaveConfirm() {
   b.style.display = 'flex'; setTimeout(() => { try { $('leaveNo').focus(); } catch (_) {} }, 0);
 }
 $('leaveNo') && ($('leaveNo').onclick = () => hideLeaveConfirm());
-$('leaveYes') && ($('leaveYes').onclick = () => { hideLeaveConfirm(); exitToMainMenu(); });
+$('leaveYes') && ($('leaveYes').onclick = () => { hideLeaveConfirm(); if (huntExitLive()) huntExitFinal('menu'); else exitToMainMenu(); });   // t2714u: the hunt menu's exit = explicit final exit
 $('leaveBox') && $('leaveBox').addEventListener('click', e => { if (e.target === $('leaveBox')) hideLeaveConfirm(); });
 $('mmSound').onclick = () => { renderSound(); showMenu('soundBox'); };
 $('mmTouch') && ($('mmTouch').onclick = e => { cycleTouchPref(); try { e.currentTarget.blur(); } catch (_) {} });   // t1169u: blur — W/Space дальше не жмут кнопку
@@ -3289,7 +3313,17 @@ for (const b of document.querySelectorAll('#soundBox [data-back], #statsBox [dat
 // ---------- профиль игрока: имя в игре + выбор корпуса из «своих» NFT ----------
 // Владение — getOwnedShipIds (ledger) + MAG all-hulls по AUTH.address. ?nftShip= сильнее профиля на эту загрузку.
 function profAcct() { return (AUTH && AUTH.address) || net.me || (() => { try { return localStorage.getItem('hunt.home') || null; } catch (_) { return null; } })(); }   // t1087u: AUTH раньше hunt.home
-function myNick() { return profile.name || ''; }
+function myNick() { try { const a = AUTH && AUTH.address, n = dockNameOf(a); if (n) return n; if (a && profile && profile.server && profile.name && (!profile.account || profile.account === a)) return profile.name; } catch (_) {} return ''; }   // t2655 variant A: never a local unconfirmed nick
+// t2655: the signed-in wallet's display name everywhere it is shown to the player: 1) dock name of this wallet (/api/dock-names = the node
+//   player registry, snapshot as fallback); 2) captain dock label; 3) a SERVER-confirmed profile name of this wallet; 4) short address.
+//   A local, unconfirmed name (localStorage hunt.profile.<r…> with server:false, e.g. an old typed nick) is never shown.
+function pilotLabel(a) {
+  if (!a) return '';
+  const n = dockNameOf(a); if (n) return n;
+  try { if (a === DOCK_CAPTAIN) return DOCK_CAPTAIN_LABEL; } catch (_) {}
+  if (profile && profile.server && profile.name && (!profile.account || profile.account === a)) return profile.name;
+  return C.short(a);
+}
 let owned = null;   // id корпусов аккаунта (null — ещё не загружено)
 function equipOwnedShip(want) {   // t1889: only an owned hull, else Starter (Needlefly). Never a cached unowned ship.
   if (qs.has('nftShip')) return;
@@ -3336,7 +3370,7 @@ function applyProfileData(addr, data) {
   profile = Profile.saveProfile(addr, { name, ship, server: true });
   equipOwnedShip(profile.ship);
   try { if ($('pfName') && $('profileBox') && $('profileBox').style.display === 'flex') $('pfName').value = profile.name || ''; } catch (_) {}
-  try { if ($('mmPilot') && $('mainMenu') && $('mainMenu').style.display === 'flex') $('mmPilot').textContent = myNick() || C.short(addr); } catch (_) {}
+  try { if ($('mmPilot') && $('mainMenu') && $('mainMenu').style.display === 'flex') $('mmPilot').textContent = pilotLabel(addr); } catch (_) {}
   try { if (net && net.ok) sendState(true); } catch (_) {}
 }
 function profileSwitch(addr, opts) {
@@ -3357,7 +3391,7 @@ function profileSwitch(addr, opts) {
   }
   if (cached.server && cached.name) {
     profile = Profile.saveProfile(addr, { name: cached.name, ship: profile.ship, server: true });
-    try { if ($('mmPilot')) $('mmPilot').textContent = myNick() || C.short(addr); } catch (_) {}
+    try { if ($('mmPilot')) $('mmPilot').textContent = pilotLabel(addr); } catch (_) {}
   }
   refreshOwned(); try { if (net && net.ok) sendState(true); } catch (_) {}
   const sid = AUTH && AUTH.address === addr ? AUTH.sid : null;
@@ -3574,14 +3608,16 @@ async function savePfName(final) {
   // optimistic UI + local cache этого адреса
   profile = Profile.saveProfile(a, { name: cleaned, ship: profile.ship, server: false });
   if (final) $('pfName').value = profile.name;
-  try { if ($('mmPilot')) $('mmPilot').textContent = myNick() || C.short(a); } catch (_) {}
+  try { if ($('mmPilot')) $('mmPilot').textContent = pilotLabel(a); } catch (_) {}
   if (net.ok) sendState(true);
   const up = await pushServerProfile(a, AUTH.sid, { name: cleaned }, gen);
   if (gen !== profileGen || !AUTH || AUTH.address !== a) return;   // t1115u: ответ A после входа B — отбросить
   if (up && up.ok && up.profile) {
     profile = Profile.saveProfile(a, { name: up.profile.name, ship: up.profile.ship != null ? up.profile.ship : profile.ship, server: true });
+    try { if (profile.name && DOCK_NAMES[a] && DOCK_NAMES[a].src !== 'captain') DOCK_NAMES[a] = { name: profile.name, src: 'game' }; if ($('mmPilot')) $('mmPilot').textContent = pilotLabel(a); } catch (_) {}   // t2655
     if (final || $('pfName')) $('pfName').value = profile.name;
     pfNameOk(profile.name ? globalThis.SpaceHuntI18n.t("m0151") : globalThis.SpaceHuntI18n.t("m0152"));
+    if (net.ok) sendState(true);   // t2655 A: name is now server-confirmed — send it
   } else {
     // откат optimistic при отказе сервера
     profile = Profile.saveProfile(a, { name: prev, ship: profile.ship, server: !!profile.server });
@@ -3845,6 +3881,7 @@ $('mmProfile') && ($('mmProfile').onclick = () => openProfile());
 // t926: «📡 СВЯЗЬ» → «Чат» в отдельном окне (sh-comms: повторный клик — то же окно).
 // t1298u: чат = живая сессия игры (address + sid). Токен v2 только через game-token; в URL и hunt.auth не кладём.
 let commsTok = null;   // { t, key, exp } — в памяти этого окна
+addEventListener('sh-session-renewed', () => { commsTok = null; });   // t2718u: next chat token is minted with the renewed session token
 const commsKey = () => AUTH && AUTH.address && AUTH.sid ? AUTH.address + '|' + AUTH.sid : '';
 function commsToken() { const k = commsKey(); return k && commsTok && commsTok.key === k && commsTok.exp > Date.now() + 60000 ? commsTok.t : null; }
 async function ensureCommsToken() {
@@ -4037,7 +4074,7 @@ function startSession() {
   // Охота стартует ТОЛЬКО по серверу: лобби 30 с (оплата) → проверка 20 с (допуск) → hunt для room.paid.
   // До welcome/phase от сервера игрок стоит в доке (role pending), зритель парит ×SPECTATOR_SPEED. Локальная мгновенная охота —
   // только явный офлайн ?solo=1 (без сети и билетов) или ?skipLobby=1, если сектор так и не ответил.
-  const entry = entryPreview;
+  const entry = FLOW.seatHunter() ? { ...entryPreview, local: false, phase: FLOW.sub || 'hunt', role: 'hunter' } : entryPreview;   // t2721u v3: a node-confirmed hunter seat (phase machine) enters as hunter; the static preview only for a seat the node has not confirmed
   if (entry.local) { startLocalHunt(); if (TRAILER) trailerPlace(); }
   else {
     S.phase = entry.phase; S.role = entry.role;
@@ -4133,7 +4170,9 @@ function canDockAct() {
   return S.phase === 'hunt' || S.phase === 'extract';
 }
 function fmtDur(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function flowOn() { return !NET_OFF && qs.get('solo') !== '1' && !!globalThis.SH_CLUSTER; }   // t2714u: online cluster session -> the flow owns phase + clock
 function clockLeftMs() {
+  if (flowOn()) { const f = FLOW.phase; if (f === FPH.LOBBY || f === FPH.VERIFY || f === FPH.HUNT) { const l = FLOW.left(); return l == null ? (f === FPH.VERIFY ? 0 : null) : l; } return S.clock ? 0 : null; }
   if (!S.clock) return null;
   if (S.clock.at) return Math.max(0, S.clock.left - (performance.now() - S.clock.at));
   return Math.max(0, S.clock.left);
@@ -4147,7 +4186,7 @@ addEventListener('keydown', e => {
   if (e.code === 'F1' || (e.key === '?' && !/INPUT|TEXTAREA/.test(e.target.tagName))) { e.preventDefault(); toggleKeys(); return; }
   if (e.code === 'F3') { e.preventDefault(); DEBUG = !DEBUG; document.body.classList.toggle('dbg', DEBUG); showFlash(DEBUG ? globalThis.SpaceHuntI18n.t("m0239") : globalThis.SpaceHuntI18n.t("m0240")); return; }
   if (e.code === 'Escape' && document.body.classList.contains('showKeys')) { e.preventDefault(); document.body.classList.remove('showKeys'); return; }
-  // t1402u: Q hold 1s in home/Eye dock with canExit — same path as the exit button
+  // t2725u (captain): Q HELD 4 s = final exit (live hunt anywhere, or the dock Exit); keyup / blur / hidden cancels (exitHoldCancel)
   if (e.code === 'KeyQ') { e.preventDefault(); if (!e.repeat) exitHoldStart(); return; }
   keys.add(e.code);
   if (e.code === 'KeyG') ringObjs.forEach(r => r.visible = !r.visible);
@@ -5274,6 +5313,67 @@ function onSessionRecycle(m) {
   // t845u: строку «новое лобби / оплата открыта» в лог HUD не пишем — только вспышка
   showFlash("<span class=\"gold\">"+(globalThis.SpaceHuntI18n.ht("m0280",{p0:(why)}))+"</span>"); flashT = 4;
 }
+
+let ledgerSettleT = 0, ledgerSettleN = 0;
+function stopLedgerSettleWatch() { clearInterval(ledgerSettleT); ledgerSettleT = 0; ledgerSettleN = 0; }
+function applyLedgerSettlement(r) {
+  const I = globalThis.SpaceHuntI18n;
+  const hero = document.querySelector('#summary .sumAmt');
+  const ps = typeof $ === 'function' ? $('sumPayState') : document.getElementById('sumPayState');
+  const pt = typeof $ === 'function' ? $('sumPayTxt') : document.getElementById('sumPayTxt');
+  const xah = r && r.payoutDrops ? (r.payoutDrops / 1e6) : 0;
+  const amtStr = String(xah);
+  if (hero) hero.textContent = amtStr;
+  if (ps) { ps.dataset.state = r && r.payoutDrops > 0 ? 'done' : 'none'; ps.dataset.amt = amtStr; }
+  if (pt) {
+    pt.textContent = (r && r.payoutDrops > 0)
+      ? I.t('results.settlePaid', { p0: amtStr })
+      : I.t('results.settleNone');
+  }
+  const tx = (r && (r.payoutTxid || r.rTxid)) || '';
+  try { applyPayoutVerifyLink(tx, { pending: false }); } catch (_) {}
+}
+function startLedgerSettleWatch({ sid, address }) {
+  stopLedgerSettleWatch();
+  const nSid = sidFromSession(sid) || Number(sid) || 0;
+  if (!nSid) return;
+  try {   // mock e2e uses S80 on 127.0.0.1 — do not hit the public ledger or reuse a real sid
+    const h = location && location.hostname;
+    if ((h === '127.0.0.1' || h === 'localhost') && !globalThis.__t2640LedgerTest) return;
+  } catch (_) {}
+  const tick = async () => {
+    const box = typeof $ === 'function' ? $('summary') : document.getElementById('summary');
+    if (!box || box.style.display === 'none') { stopLedgerSettleWatch(); return; }
+    try {
+      const r = await fetchHuntSettlement({ sid: nSid, address });
+      if (r && r.settled) {
+        applyLedgerSettlement(r);
+        stopLedgerSettleWatch();
+        try { net.ws && net.ws.close(); } catch (_) {}
+        return;
+      }
+    } catch (_) {}
+    ledgerSettleN += 1;
+    if (ledgerSettleN >= 30) {
+      try {
+        const pt = typeof $ === 'function' ? $('sumPayTxt') : document.getElementById('sumPayTxt');
+        const I = globalThis.SpaceHuntI18n;
+        if (pt) pt.textContent = I.t('results.settleWait');
+      } catch (_) {}
+      stopLedgerSettleWatch();
+    }
+  };
+  tick();
+  ledgerSettleT = setInterval(tick, 4000);
+}
+
+FLOW.on((F, why) => setTimeout(() => {   // t2714u: the flow reached END for the sid this tab plays (node finished / room idle or newer) -> results now, no ghost hunt
+  try {
+    if (F.phase !== FPH.END || !S.started || S.ended || !net.session || fSid(net.session) !== F.endSid) return;
+    if (why === 'session-end' || why === 'leave') return;   // the real session-end / our exit already handles the screen
+    onSessionEnd({ t: 'session-end', session: net.session, reason: F.endWhy === 'finished' ? 'finished' : 'ended', payouts: [], cluster: true, flow: true });
+  } catch (_) {}
+}, 0));
 function onSessionEnd(m) {
   ticketClk = null; setTimeout(hubClockPoll, 300);   // t850u: пилюля сразу переходит на часы сектора (новое лобби / пусто), без старого отсчёта
   resumeKeySet(null);   // t833u: сессия кончилась — возвращаться некуда
@@ -5310,9 +5410,22 @@ function onSessionEnd(m) {
   try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}   // t1650u: lobby bg at once, do not wait for the 150 ms poll
   try { syncScreen(); } catch (_) {}   // t1869u: drop inhunt/touch immediately — hubbg would skip the 3D frame that used to do it
   const endTx = payoutTxidOf(minePay);
-  applyPayoutVerifyLink(endTx, { pending: !!(minePay && !endTx) });
-  if (minePay && !endTx) releaseSessionEndSocket(60000);
-  else { try { net.ws && net.ws.close(); } catch (_) {} }
+  const needLedger = !endTx;   // t2640 hole 8: synthetic expired end and pending payouts — read the public ledger
+  if (needLedger) {
+    try {
+      const I = globalThis.SpaceHuntI18n;
+      const pt = $('sumPayTxt'), ps = $('sumPayState'), hero = document.querySelector('#summary .sumAmt');
+      if (pt) pt.textContent = I.t('results.settlePending');
+      if (ps) ps.dataset.state = 'pending';
+      if (hero && !minePay) hero.textContent = '…';
+    } catch (_) {}
+    applyPayoutVerifyLink('', { pending: true });
+    try { startLedgerSettleWatch({ sid: m.session || net.session, address: MY() }); } catch (_) {}
+    releaseSessionEndSocket(120000);
+  } else {
+    applyPayoutVerifyLink(endTx, { pending: false });
+    try { net.ws && net.ws.close(); } catch (_) {}
+  }
 }
 
 let dockKey = '', curDock = null, dockSfxAddr = '';
@@ -5330,7 +5443,7 @@ function requestRepair() {
 }
 
 // t1402u: hold Q 1s to end the session — only while the dock exit button is shown (dk.canExit), hunt live, no menu/modal/chat focus.
-const EXIT_HOLD_MS = 1000;
+const EXIT_HOLD_MS = 4000;   // t2725u (captain): hold Q 4 s = final exit
 let exitHoldOn = false, exitHoldAt = 0, exitHoldRaf = 0;
 function exitHoldUiBlocked() {
   const ae = document.activeElement;
@@ -5347,6 +5460,8 @@ function exitHoldUiBlocked() {
 }
 function exitHoldBtn() { const el = $('dock'); return el && el.querySelector('button[data-a="exit"]'); }
 function exitHoldReady() {
+  if (exitHoldUiBlocked()) return false;
+  if (huntExitLive()) return true;   // t2725u: live hunt - anywhere on the map
   if (!S.started || S.ended || S.dead || S.role !== 'hunter') return false;
   const dk = curDock;
   if (!dk || !dk.canExit) return false;
@@ -5359,7 +5474,13 @@ function exitHoldReady() {
   return true;
 }
 function exitHoldPaint(p) {
-  const btn = exitHoldBtn(); if (!btn) return;
+  try {   // t2725u: on-screen hold bar (bottom centre), the dock button fill below stays too
+    let bar = $('qHoldBar');
+    if (!bar && p > 0) { bar = document.createElement('div'); bar.id = 'qHoldBar'; bar.style.cssText = 'position:fixed;left:50%;bottom:14%;transform:translateX(-50%);width:min(360px,70vw);padding:6px 10px;border:1px solid #ffd27a;border-radius:8px;background:rgba(3,6,12,.82);color:#ffd27a;font:600 12px/1.3 var(--font-ui,sans-serif);text-align:center;z-index:40;pointer-events:none';
+      bar.innerHTML = '<div class="qhT"></div><div style="height:6px;margin-top:5px;background:rgba(255,210,122,.18);border-radius:3px"><div class="qhF" style="height:6px;width:0;background:#ffd27a;border-radius:3px"></div></div>'; document.body.appendChild(bar); }
+    if (bar) { bar.style.display = p > 0 ? 'block' : 'none'; const f = bar.querySelector('.qhF'); if (f) f.style.width = (Math.max(0, Math.min(1, p)) * 100).toFixed(1) + '%'; const tx = bar.querySelector('.qhT'); if (tx) tx.textContent = globalThis.SpaceHuntI18n.t('hunt.qHold'); }
+  } catch (_) {}
+  const btn = exitHoldBtn(); if (!btn || !btn.querySelector) return;
   let fill = btn.querySelector('.exitHoldFill');
   if (!fill) {
     fill = document.createElement('span'); fill.className = 'exitHoldFill'; fill.setAttribute('aria-hidden', 'true');
@@ -5385,12 +5506,21 @@ function exitHoldTick() {
   if (p >= 1) {
     exitHoldOn = false; exitHoldAt = 0;
     if (exitHoldRaf) { cancelAnimationFrame(exitHoldRaf); exitHoldRaf = 0; }
-    const btn = exitHoldBtn();
     exitHoldPaint(0);
+    if (huntExitLive()) { huntExitFinal('q'); return; }   // t2725u: 4 s hold in a live hunt = the explicit final exit
+    const btn = exitHoldBtn();
     if (btn && !btn.disabled) btn.click();   // same click path as data-a="exit"
     return;
   }
   exitHoldRaf = requestAnimationFrame(exitHoldTick);
+}
+function huntExitLive() { return S.started && !S.ended && !S.dead && net.ok && (S.phase === 'hunt' || S.phase === 'extract') && (S.role === 'hunter' || ROLE === 'hunter'); }
+function huntExitFinal(why) {   // t2714u: the user's explicit hunt exit -> the ONE final leave, then the exit results
+  dockExitArmedUntil = 0;
+  if (!S.started || S.ended) return false;
+  const online = net.ok && net.ws && net.ws.readyState === 1;
+  finishDockExit(online ? 'empty' : 'solo', curDock && curDock.canExit ? curDock : { none: true });
+  return true;
 }
 function exitHoldStart() {
   if (exitHoldOn) return;
@@ -5445,11 +5575,8 @@ function renderDock() {
 // (double click / next click = session over, 'Сессия завершена'). Exit is ignored for 1.5 s after unload/repair and needs a second press within 4 s.
 let dockActAt = -1e9, dockExitArmedUntil = 0;
 function dockExitAllowed(now, dk) {
-  if (now - dockActAt < 1500) return false;
-  if (now < dockExitArmedUntil) { dockExitArmedUntil = 0; return true; }
-  dockExitArmedUntil = now + 4000; dockKey = '';
-  try { showFlash(globalThis.SpaceHuntI18n.t("dock.exitConfirm")); log(globalThis.SpaceHuntI18n.t("dock.exitConfirm"), 'gold'); } catch (_) {}
-  return false;
+  if (now - dockActAt < 1500) return false;   // t2370: an Exit that moved under the pointer right after unload/repair is still ignored
+  dockExitArmedUntil = 0; return true;   // t2619 (captain): no second press — one deliberate Exit ends the session at once
 }
 $('dock').addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('#dock [data-a]'); const a = b && b.dataset && b.dataset.a; const dk = curDock; if (!a || !dk) return;   // t1372u: click on coin icon still hits the button
@@ -5457,7 +5584,7 @@ $('dock').addEventListener('click', e => {
   if (a === 'upgrade') { log(globalThis.SpaceHuntI18n.t("m0314"), 'dim'); return; }
   if (a === 'unload' && (dk.isEye || dk.isHome)) { dockActAt = performance.now(); unloadCargo(dk); }
   if (a === 'repair') dockActAt = performance.now();
-  if (a === 'exit' && dockExitAllowed(performance.now(), dk)) endSession(dk);   // t2370: Exit needs a second press (and is ignored right after unload/repair)
+  if (a === 'exit' && dockExitAllowed(performance.now(), dk)) endSession(dk);   // t2619: one press (still ignored 1.5 s right after unload/repair)
   dockKey = '';
 });
 // «Выход» с итогов сессии → заставка Johnny Mnemonic: плоскость сворачивается в точку на горизонте
@@ -5467,7 +5594,7 @@ function sessionResultsBtnsHtml() {
 }
 function exitBtnHtml() { return sessionResultsBtnsHtml(); }   // совместимость со старыми вызовами
 function bindExitBtn() { bindSessionResultsBtns(); }
-function sessionResultsPanelHtml(extra, amount) {
+function sessionResultsPanelHtml(extra, amount, opts) {
   const I = globalThis.SpaceHuntI18n;
   const raw = (amount != null && amount !== '') ? amount : S.balance;
   const n = +raw;
@@ -5485,9 +5612,10 @@ function sessionResultsPanelHtml(extra, amount) {
   if (S.cargo) body.push("<div>"+I.t("m0319",{p0:(S.cargo)})+"</div>");
   if (extra) body.push("<div class=\"full\">"+extra+"</div>");
   return "<div class=\"dim sumBrand\"><img class=\"brandLogo\" src=\"icons/logo-64.png\" alt=\"\" aria-hidden=\"true\">SPACE HUNT</div>" +
-    "<h2>"+I.t("m1563")+"</h2>" +
+    "<h2>"+I.t("hud.results.title")+"</h2>" +
+    "<p class=\"sumSub\" id=\"sumSub\">"+((opts && opts.sub) ? escT(opts.sub) : "")+"</p>" +
     "<div class=\"sumHero\" aria-label=\""+amtStr+"\">"+ico("coin")+"<span class=\"sumAmt\">"+amtStr+"</span></div>" +
-    "<p class=\"sumPayout\">"+I.t("m1564")+"</p>" +
+    "<p class=\"sumPayout sumPayState\" id=\"sumPayState\" data-state=\"pending\" data-amt=\""+amtStr+"\"><span class=\"payIco\" aria-hidden=\"true\"></span><span class=\"payTxt\" id=\"sumPayTxt\">"+escT(I.t("hud.results.payPending",{p0:amtStr}))+"</span></p>" +
     "<a class=\"sumVerify\" id=\"sumVerify\" hidden rel=\"noopener noreferrer\" target=\"_blank\"></a>" +
     "<p class=\"sumMeta\"><span>"+I.t("m1565")+"</span> "+escT(S.kills)+" · "+escT(mins)+" <span>"+I.t("m1566")+"</span></p>" +
     "<details class=\"sumMore\"><summary><i class=\"chev\" aria-hidden=\"true\"></i><span>"+I.t("m1567")+"</span></summary>" +
@@ -5535,6 +5663,7 @@ function applyPayoutVerifyLink(txid, { pending = false } = {}) {
     a.setAttribute('target', '_blank');
     a.setAttribute('href', url);
     a.textContent = I18 ? I18.t('fair.verify') : 'Verify payout ↗';
+    try { const ps = $('sumPayState'), pt = $('sumPayTxt'); if (ps && pt && I18) { ps.dataset.state = 'done'; pt.textContent = I18.t('hud.results.payDone', { p0: ps.dataset.amt || '' }); } } catch (_) {}   // t2625
     return;
   }
   a.removeAttribute('href');
@@ -5553,23 +5682,17 @@ function releaseSessionEndSocket(ms) {
 
 let resultsWatchT = 0, resultsShownAt = 0;
 function stopResultsHuntWatch() { clearInterval(resultsWatchT); resultsWatchT = 0; }
-function startResultsHuntWatch() {
+var exitedSid = null;   // t2707u
+function startResultsHuntWatch() {   // t2714u: results stay until the player acts; a paid seat in a NEWER sid (bought from the results) enters by itself
   stopResultsHuntWatch();
   resultsShownAt = performance.now();
-  resultsWatchT = setInterval(async () => {
+  const endSid = FLOW.endSid || fSid(net.session) || 0;
+  resultsWatchT = setInterval(() => {
     const box = $('summary');
     if (!box || box.style.display === 'none') { stopResultsHuntWatch(); return; }
-    if (performance.now() - resultsShownAt < 2500) return;   // дать прочитать итоги
-    const info = await fetchRoomInfo();   // t1331u H3: с адресом/sid — сервер скажет, есть ли у меня место в новой охоте
-    if (!info || !resultsWatchT) return;
-    if (info.phase === 'hunt' || info.phase === 'extract') {
-      stopResultsHuntWatch();
-      if (info.paidHunter || info.resumable) enterPaidSeat('new-' + info.phase);
-      else forceSpectatorAtHome('new-' + info.phase);
-    } else if ((info.phase === 'lobby' || info.phase === 'verify') && info.paidSeat) {
-      stopResultsHuntWatch(); enterPaidSeat(info.phase);   // билет на эту сессию уже оплачен — в лобби охотником, не ждём 180 с
-    }
-  }, 2000);
+    if (performance.now() - resultsShownAt < 2500) return;
+    if (FLOW.sid > endSid && FLOW.paidHere() && (FLOW.phase === FPH.LOBBY || FLOW.phase === FPH.VERIFY || FLOW.phase === FPH.HUNT)) { stopResultsHuntWatch(); enterPaidSeat(FLOW.phase === FPH.HUNT ? 'new-hunt' : 'lobby'); }
+  }, 1000);
 }
 // t1331u H3: оплаченное место (билет на следующую / перенесённый / оплатил и ушёл в Xaman) — вход охотником без окна оплаты (t1318: окно билета закрыто)
 function enterPaidSeat(why) {
@@ -5663,6 +5786,7 @@ function buyTicketFromResults() {
   if (ticketGated()) { applyTicketGate(); try { ravenGateUI.open(); } catch (_) {} return; }
   ROLE = 'hunter';
   try { $('roleBox').style.display = 'none'; hideMenus(); } catch (_) {}
+  if (flowOn()) { void precheckHunt(); return; }   // t2714u: cluster nodes serve no /api/hunt-map (the map comes with the node welcome): same entry as Play, no 25 s map wait
   showTicketPending(globalThis.SpaceHuntI18n.t("ticket.pendingMap"));
   try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}
   void enterAfterHuntMap();
@@ -5695,7 +5819,7 @@ function exitToMainMenu() {
   hideMenus();
   try { $('summary').style.display = 'none'; } catch (_) {}
   try { document.exitPointerLock && (_selfUnlock = performance.now(), document.exitPointerLock()); } catch (_) {}
-  try { sendExplicitLeave(); } catch (_) {}   // t2515: final only if last live hunter; else cancel (lobby seat / resume grace)
+  try { sendExplicitLeave(); } catch (_) {}   // t2714u: never final here (seat parked, the hunt continues; Play resumes it)
   try { net.ws && net.ws.close(); } catch (_) {}
   net.ws = null; net.ok = false; net.sessionOver = false; net.locked = false; net.rejected = false; net.kicked = false; net.left = false; net.exitPending = null; net.huntSnapAt = 0; net.huntSnapOthers = null;
   net.stats = null; net.autoOffer = null; net.lootWait = null; net.treasures = new Map(); net.treasureSig = null; net.pool = null; net.bank = null;
@@ -5717,11 +5841,11 @@ function exitToSplash() {
   hideMenus();
   try { $('summary').style.display = 'none'; } catch (_) {}
   try { document.exitPointerLock && (_selfUnlock = performance.now(), document.exitPointerLock()); } catch (_) {}
-  try { sendExplicitLeave(); } catch (_) {}   // t2515: final only if last live hunter; else cancel (lobby seat / resume grace)
+  try { sendExplicitLeave(); } catch (_) {}   // t2714u: never final here
   try { net.ws && net.ws.close(); } catch (_) {}
   // t761u: экран загрузки (фон хаба + логотип) и сразу в хаб; t1322u: старая CRT-заставка удалена из кода
-  if (window.__loadReplay) window.__loadReplay(globalThis.SpaceHuntI18n.t("m0326"), () => location.replace(cleanStartUrl()));
-  else location.replace(cleanStartUrl());
+  if (window.__loadReplay) window.__loadReplay(globalThis.SpaceHuntI18n.t("m0326"), () => pageNav(cleanStartUrl(), 'user'));
+  else pageNav(cleanStartUrl(), 'user');
 }
 $('mmExit') && ($('mmExit').onclick = () => exitToSplash());   // экран загрузки → хаб (t761u); hunt.auth не трогаем
 $('mmEndSession') && ($('mmEndSession').onclick = () => endAuthSession());
@@ -5735,22 +5859,28 @@ function endSession(dk) {
 function finishDockExit(why, dk0) {
   const ep = net.exitPending; net.exitPending = null;
   if (ep && ep.t) clearTimeout(ep.t);
-  const dk = dk0 || (ep && ep.dk); if (!dk || S.ended) return;
+  const dk = dk0 || (ep && ep.dk) || { none: true }; if (S.ended) return;   // t2714u: explicit exit anywhere on the map (no dock needed)
+  net.exitAt = Date.now();
+  try { FLOW.leave(net.session || FLOW.sid, 'exit'); } catch (_) {}   // t2619: a deferred sign-in revoke waits until the final leave is out
+  try { markHubChosen(); } catch (_) {}   // t2631: after Q the sign-in / boot auto-entry must not re-open a node socket (seat) for this hunt
+  try { const fs = exitSidNow(); if (fs) markFinishedSid(fs); exitedSid = fs; } catch (_) {}   // t2707u: this hunt is over for this tab, never re-entered
+  try { clearWaitSeat(); HW.paid = null; HW.readyFor = null; HW.idleAt = 0; } catch (_) {}   // t2707u: no paid wait seat / 'launch' hold for a hunt we left
   if (S.cargo > 0) lifeNoteLost(S.cargo);   // t1641u: dock leave banks the hold
   if (net.ws && net.ws.readyState === 1) {
     if (why === 'timeout' && S.cargo > 0) log(globalThis.SpaceHuntI18n.t("m0328",{p0:(S.cargo)}), 'red');
-    try { net.ws.send(JSON.stringify({ t: 'leave', final: true, why: 'dock' })); } catch (_) {}
+    try { net.ws.send(JSON.stringify({ t: 'leave', final: true, why: dk.none ? 'exit' : 'dock' })); } catch (_) {}   // t2714u: the ONE final leave (cluster-socket.js:181 signs _leave {final:true})
+    try { console.info('[t2714u] leave final', why); } catch (_) {}
     net.left = true; try { net.ws.close(); } catch (_) {}
   }
   resumeKeySet(null);
   S.ended = true; S.vx = S.vy = S.vz = 0;
   // t1106u: те же кнопки, что после таймера — Купить билет / В лобби
-  const where = dk.isEye ? globalThis.SpaceHuntI18n.t("m1451") : globalThis.SpaceHuntI18n.t("m1452",{p0:(escT(nm(dk.node)))});
+  const where = dk.none ? '' : dk.isEye ? globalThis.SpaceHuntI18n.t("m1451") : globalThis.SpaceHuntI18n.t("m1452",{p0:(escT(nm(dk.node)))});
   const note = why === 'solo'
     ? "<p class=\"dim\">"+(globalThis.SpaceHuntI18n.ht("m0329"))+"</p>"
     : "<p class=\"dim\">"+(globalThis.SpaceHuntI18n.ht("m0330",{p0:(S.balance),p1:(S.cargo > 0 ? globalThis.SpaceHuntI18n.t("m1450",{p0:(S.cargo)}) : '')}))+"</p>";
   // t1541u: variant A
-  $('sumtxt').innerHTML = icons(sessionResultsPanelHtml("<p class=\"dim\">"+where+"</p>" + note, S.balance));
+  $('sumtxt').innerHTML = icons(sessionResultsPanelHtml((where ? "<p class=\"dim\">"+where+"</p>" : '') + note, S.balance, { sub: globalThis.SpaceHuntI18n.t("hud.results.subExit") }));
   try { const d = $('dock'); if (d) d.style.display = 'none'; } catch (_) {}
   dockKey = '';
   $('summary').style.display = 'flex'; bindSessionResultsBtns(); releaseLookForMenu(); startResultsHuntWatch();
@@ -5792,6 +5922,17 @@ const pshots = [];                        // чужие заряды — тол�
 const PEER_COLORS = [0x46e8ff, 0xffc84a, 0x9dff6a, 0xff8ad8, 0xb39dff];
 function netSend(m) { if (net.ok && net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(net.rules?.authority>=2 ? {...m,epoch:net.epoch,seq:++net.seq} : m)); }
 
+// t2721u safety net: the node's own-ship row. > OWN_POS_TOL (+ 0.5 s of travel) on 2 consecutive rows -> adopt the node position (as on a big correction / resume)
+const OWN_POS_TOL = 600; let ownPosMiss = 0;
+function ownPosCheck(r) {
+  if (!S.started || S.ended || S.dead || S.role !== 'hunter' || ![r[1], r[2], r[3]].every(v => typeof v === 'number' && Number.isFinite(v))) { ownPosMiss = 0; return false; }
+  const d = Math.hypot(C.wdelta(S.x, r[1]), C.wdelta(S.y, r[2]), r[3] - S.z), tol = OWN_POS_TOL + 0.5 * Math.hypot(S.vx || 0, S.vy || 0, S.vz || 0);
+  if (d <= tol) { ownPosMiss = 0; return false; }
+  if (++ownPosMiss < 2) return false;
+  ownPosMiss = 0; try { console.warn('[pos] node\u2260client d=' + Math.round(d)); } catch (_) {}
+  S.x = r[1]; S.y = r[2]; S.z = r[3]; S.vx = S.vy = S.vz = 0; S.auto = null; if (S.pin) S.pin = { x: r[1], y: r[2], z: r[3] }; camInit = false; S.corr = null;
+  return true;
+}
 function noteHuntSnap(list) {   // t2515: freshest pstate roster; used to decide leave final
   if (!S || (S.phase !== 'hunt' && S.phase !== 'extract')) return;
   const others = new Set();
@@ -5820,18 +5961,19 @@ function lastLiveHunterKnown() {   // true = last live hunter, false = others pr
   }
   return true;
 }
-function sendExplicitLeave() {   // t2515: menu / «Завершить сессию» / splash. final only if last live hunter is known.
+function sendExplicitLeave(opts) {   // t2714u: non-final by default (seat parked, resume grace, hunt continues). final ONLY from huntExitFinal().
   if (!(net.ws && net.ws.readyState === 1)) return { sent: false, final: false };
-  const last = lastLiveHunterKnown() === true;
-  if (last) {
-    if (S.cargo > 0) lifeNoteLost(S.cargo);   // same hold→bank note as finishDockExit / hold-Q
+  const fin = !!(opts && opts.final === true && opts.explicit === true);
+  if (fin) {
+    if (S.cargo > 0) lifeNoteLost(S.cargo);
     try { resumeKeySet(null); } catch (_) {}
-    try { net.ws.send(JSON.stringify({ t: 'leave', final: true, why: 'dock' })); } catch (_) {}
+    try { net.ws.send(JSON.stringify({ t: 'leave', final: true, why: opts.why || 'exit' })); } catch (_) {}
     net.left = true;
   } else {
     try { net.ws.send(JSON.stringify({ t: 'leave', cancel: true })); } catch (_) {}
   }
-  return { sent: true, final: last };
+  try { console.info('[t2714u] leave', fin ? 'final' : 'non-final', (opts && opts.why) || ''); } catch (_) {}
+  return { sent: true, final: fin };
 }
 function netClose(opts) { plasmaUI?.reset();net.volleyPlan.clear();const ws = net.ws; net.ws = null; net.ok = false; RS.on = false; clearPeers(); if (ws) { if (!(opts && opts.silent)) { try { ws.send(JSON.stringify({ t: 'leave' })); } catch (_) {} } try { ws.close(); } catch (_) {} } }
 function netConnect() {
@@ -5974,10 +6116,12 @@ function setGuards(n, guards, quiet) {
 const DOCK_CAPTAIN = 'rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN', DOCK_CAPTAIN_LABEL = 'MAG';
 const cleanDn = v => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24).trim() : '';
 let DOCK_NAMES = Object.create(null);
+function dockSrcOk(src) { return /^(captain|game|nick)$/.test(String(src || '')); }   // t2655 C: drop explorer aliases (odinseyes, xumm.app, …)
+function dockNameOf(a) { try { const d = a && DOCK_NAMES[a]; return (d && d.name && dockSrcOk(d.src)) ? d.name : ''; } catch (_) { return ''; } }
 function setDockNames(o) {
   if (!o || !o.names || typeof o.names !== 'object') return false;
   const m = Object.create(null);
-  for (const [a, v] of Object.entries(o.names)) { if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a) || !v) continue; const n = cleanDn(v.name); if (n) m[a] = { name: n, src: String(v.src || '').slice(0, 24) }; }
+  for (const [a, v] of Object.entries(o.names)) { if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a) || !v) continue; const n = cleanDn(v.name), src = String(v.src || '').slice(0, 24); if (n && dockSrcOk(src)) m[a] = { name: n, src }; }
   DOCK_NAMES = m; return true;
 }
 setDockNames(DOCK_NAMES_SNAPSHOT);
@@ -5987,10 +6131,10 @@ async function loadDockNames() {
 loadDockNames(); setInterval(loadDockNames, 10 * 60 * 1000);
 function dockLabel(addr, liveName) {
   if (addr === DOCK_CAPTAIN) return DOCK_CAPTAIN_LABEL;
-  const d = DOCK_NAMES[addr];
-  if (d && d.src === 'nick') return d.name;
+  const mapped = dockNameOf(addr);
+  if (mapped && DOCK_NAMES[addr] && DOCK_NAMES[addr].src === 'nick') return mapped;   // t1521u: a game nick beats a live peer label
   const live = cleanDn(liveName || '');
-  return live || (d && d.name) || C.short(addr);
+  return live || mapped || C.short(addr);
 }
 const peerName = v => typeof v === 'string' ? (v.replace(/[\u0000-\u001f\u007f<>"`]/g, '').slice(0, 40) || null) : null;   // t1301u H2
 function upsertPeer(m) {
@@ -6028,6 +6172,7 @@ function adoptNetSession(m) {
   if (net.plasmaRound !== m.session) { try { plasmaUI?.reset(m.session, net.connectionRef); } catch (_) {} net.plasmaRound = m.session; }
 }
 function applyNetClock(m, quiet) {
+  if (flowOn() && m && m.phase && S.started && !S.ended && (S.phase === 'hunt' || S.phase === 'extract') && m.phase !== 'hunt' && m.phase !== 'extract' && (!m.session || fSid(m.session) === fSid(net.session))) { m = { ...m }; delete m.phase; delete m.leftMs; }   // t2714u: a stale lobby/verify/idle for the running sid never rewinds the hunt (the flow decides END)
   const prevPhase = S.phase;
   if (m.rules) { net.rules = m.rules; if ('aimAssist' in m.rules) net.aimAssist = !!m.rules.aimAssist; }
   if (m.pool) net.pool = m.pool;
@@ -6089,7 +6234,8 @@ function applyNetClock(m, quiet) {
     // t1106u: залип на итогах прошлого раунда — новая охота → зритель у своего дока (до flash охотника)
     if (net.sessionOver || ($('summary') && $('summary').style.display === 'flex')) {
       stopResultsHuntWatch();   // t1331u H3: держатель билета этой охоты — охотником, остальные — зрителями как раньше
-      void fetchRoomInfo().then(i => { if (i && (i.paidHunter || i.resumable)) enterPaidSeat('new-hunt'); else forceSpectatorAtHome('new-hunt'); });
+      if (isFinishedSid(m.session) || (exitedSid && finSidNum(m.session) === finSidNum(exitedSid))) return;   // t2712u: the hunt we finished/left, not a new one
+      if (FLOW.paidHere() && fSid(m.session) > (FLOW.endSid || 0)) enterPaidSeat('new-hunt');   // t2714u: results stay; only a paid seat of the NEW sid enters (no spectator pull, no re-entry)
       return;
     }
     log(globalThis.SpaceHuntI18n.t("m1453",{p0:(m.pool ? " "+globalThis.SpaceHuntI18n.t("m0342",{p0:(m.pool.pool),p1:(m.pool.small),p2:(m.pool.jackpot)}) : ''),p1:(S.role === 'hunter' ? " "+globalThis.SpaceHuntI18n.t("m0343") : '')}), 'grn');
@@ -6174,7 +6320,16 @@ async function takeOverStart() {
     }
   }, 2500);
 }
-function markFinishedSid(sid) { const n = Number(String(sid || '').replace(/\D/g, '')); if (!n) return; let a = []; try { a = JSON.parse(sessionStorage.getItem('hunt.finishedSids') || '[]') || []; } catch (_) {} if (!a.includes(n)) a.push(n); try { sessionStorage.setItem('hunt.finishedSids', JSON.stringify(a.slice(-8))); } catch (_) {} }   // t2350 (same key as cluster-socket.js)
+// t2707u: finished-hunt guard. Only a cluster sid ('S117' or '117') counts; other session names are ignored, not digit-scraped.
+function finSidNum(sid) { const m = /^S?(\d+)$/.exec(String(sid == null ? '' : sid).trim()); return m ? Number(m[1]) : 0; }
+function isFinishedSid(sid) { const n = finSidNum(sid); if (!n) return false; try { return (JSON.parse(sessionStorage.getItem('hunt.finishedSids') || '[]') || []).map(Number).includes(n); } catch (_) { return false; } }
+function exitSidNow() {   // the cluster sid of the hunt this tab is leaving: bridge seat sid, else hunt-room / wait-seat names in S<sid> form
+  const c = []; try { const w = net.ws; if (w && (w.seatSid || w.sid)) c.push('S' + (w.seatSid || w.sid)); } catch (_) {}
+  try { c.push(net.session, ticketClk && ticketClk.session, (readWaitSeat() || {}).session, HW.huntSess); } catch (_) {}
+  for (const s of c) if (finSidNum(s)) return 'S' + finSidNum(s);
+  return null;
+}
+function markFinishedSid(sid) { if (!finSidNum(sid)) return; const n = finSidNum(sid); if (!n) return; let a = []; try { a = JSON.parse(sessionStorage.getItem('hunt.finishedSids') || '[]') || []; } catch (_) {} if (!a.includes(n)) a.push(n); try { sessionStorage.setItem('hunt.finishedSids', JSON.stringify(a.slice(-8))); } catch (_) {} }   // t2350 (same key as cluster-socket.js)
 function noSectorFallback(why) {
   const first = !sectorDown; sectorDown = true;
   if (!first || !S.started || S.ended || (S.phase !== 'lobby' && S.phase !== 'verify')) return;
@@ -6185,15 +6340,15 @@ function noSectorFallback(why) {
   showFlash("<span class=\"red\">"+(globalThis.SpaceHuntI18n.ht("m0364"))+"</span>"); flashT = 5;
 }
 function localClock(dt) {
-  if (net.ok || !S.started || S.ended || !S.clock || S.clock.wait) return;
+  if (flowOn() || net.ok || !S.started || S.ended || !S.clock || S.clock.wait) return;   // t2714u: online never counts locally
   if (S.phase !== 'hunt' && S.phase !== 'extract') return;   // лобби/проверку ведёт только сервер
   // t1106u: после обрыва WS серверный clock.at замораживал конец — переводим в локальный отсчёт
-  if (S.clock.at) { S.clock.left = Math.max(0, S.clock.left - (performance.now() - S.clock.at)); S.clock.at = 0; }
-  S.clock.left -= dt * 1000;
-  if (S.phase === 'hunt' && S.clock.left <= C.CLOCK_WARN_5_MS && !S.clock.w5) { sfx('warn5'); S.clock.w5 = true; showFlash(globalThis.SpaceHuntI18n.t("m0337")); log(globalThis.SpaceHuntI18n.t("m0337"), 'gold'); }
-  if (S.clock.left > 0) return;
+  if (!S.clock.at) S.clock.at = performance.now();   // t2712u: wall-clock projection, same formula as clockLeftMs()
+  const leftNow = clockLeftMs();
+  if (S.phase === 'hunt' && leftNow <= C.CLOCK_WARN_5_MS && !S.clock.w5) { sfx('warn5'); S.clock.w5 = true; showFlash(globalThis.SpaceHuntI18n.t("m0337")); log(globalThis.SpaceHuntI18n.t("m0337"), 'gold'); }
+  if (leftNow > 0) return;
   if (S.phase === 'hunt') {
-    S.phase = 'extract'; S.clock.left = C.EXTRACT_MS;
+    S.phase = 'extract'; S.clock.left = C.EXTRACT_MS; S.clock.at = performance.now();
     showFlash(globalThis.SpaceHuntI18n.t("m0339")); log(globalThis.SpaceHuntI18n.t("m0365"), 'gold'); return;
   }
   if (S.phase === 'extract') localTimeoutEnd();
@@ -6241,11 +6396,13 @@ function roomMapReload(why, m) {
   clearBuyTicket();
   const u = new URL(location.href); u.searchParams.delete('seed'); u.searchParams.delete('ledger');
   if (HOME && HOME.address) u.searchParams.set('home', HOME.address); u.searchParams.set('start', '1'); u.searchParams.set('room', '1'); u.searchParams.set('role', ROLE || 'hunter');
-  showFlashChip('sync'); location.replace(u.toString());
+  showFlashChip('sync'); pageNav(u.toString(), 'room-map');
 }
-function showClientUpdate(reason){net.updateRequired=true;net.rejected=true;net.lootWait=null;clearCombat();showLockout(reason);let button=$('clientReload');if(!button){button=document.createElement('button');button.id='clientReload';button.className='btn';button.textContent=globalThis.SpaceHuntI18n.t("m0368");$('homeMsg').after(button);}button.onclick=()=>location.reload();}
+function showClientUpdate(reason){net.updateRequired=true;net.rejected=true;net.lootWait=null;clearCombat();showLockout(reason);let button=$('clientReload');if(!button){button=document.createElement('button');button.id='clientReload';button.className='btn';button.textContent=globalThis.SpaceHuntI18n.t("m0368");$('homeMsg').after(button);}button.onclick=()=>pageNav(null,'user');}   /* t2721u: the one navigation owner */
 function onNet(m) {
-  try { huntWaitNote(m); } catch (_) {}   // t2497
+  try { FLOW.msg(m); } catch (_) {}   // t2714u: node facts -> the one flow
+  try { huntSnapCount(m); } catch (_) {}   // sync-screen snapshot counter (3/3 release)
+  try { if (m.t === 'idle') idleFeed(m); else if (m.t === 'welcome' && m.idle) idleFeed(m.idle); } catch (_) {}   // t2638: the node's idle deadline (old node: field absent -> nothing is ever shown)
   switch (m.t) {
     case 'hull': {
       if(net.rules?.authority>=2&&m.nft!=null)net.authoritativeNft=m.nft;   // сервер проверил NFT-корпус в леджере (Issuer хука минта): чужой / нет в кошельке → обычный корабль
@@ -6270,15 +6427,15 @@ function onNet(m) {
         const u = new URL(location.href); u.searchParams.set('seed', m.seed); if (m.ledger) u.searchParams.set('ledger', m.ledger);
         u.searchParams.set('home', HOME.address); u.searchParams.set('start', '1'); u.searchParams.set('room', '1'); u.searchParams.set('role', ROLE || 'hunter');
         try { net.ws && net.ws.close(); } catch (_) {}
-        showFlashChip('sync'); location.replace(u.toString()); return;
+        showFlashChip('sync'); pageNav(u.toString(), 'room-seed'); return;
       }
-      net.ok = true; net.retry = 0; net.lastSent = ''; net.bank = m.bank || null; net.session = m.session || null; net.me = (m.you && m.you.address) || null; S.guest = !!(m.you && m.you.guest);
+      net.ok = true; if (!m.hub) net.nodeWs = net.ws; net.retry = 0; net.lastSent = ''; net.bank = m.bank || null; net.session = m.session || null; net.you = m.you || null; net.me = (m.you && m.you.address) || null; S.guest = !!(m.you && m.you.guest);
       net.rules = m.rules || null; if (m.rules && 'aimAssist' in m.rules) net.aimAssist = !!m.rules.aimAssist; net.pool = m.pool || null;
       if(m.epoch!==net.epoch){net.epoch=m.epoch;net.seq=0;net.clockOffset=null;net.clockRtt=Infinity;net.volleyPlan.clear();}
       if(net.connectionRef!==m.connectionRef||net.plasmaRound!==m.session)plasmaUI.reset(m.session,m.connectionRef);
       net.seatCapacity={current:m.capacity,next:m.nextCapacity};if(m.refundStates?.length){const receiptSid=AUTH?.sid,lastRefund=m.refundStates.at(-1);setTimeout(()=>{if(net.ok&&net.epoch===m.epoch&&AUTH?.sid===receiptSid&&AUTH?.address===lastRefund.payer)refundPanelOpen({...lastRefund,...m.capacity,nextAvailable:!!m.nextCapacity&&!m.nextCapacity.full&&!m.nextCapacity.own},'welcome',lastRefund,{phase:m.phase,role:m.you?.role});},0);}net.plasmaRound=m.session;net.connectionRef=m.connectionRef;net.authoritativeNft=m.you?.nft||0;net.volleyPlan.merge(m.volleyPlan);net.clockAt=-Infinity;
       net.guardSnap=new Map();
-      if(net.rules?.authority>=2 && m.you){S.x=m.you.x;S.y=m.you.y;S.z=m.you.z;S.vx=S.vy=S.vz=0;S.cargo=m.you.cargo||0;}
+      if(net.rules?.authority>=2 && m.you){const e=[m.you.x,m.you.y,m.you.z].every(v=>typeof v==='number'&&Number.isFinite(v))?Math.hypot(C.wdelta(S.x,m.you.x),C.wdelta(S.y,m.you.y),m.you.z-S.z):Infinity;if(S.started&&!S.ended&&net.welcomeSeen===m.session&&e<CORR_SMALL){S.corr={x:m.you.x,y:m.you.y,z:m.you.z,left:CORR_BLEND_S};}else if(Number.isFinite(e)){S.x=m.you.x;S.y=m.you.y;S.z=m.you.z;S.vx=S.vy=S.vz=0;}net.welcomeSeen=m.session;S.cargo=m.you.cargo||0;}   // t2714u: re-welcome (failover/resume) blends, no snap
       // t1097u: зритель/гость — камера у дока SignIn (или серверных you.xyz), не у MAG
       if (ROLE === 'spectator' || (m.you && (m.you.guest || m.you.role === 'spectator'))) {
         if (ensureSignedHome()) { S.pin = { x: S.x, y: S.y, z: S.z }; S.vx = S.vy = S.vz = 0; }
@@ -6371,20 +6528,19 @@ function onNet(m) {
     case 'maintenance': try{dispatchEvent(new CustomEvent('spacehunt-maintenance',{detail:{mode:m.mode,newHunts:m.newHunts,gameOpen:true}}));}catch{} return;   // t1193u: drain banner on/off (closing arrives as reject code maintenance)
     case 'roamers': if (RS.on) applyRoamSnap(m.list, false, m.grid); return;
     // t2283 smooth: node view snapshot of live ships [address,x,y,z,vx,vy,vz,yaw,pitch] ~5 Hz -> existing peers only (dead reckoning with server velocity)
-    case 'pstate': if (Array.isArray(m.list)) { noteHuntSnap(m.list); for (const r of m.list) { if (!Array.isArray(r) || r[0] === MY() || !peers.has(r[0])) continue;
+    case 'pstate': if (Array.isArray(m.list)) { noteHuntSnap(m.list); for (const r of m.list) { if (!Array.isArray(r)) continue; if (r[0] === MY()) { ownPosCheck(r); continue; } if (!peers.has(r[0])) continue;
       upsertPeer({ address: r[0], x: r[1], y: r[2], z: r[3], svx: r[4], svy: r[5], svz: r[6], yaw: r[7], pitch: r[8] }); } } return;
     case 'roam-aggro': case 'roam-calm': case 'roam-hurt': case 'roam-kill': case 'roam-spawn': case 'roam-miss': if(net.rules?.authority>=2 && m.by===MY() && m.dmg)S.dealt+=m.dmg; if (RS.on) onRoamNet(m); return;
     case 'reject':
       if(m.updateRequired){showClientUpdate(m.reason);return;}
       if(m.code==='world-mismatch'){roomMapReload('join',m);return;}   // t1227u: server refused our world before registration
-      if(m.code==='maintenance'){net.rejected=true;try{location.replace('/maintenance');}catch{}return;}   // t1193u: closed for maintenance → light page
-      if (m.code === 'session-finished') { net.rejected = true; try { markFinishedSid(m.session || net.session); } catch (_) {} log('✔ ' + globalThis.SpaceHuntI18n.t("hunt.alreadyFinished"), 'grn'); noSectorFallback(globalThis.SpaceHuntI18n.t("hunt.alreadyFinished")); return; }   // t2350
+      if(m.code==='maintenance'){net.rejected=true;pageNav('/maintenance','maintenance');return;}   // t1193u: closed for maintenance → light page
+      if (m.code === 'session-finished') { net.rejected = true; try { markFinishedSid(m.session || net.session); exitedSid = exitedSid || (finSidNum(m.session) ? 'S' + finSidNum(m.session) : exitSidNow()); clearWaitSeat(); HW.paid = null; } catch (_) {} log('✔ ' + globalThis.SpaceHuntI18n.t("hunt.alreadyFinished"), 'grn'); noSectorFallback(globalThis.SpaceHuntI18n.t("hunt.alreadyFinished")); return; }   // t2350
       if (m.code === 'session-dead') { net.rejected = true; S.dead = true; clearCombat(); log('⛔ ' + m.reason, 'red'); showLockout(m.reason); return; }
       if (m.code === 'dup') { net.rejected = true; net.takeOverTok = null; log('🪟 ' + m.reason, 'red'); if (m.takeOver && qs.get('takeOverSignIn') !== '0') { showTakeOverBox(); return; } noSectorFallback(globalThis.SpaceHuntI18n.t("m0355")); showFlash("<span class=\"red\">"+(globalThis.SpaceHuntI18n.ht("m0380"))+"</span>"); flashT = 4; return; }   // t834u · t1018u «Перехватить»
       if (m.code === 'ticket') { net.rejected = true; S.dead = true; log('🎟 ' + m.reason, 'red'); showLockout('🎟 ' + m.reason); return; }
       net.rejected = true; log('⛔ ' + (m.reason || globalThis.SpaceHuntI18n.t("m0381")), 'red'); noSectorFallback(globalThis.SpaceHuntI18n.t("m0382"));
       showFlash("<span class=\"red\">"+(globalThis.SpaceHuntI18n.ht("m0383"))+"</span>"); flashT = 4; return;
-    case 'authRevoked': if (qs.get('singleSession') !== '0') authRevoked(m.reason); return;
     case 'kicked': net.kicked = true; if (m.handover) net.handedOver = true; log(globalThis.SpaceHuntI18n.t("m1465",{p0:(globalThis.SpaceHuntI18n.localizeText(m.reason) || globalThis.SpaceHuntI18n.t("m0384"))}), 'red'); return;
     case 'peer': { const fresh = upsertPeer(m); if (fresh) { log(globalThis.SpaceHuntI18n.t("m0386",{p0:(pnm(m.address)),p1:(peers.size + 1)}), 'gold'); } return; }
     case 'gone': if (net.huntSnapOthers) net.huntSnapOthers.delete(m.address); if (peers.has(m.address)) { log(globalThis.SpaceHuntI18n.t("m0387",{p0:(pnm(m.address))}), 'dim'); removePeer(m.address); } return;
@@ -6426,7 +6582,8 @@ function onNet(m) {
       if (m.why === 'role') { showFlash(globalThis.SpaceHuntI18n.t("m0395")); return; }
       if (m.why === 'guarded') { if (n && n.treasure && m.ghp) { applyGhp(n, m.ghp); dockKey = ''; } showFlash(globalThis.SpaceHuntI18n.t("m1388",{p0:(m.guards || '?')})); return; }
       if (m.why === 'empty' && n && n.treasure) { n.treasure.coins = 0; refreshTreasure(n); dockKey = ''; showFlash("<span class=\"red\">"+(globalThis.SpaceHuntI18n.ht("m0396",{p0:(m.by ? escT(pnm(m.by)) : '')}))+"</span>"); }
-      else showFlash(globalThis.SpaceHuntI18n.t("m0397"));
+      else if (m.why === 'far') { showFlash(globalThis.SpaceHuntI18n.t("m0397") + (Number.isFinite(+m.d) && Number.isFinite(+m.max) ? ' ' + globalThis.SpaceHuntI18n.t('loot.farD', { p0: Math.round(+m.d), p1: Math.round(+m.max) }) : '')); if (m.sp || m.lp) try { console.warn('[loot] far: node ship', m.sp, 'star', m.lp, 'd', m.d, 'max', m.max, 'client', [Math.round(S.x), Math.round(S.y), Math.round(S.z)]); } catch (_) {} }   // t2721u v2: node cwqehrze+ d/max (older node: plain text)
+      else { showFlash(globalThis.SpaceHuntI18n.t('loot.denied', { p0: String(m.why || '?') })); try { console.warn('[loot] denied', m); } catch (_) {} }   // t2721u: never a fake 'fly closer'
       return;
     }
     case 'guards': {
@@ -6523,6 +6680,7 @@ function onNet(m) {
     case 'seat-capacity': net.seatCapacity=m;sectorFullUI?.update(m);if(m.current?.full&&!m.current.own&&$('ticketBox')?.style.display==='flex'&&$('ticketBox').dataset.kind!=='next')sectorFullUI.open({...m.current,nextAvailable:!!m.next&&!m.next.full&&!m.next.own,refundStatus:showTicketOffer._uuid?'inflight':'not-paid'});return;
     case 'sector-full': hideTicket();sectorFullUI?.open({...m,nextAvailable:!!net.seatCapacity?.next&&!net.seatCapacity.next.full&&!net.seatCapacity.next.own});return;
     case 'ticket-offer': sectorFullUI?.hide();showTicketOffer(m); return;
+    case 'refund-notice': showRefundNotice(m); return;   // t2655 B
     case 'ticket-cancelled': showTicketCancelled(m); return;
     case 'ticket-rejected': showTicketCancelled({ ...m, why: 'rejected' }); return;
     case 'ticket-ok': {
@@ -6531,7 +6689,8 @@ function onNet(m) {
       sfx('ticketOk');
       // t1057u: билет в лобби после гибели — снимаем spectator/death UI, полный корпус, роль pending
       const lobby = S.phase === 'lobby' || S.phase === 'verify';
-      if (lobby || m.role === 'pending' || m.role === 'hunter') {
+      const nodeHunter = !lobby && FLOW.seatHunter(m.session || m.sid);   // t2721u v3: the phase machine owns 'node-confirmed hunter' (welcome you/seat incl. ev-feed resumed/handover; 'locked' revokes). The S.*/net.you mirror is gone: after exitToMainMenu it was stale and a late ticket-ok downgraded the rejoined hunter to pendingority; the bridge's ticket-ok says 'pending' for any paid seat
+      if (!nodeHunter && (lobby || m.role === 'pending' || m.role === 'hunter')) {
         clearDeathSpectateUI({ fullHp: true, forceBannerHide: true, role: m.role || (lobby ? 'pending' : S.role) });
         if (m.you && m.you.max) { try { S.hp = Math.min(hull().hp, m.you.hp != null && m.you.hp > 0 ? m.you.hp : hull().hp); } catch (_) {} }
         if (!S.pin) { spawnAt(HOME); S.pin = { x: S.x, y: S.y, z: S.z }; }
@@ -6548,6 +6707,7 @@ function onNet(m) {
       return;
     }
     case 'ticket-denied': {   // t1895: stop the QR Loading… / preparing… state and offer Pay again
+      if (m.code === 'leader-unreachable' || m.code === 'no-entry' || m.code === 'leader' || m.code === 'tls' || m.code === 'cert' || m.code === 'unreach' || m.code === 'playable') { showTicketGated(m); return; }   // t2655 C: per-code gate texts
       if (m.code === 'sales-closed' && clusterIdleNow()) { showTicketPending(); return; }   // t2560 bug2: cluster idle (no session yet) denies 'sales-closed'; wait for the next lobby instead of 'sales ended'
       if (m.code === 'sales-closed') { showTicketSalesClosed(); return; }   // t1897
       const box = $('ticketBox');
@@ -6623,6 +6783,20 @@ function onNet(m) {
       else if (m.why === 'selfSafe') logMerge('pvpSelfSafe', c => globalThis.SpaceHuntI18n.t("m0438",{p0:(c)}), 'dim');
       return;
   }
+}
+// t2638 (captain t2638u): idle countdown. Value = the node's remaining idle time (hunt time) from the welcome / {t:'idle'} view message; nothing is shown
+// until the node has sent it, and it disappears when the node goes quiet. Any input while it is visible sends one signed 'noop' keep-alive (max 1/s):
+// the node resets the deadline and its next message hides the banner. Pause menu: always shown; flight: banner at <= 30 s.
+let idleCd = null, idleUi = null;
+function idleFeed(m) {
+  if (!idleCd) {
+    idleCd = createIdleCountdown();
+    idleUi = createIdleUI({ doc: document, t: (k, a) => globalThis.SpaceHuntI18n.t(k, a), cd: idleCd,
+      active: () => !!(S.started && !S.ended && S.role === 'hunter' && !S.dead && net.ok),
+      menuOpen: () => { const e = $('mainMenu'); return !!(e && e.style.display !== 'none' && getComputedStyle(e).display !== 'none'); },
+      ka: () => netSend({ t: 'noop' }) });
+  }
+  idleCd.feed(m);
 }
 function sendState(force) {
   if (!net.ok) return;
@@ -6805,6 +6979,7 @@ function releaseTicketCover(uncloak) {
 }
 function offerTicketForPlayer(m) {
   if (ROLE !== 'hunter' || !net.ok || ticketGated()) return;
+  if (flowOn() && FLOW.paidHere() && FLOW.phase !== FPH.END) return;   // t2714u: a paid player never gets a ticket card (no «ticket for next hunt»)
   const live = !!(m.rules && m.rules.liveTickets);
   const box = $('ticketBox');
   const pending = payPending || (box && box.style.display === 'flex' && (box.dataset.state === 'pending' || box.dataset.state === 'denied' || box.dataset.state === 'closed-sales'));
@@ -6821,7 +6996,7 @@ function offerTicketForPlayer(m) {
   if (lobby && hunterNeedsTicket(m) && live) {   // t1799: unpaid hunter keeps the ticket request even if youNeedTicket was omitted
     net.autoOffer = key; netSend({ t: 'ticket-request', kind: 'ticket', address: AUTH && AUTH.address || null, userToken: AUTH && AUTH.userToken || null });
     if (!box || box.style.display === 'none' || box.dataset.state !== 'offer') showTicketPending();
-  } else if (!lobby && S.role === 'spectator' && (m.phase === 'hunt' || m.phase === 'extract')) {
+  } else if (!lobby && S.role === 'spectator' && (m.phase === 'hunt' || m.phase === 'extract') && !(paidLatch(m.session || net.session) || ticketAdmissionMatches('ticket', m.session || net.session))) {   // t2712u
     net.autoOffer = key;
     // t737u: охота идёт — билет только после конца сессии: окно с таймером до конца + «режим зрителя» (билет на следующую — кнопка внизу слева, вторично)
     if (live) showSessionLive();   // t845u: строки «зритель ×9 / билет» в лог HUD не пишем
@@ -6866,7 +7041,9 @@ function renderStats() {
   if (!st) {
     const solo = !net.ws && S.started;
     const left = S.started ? world.treasures.reduce((a, n) => a + (n.treasure.coins > 0 ? n.treasure.coins : 0), 0) : 0;
-    setBankHud(S.started ? Math.max(0, Math.round(+left || 0)).toLocaleString(globalThis.SpaceHuntI18n.localeTag()) : '—', '', '', '—', ''); setHtml('hlPct', S.started ? styleHlPct(globalThis.SpaceHuntI18n.t("m0448")) : '');   // t824u: соло — банк = клады на карте
+    const offline = S.started && NET_OFF && !flowOn();   // t2714u: online never shows map coins as the pot (was NET_OFF || sectorDown)   // t2712u: video 117 showed «71 · on map» (cached map coins of the finished hunt) as the pot
+    const holdX = !offline && /\d/.test(($('ssBank') || {}).textContent || '') && !(($('ssBankUnit') || {}).hidden);
+    if (!holdX) { setBankHud(offline ? Math.max(0, Math.round(+left || 0)).toLocaleString(globalThis.SpaceHuntI18n.localeTag()) : '—', '', '', '—', ''); setHtml('hlPct', offline ? styleHlPct(globalThis.SpaceHuntI18n.t("m0448")) : ''); }   // t824u: соло — банк = клады на карте
     set('ssTickets', '—'); set('ssCollected', '—');
     set('ssRavens', net.ws ? '…' : solo && S.role === 'hunter' ? globalThis.SpaceHuntI18n.t("m0449") : '0');
     set('ssSpectators', net.ws ? '…' : solo && S.role === 'spectator' ? globalThis.SpaceHuntI18n.t("m0449") : '0');
@@ -6874,7 +7051,7 @@ function renderStats() {
   }
   // t1414u: HUD bank row shows the split — placed (this hunt) + nextHunt (reserve for the next hunt).
   // stats.bank stays the compatibility total and is only used if placed is missing.
-  const xah = st.bankUnit === 'xah' || st.bankSource === 'ledger';
+  const xah = st.bankUnit === 'xah' || st.bankSource === 'ledger' || (flowOn() && !!FLOW.pot);
   // t1921 path 1: leftover G belongs in this hunt (tickets + leftover). t1914 remap kept only for pre-v0.5.
   const liveHunt = st.phase === 'hunt' || st.phase === 'extract' || st.phase === 'lobby' || st.phase === 'verify';
   const emptyMap = !liveHunt && !(st.paid > 0) && !(st.placedCount > 0);
@@ -6892,6 +7069,7 @@ function renderStats() {
       rawNext = Number.isFinite(leftover) ? leftover : 0;
     }
   }
+  { const pm = flowOn() ? FLOW.pot : null; if (pm) { rawPlaced = pm.potXah; rawNext = pm.afterB ? pm.nextXah : 0; } }   // t2714u: the ONE pot (tickets + floor(G) before B, bank after B)
   const hold = !Number.isFinite(rawPlaced) && st.placed == null && st.bank == null && /\d/.test(($('ssBank') || {}).textContent || '') && !(($('ssBankUnit') || {}).hidden);   // t1403u: bank omitted → keep last XAH digits, no «—»
   const fmtX = v => v.toLocaleString(globalThis.SpaceHuntI18n.localeTag(), { maximumFractionDigits: 2, minimumFractionDigits: 0 });
   const fmtC = v => Math.max(0, Math.round(+v || 0)).toLocaleString(globalThis.SpaceHuntI18n.localeTag());
@@ -6908,9 +7086,13 @@ function renderStats() {
   set('ssRavens', String(st.ravens || 0) + ((st.phase === 'lobby' || st.phase === 'verify') && st.paid != null ? " "+globalThis.SpaceHuntI18n.t("m1475",{p0:(st.paid)}) : ''));
   set('ssSpectators', String(st.spectators || 0));
 }
+// t2714u: HUD online during a live online hunt = the node room: this hunter + the peers the node streams (room.peers); node stats.online wins when present.
+//   Outside a hunt: null -> the roster (/ws/comms presence) shows the hub count.
+function huntOnlineNow() { try { if (!flowOn() || !net.ok || !S.started || S.ended) return null; const so = net.stats && Number(net.stats.online); if (so > 0) return so; return (ROLE === 'spectator' || S.dead ? 0 : 1) + peers.size; } catch (_) { return null; } }
+setInterval(() => { globalThis.__shHuntOnline = huntOnlineNow(); }, 1000);
 function ticketAdmissionMatches(kind, session) {
   const proof = ticketAdmissionProofs[kind];
-  return !!(proof && session && proof.session === session && proof.address === MY());
+  return !!(proof && session && sessSame(proof.session, session) && proof.address === MY());   // t2631
 }
 function rememberTicketAdmission(kind, session, accepted) {
   if (!session) return;
@@ -6970,22 +7152,28 @@ function hideTicket() {
   try { syncScreen(); } catch (_) {}
 }
 // t737u: время сессии в окне билета. В секторе — S.phase/S.clock (сервер: welcome/phase/clock leftMs); до входа — ticketClk (/api/hunt-room).
+function lobbyHasSeats() {   // t2712u: one answer for 'this lobby already has paid seats' (bridge seat count, room stats, or this player's own confirmed seat)
+  const n = v => Number(v) > 0;
+  try { if (ticketClk && (ticketClk.lobbyOpen === false || (ticketClk.stats && n(ticketClk.stats.paid)))) return true; } catch (_) {}
+  try { if (net.stats && n(net.stats.paid)) return true; } catch (_) {}
+  try { const s = (net.ok && net.session) || (ticketClk && ticketClk.session) || ''; if (s && !isFinishedSid(s) && paidLatch(s)) return true; } catch (_) {}
+  return false;
+}
 function sessTiming() {
-  const R = net.rules || {}, ver = R.verifyMs != null ? R.verifyMs : C.VERIFY_MS, ext = R.extractMs != null ? R.extractMs : C.EXTRACT_MS, lob = R.lobbyMs != null ? R.lobbyMs : C.LOBBY_MS;
-  let ph, left;
-  if (S.started && !S.ended && S.clock && !S.clock.wait && S.phase) { ph = S.phase; left = clockLeftMs(); }
-  else if (ticketClk) { ph = ticketClk.phase; left = ckLeft(ticketClk, performance.now()); }
-  else return null;
-  if (ph === 'lobby') {   // t1897: lobby no longer includes the 20s verify
-    if (!(left > 0) && ((ticketClk && ticketClk.lobbyOpen) || (net.rules && net.rules.cluster))) return { kind: 'idle', ms: 0 };   // t2560 bug2b: cluster lobby leftMs 0 = open until the first ticket, never 'lobby window closed'
-    // t2142: cluster lobby stays open until the first ticket; leftMs 0 must not read as 'lobby window closed' (m0456)
-    if (ticketClk && ticketClk.lobbyOpen && !(S.started && !S.ended && S.clock && !S.clock.wait && S.phase)) return left > 0 ? { kind: 'start', ms: left } : { kind: 'idle', ms: 0 };
-    return { kind: 'start', ms: left };
+  if (flowOn()) {   // t2714u: «sector waits for hunters» (m0461) only in SALE (no seat, no deadline); a lobby that ran out with seats is 'payments closed'
+    const v = FLOW.clockView();
+    if (v.kind === 'start') return { kind: 'start', ms: v.ms };
+    if (v.kind === 'closed' || v.kind === 'launch') return { kind: 'closed', ms: v.kind === 'launch' ? 0 : v.ms };   // t2721u
+    if (v.kind === 'end') return { kind: 'end', ms: v.sub === 'extract' ? v.ms : huntShownMs(v.ms) };
+    return { kind: 'idle', ms: 0 };
   }
+  if (!(S.started && !S.ended && S.clock && !S.clock.wait && S.phase)) return null;
+  const ph = S.phase, left = clockLeftMs();
+  if (ph === 'lobby') return { kind: 'start', ms: left };
   if (ph === 'verify') return { kind: 'closed', ms: left };
-  if (ph === 'hunt') return { kind: 'end', ms: huntShownMs(left) };   // t2370: no +extract minute: same number as the HUD
+  if (ph === 'hunt') return { kind: 'end', ms: huntShownMs(left) };
   if (ph === 'extract') return { kind: 'end', ms: left };
-  return { kind: 'idle', ms: 0 };   // t1079u: idle/пусто — лобби с первого билета, без ложного отсчёта
+  return { kind: 'idle', ms: 0 };
 }
 function renderTicketTimer() {
   const el = $('ticketTimer'), box = $('ticketBox'); if (!el) return;
@@ -7091,6 +7279,35 @@ function showTicketSalesClosed() {
   releaseLookForPay(); ticketTimerOn();
   try { syncScreen(); } catch (_) {}
 }
+// t2655: the bridge refused to create a Xaman payload (or withdrew a shown QR) because the hunt leader is unreachable. Keep the window,
+//   hide any QR, say why, and re-request after retryMs through the existing pending watch (auto-recover when the gate is green).
+function showRefundNotice(m) {   // t2655 B: this player's own paid seat that never joined: refund state with amount, SID and tx hash (node row or public ledger)
+  const I = globalThis.SpaceHuntI18n, key = m.state === 'paid' ? 'refund.paid' : m.state === 'none' ? 'refund.none' : m.source === 'node' ? 'refund.pending' : 'refund.check';
+  const tx = String(m.txHash || m.ticketTx || ''), txs = tx.length > 20 ? tx.slice(0, 8) + '…' + tx.slice(-6) : tx;
+  const txt = I.t(key, { p0: String(m.sid), p1: String(m.amountXah), p2: tx });
+  try { net.lastRefund = m; log(txt, m.state === 'paid' ? 'grn' : 'gold'); } catch (_) {}
+  try { showFlash('<span class="' + (m.state === 'paid' ? 'grn' : 'gold') + '">' + escT(I.t(key, { p0: String(m.sid), p1: String(m.amountXah), p2: txs })) + '</span>'); flashT = 8; } catch (_) {}
+  try { const box = $('ticketBox'); if (box && box.style.display === 'flex') setIco($('ticketText'), txt); } catch (_) {}
+}
+function ticketGateText(m) {
+  const I = globalThis.SpaceHuntI18n, code = m && (m.gateCode || m.code) || '';
+  if (code === 'playable' && m && m.reason) return m.reason;   // existing SALE_WIN / windowReason
+  try { const k = 'ticket.gate.' + code; const v = I.t(k); if (v && v !== k) return v; } catch (_) {}
+  try { return I.t('ticket.leaderDown'); } catch (_) { return ''; }
+}
+function showTicketGated(m) {
+  const box = $('ticketBox'); if (!box || ticketGated()) return;
+  const waitMs = Math.max(5000, Math.min(120000, Number(m && m.retryMs) || 10000));   // t2655 B: jittered exponential, cap 60 s (node retryAfterMs up to 120 s)
+  if (box.style.display !== 'flex' || box.dataset.state !== 'pending') showTicketPending();
+  if (box.dataset.state !== 'pending') return;   // sales closed meanwhile
+  showTicketPending._settleUntil = Date.now() + waitMs; showTicketPending._asked = ''; showTicketPending._retried = ''; showTicketPending._gate = true; showTicketPending._gateCode = m && (m.gateCode || m.code); showTicketPending._gateReason = m && m.reason;
+  payPending = true;
+  const qr = $('ticketQr'); if (qr) { qr.style.display = 'none'; qr.removeAttribute('src'); }
+  try { renderTicketKpay(null); } catch (_) {} qrRefreshBtn(false); retryBtn(false); ticketQrWait(false);
+  setIco($('ticketText'), ticketGateText(m));
+  armTicketPendingWatch();
+  try { syncScreen(); } catch (_) {}
+}
 function ticketSettlingLeft() {
   const until = showTicketPending._settleUntil || 0;
   return until > Date.now() ? Math.max(1, Math.ceil((until - Date.now()) / 1000)) : 0;
@@ -7113,7 +7330,7 @@ function armTicketPendingWatch() {
     const age = Date.now() - (showTicketPending._started || Date.now());
     const settleLeft = ticketSettlingLeft();
     if (settleLeft > 0) {
-      setIco($('ticketText'), globalThis.SpaceHuntI18n.t("ticket.pendingSettling", { p0: settleLeft }));
+      setIco($('ticketText'), showTicketPending._gate ? ticketGateText({ code: showTicketPending._gateCode, reason: showTicketPending._gateReason }) : globalThis.SpaceHuntI18n.t("ticket.pendingSettling", { p0: settleLeft }));
     } else if (showTicketPending._waitingMap) {
       setIco($('ticketText'), globalThis.SpaceHuntI18n.t("ticket.pendingMap"));
     } else if (!net.ok) {
@@ -7148,6 +7365,28 @@ function armTicketPendingWatch() {
     setTimeout(tick, 0);
   }
 }
+
+function ensureTicketKeyWarn() {   // t2640 hole 7: session key lives in this browser
+  const box = typeof $ === 'function' ? $('ticketBox') : document.getElementById('ticketBox');
+  if (!box) return;
+  let p = typeof $ === 'function' ? $('ticketKeyWarn') : document.getElementById('ticketKeyWarn');
+  if (!p) {
+    p = document.createElement('p');
+    p.id = 'ticketKeyWarn';
+    p.className = 'dim ticketKeyWarn';
+    p.setAttribute('role', 'note');
+    p.style.cssText = 'margin:10px 0 0;font-size:12px;line-height:1.35;max-width:36em;font-variant-numeric:normal';
+    const meta = typeof $ === 'function' ? $('ticketMeta') : document.getElementById('ticketMeta');
+    if (meta && meta.parentNode) meta.parentNode.insertBefore(p, meta.nextSibling);
+    else {
+      const host = (box.querySelector && box.querySelector('.box')) || box;
+      host.appendChild(p);
+    }
+  }
+  try { p.textContent = globalThis.SpaceHuntI18n.t('ticket.keyPersist'); }
+  catch (_) { p.textContent = 'The game key for this seat is stored only in this browser. Clearing site data, or opening the game on another device or profile, will lose the seat.'; }
+}
+
 function showTicketPending(text) {
   const box = $('ticketBox'); if (!box || ticketGated()) return;
   if (salesClosedNow()) { showTicketSalesClosed(); return; }   // t1897
@@ -7167,9 +7406,11 @@ function showTicketPending(text) {
   box.style.display = 'flex';
   releaseLookForPay(); ticketTimerOn();
   armTicketPendingWatch();   // t1898: wait for settle/new session, request QR, or Pay again — no reload, no endless loader
+  try { ensureTicketKeyWarn(); } catch (_) {}
   try { syncScreen(); } catch (_) {}
 }
 function showTicketOffer(m) {
+  showTicketPending._gate = false;   // t2655
   if (m.session && net.session && m.session !== net.session) {
     const box = $('ticketBox');
     const pending = payPending || (box && box.style.display === 'flex' && box.dataset.state === 'pending');
@@ -7181,13 +7422,14 @@ function showTicketOffer(m) {
   const box = $('ticketBox'); if (!box) return;
   box.dataset.session = m.session || net.session || '';
   payPending = false; box.dataset.state = 'offer'; box.dataset.kind = m.kind === 'next' ? 'next' : 'ticket'; releaseLookForPay(); retryBtn(false);
+  try { ensureTicketKeyWarn(); } catch (_) {}
   showTicketOffer._uuid = m.uuid || null;
   $('ticketTitle').textContent = m.kind === 'next' ? globalThis.SpaceHuntI18n.t("m0470") : globalThis.SpaceHuntI18n.t("m0468");
   setTicketPrice(m.xah);
   const who = (AUTH && AUTH.address) ? C.short(AUTH.address) : (m.payer ? C.short(m.payer) : globalThis.SpaceHuntI18n.t("m0471"));
-  $('ticketText').textContent = m.pushed
-    ? globalThis.SpaceHuntI18n.t("m0472",{p0:(m.xah),p1:(m.drops),p2:(who)})
-    : globalThis.SpaceHuntI18n.t("m0473",{p0:(m.xah),p1:(m.drops),p2:(who)});
+  $('ticketText').textContent = m.pushed   // t2625: shorter copy
+    ? globalThis.SpaceHuntI18n.t("hud.ticket.signPush",{p0:(m.xah),p1:(m.drops),p2:(who)})
+    : globalThis.SpaceHuntI18n.t("hud.ticket.sign",{p0:(m.xah),p1:(m.drops),p2:(who)});
   const img = $('ticketQr');
   ticketQrWait(false);
   if (m.qr) { img.src = m.qr; img.style.display = 'block'; } else img.style.display = 'none';
@@ -7202,7 +7444,9 @@ function showTicketOffer(m) {
     if (m.keyless) $('ticketText').textContent = 'Send ' + m.amount + ' XAH from ' + who + ' to the bank with the tag below. Pay only from this wallet: the bank hook seats the wallet that pays.';
     placeTicketRetry(!!m.keyless);
   } catch (_) {}
-  $('ticketMeta').textContent = (m.pushed ? globalThis.SpaceHuntI18n.t("m0474")+" " : '') + globalThis.SpaceHuntI18n.t("m0475",{p0:(m.destination || ''),p1:(m.networkId || ''),p2:(m.uuid || '')});
+  { const mid = (v, h, t) => { v = String(v == null ? '' : v); return v.length > h + t + 1 ? v.slice(0, h) + '…' + v.slice(-t) : v; };   // t2625: middle ellipsis for long ids
+    const metaTxt = (m.pushed ? globalThis.SpaceHuntI18n.t("m0474")+" " : '') + globalThis.SpaceHuntI18n.t("m0475",{p0:mid(m.destination || '', 8, 5),p1:(m.networkId || ''),p2:mid(m.uuid || '', 8, 5)});
+    const mt = $('ticketMeta'); mt.textContent = metaTxt; mt.title = (m.uuid ? String(m.uuid) : ''); }
   if (m.kind === 'next') $('ticketText').textContent = globalThis.SpaceHuntI18n.t("m1476",{p0:($('ticketText').textContent)});
   ticketLiveUi(false); box.style.display = 'flex'; ticketTimerOn();
   if (m.uuid) {
@@ -7226,7 +7470,7 @@ function adoptHome(addr, you, quiet) {
     if (!once) {
       try { sessionStorage.setItem('hunt.adoptReload.' + addr, '1'); } catch (_) {}
       log(globalThis.SpaceHuntI18n.t("m1477",{p0:(C.short(addr))}), 'gold');
-      location.reload();
+      pageNav(null, 'adopt-home');
       return;
     }
     log(globalThis.SpaceHuntI18n.t("m1478",{p0:(C.short(addr))}), 'red');
@@ -7694,31 +7938,28 @@ const fmtClk = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Strin
 function clockModel() {
   const R = net.rules || {}, huntMs = R.huntMs || C.HUNT_MS, ext = R.extractMs != null ? R.extractMs : C.EXTRACT_MS, lob = R.lobbyMs != null ? R.lobbyMs : C.LOBBY_MS, ver = R.verifyMs != null ? R.verifyMs : C.VERIFY_MS;
   const tone = (left, ph) => ph === 'extract' ? 'red' : left <= C.CLOCK_WARN_5_MS ? 'gold' : '';
+  const I = globalThis.SpaceHuntI18n;
+  if (flowOn()) {   // t2714u: one source - FLOW.clockView() (deadline - serverNow), same numbers in hub, lobby, HUD and pause
+    if (document.body.classList.contains('loading') && !(S.started && !S.ended)) return null;
+    const v = FLOW.clockView(), inHunt = S.started && !S.ended;
+    if (v.kind === 'start') return { lb: I.t("m0503"), ms: v.ms, cls: 'wait', frac: v.ms / lob };
+    if (v.kind === 'closed') return { lb: I.t("ticket.paymentsClosed"), ms: v.start != null ? v.start : v.ms, cls: 'wait red', frac: ver > 0 ? v.ms / ver : 0 };
+    if (v.kind === 'launch') return { lb: I.t('hunt.wait.launch'), ms: 0, cls: 'wait red', frac: 0 };   // t2721u
+    if (v.kind === 'end') { const ms = v.sub === 'extract' ? v.ms : huntShownMs(v.ms), lb = inHunt ? I.t("m0504") : (v.sid ? I.t("hunt.inProgressN", { p0: v.sid }) : I.t("m0505")); return { lb, ms, cls: 'live ' + tone(v.ms, v.sub || 'hunt'), frac: v.ms / huntMs }; }
+    return null;   // SALE / END / CLOSED: no countdown chip (the ticket card says why)
+  }
   if (S.started && !S.ended) {
     const left = clockLeftMs();
-    // t1079u: idle / нет фазы — зрители ждут охотников, без ложного «ДО СТАРТА»
-    // t1095u: ждём welcome сервера или охоты нет — зрителю таймер не показываем
     const spect = S.role === 'spectator' || (typeof ROLE !== 'undefined' && ROLE === 'spectator');
     if (S.clock && S.clock.wait && (S.phase === 'lobby' || S.phase === 'verify')) return null;
-    if (S.phase === 'idle' || !S.phase) return spect ? null : { lb: globalThis.SpaceHuntI18n.t("m0502"), ms: 0, cls: 'wait idle', idle: true, frac: 0 };
+    if (S.phase === 'idle' || !S.phase) return spect ? null : { lb: I.t("m0502"), ms: 0, cls: 'wait idle', idle: true, frac: 0 };
     if (left == null) return null;
-    if (S.phase === 'lobby') return { lb: globalThis.SpaceHuntI18n.t("m0503"), ms: left, cls: 'wait', frac: left / lob };
-    if (S.phase === 'verify') return { lb: globalThis.SpaceHuntI18n.t("ticket.paymentsClosed"), ms: left, cls: 'wait red', frac: left / ver };
-    if (S.phase === 'hunt') { if (left <= 0 && ticketClk && ticketClk.hasLeft && (ticketClk.phase === 'hunt')) { const l2 = Math.max(0, ticketClk.left - (performance.now() - ticketClk.at)); return { lb: globalThis.SpaceHuntI18n.t("m0504"), ms: l2, cls: 'live ' + tone(l2, 'hunt'), frac: l2 / huntMs }; }   // t2350: welcome had no clock -> hub clock from the node
-      return { lb: globalThis.SpaceHuntI18n.t("m0504"), ms: left, cls: 'live ' + tone(left, 'hunt'), frac: left / huntMs }; }
-    if (S.phase === 'extract') return { lb: globalThis.SpaceHuntI18n.t("m0504"), ms: left, cls: 'live red', frac: left / ext };   // t850u: досрочный конец (весь клад собран) — отсчёт экстракта/расчёта, не полной сессии
-    return null;
+    if (S.phase === 'lobby') return { lb: I.t("m0503"), ms: left, cls: 'wait', frac: left / lob };
+    if (S.phase === 'verify') return { lb: I.t("ticket.paymentsClosed"), ms: left, cls: 'wait red', frac: left / ver };
+    if (S.phase === 'hunt') return { lb: I.t("m0504"), ms: left, cls: 'live ' + tone(left, 'hunt'), frac: left / huntMs };
+    if (S.phase === 'extract') return { lb: I.t("m0504"), ms: left, cls: 'live red', frac: left / ext };
   }
-  if (qs.get('solo') === '1' || document.body.classList.contains('loading') || !ticketClk) return null;
-  const left = ckLeft(ticketClk, performance.now()), ph = ticketClk.phase;
-  if (ph === 'lobby' && (ticketClk.lobbyOpen || !(ticketClk.left > 0))) return null;   // t2310: cluster lobby before the first ticket (leftMs 0 / lobbyOpen) = DO 'idle': no countdown chip; the ticket card shows m0461
-  if (ph === 'lobby') return { lb: globalThis.SpaceHuntI18n.t("m0503"), ms: left, cls: 'wait', frac: left / lob };
-  if (ph === 'verify') return { lb: globalThis.SpaceHuntI18n.t("ticket.paymentsClosed"), ms: left, cls: 'wait red', frac: left / ver };
-  if (ph === 'hunt') return { lb: ticketClk.hunt ? globalThis.SpaceHuntI18n.t("hunt.inProgressN", { p0: ticketClk.hunt }) : globalThis.SpaceHuntI18n.t("m0505"), ms: ticketClk.hasLeft ? huntShownMs(left) : 0, idle: !ticketClk.hasLeft, cls: ticketClk.hasLeft ? 'live ' + tone(left, 'hunt') : 'wait idle', frac: ticketClk.hasLeft ? left / huntMs : 0 };   // t2350: no server clock -> no fake 00:00
-  if (ph === 'extract') return { lb: globalThis.SpaceHuntI18n.t("m0505"), ms: left, cls: 'live red', frac: left / ext };
-  // t1079u: idle со зрителями или пустой сектор — без отсчёта «старт ≈»
-  if (ph === 'idle') return null;   // t1095u: охотников нет — без таймера
-  return { lb: globalThis.SpaceHuntI18n.t("m0506"), ms: 0, cls: 'wait idle', idle: true, frac: 0 };
+  return null;
 }
 function renderSessionClock() {
   const el = $('sessionClock'); if (!el) return;
@@ -7735,9 +7976,10 @@ function renderSessionClock() {
 // вне сектора (хаб, лобби до входа, после конца сессии) — часы сектора с сервера
 let hubClockT = 0;
 function hubClockPoll() {
-  if ((!(S.started && !S.ended) || (S.phase === 'hunt' && clockLeftMs() <= 0)) && !document.hidden && qs.get('solo') !== '1') fetchRoomClock().then(ck => { if (ck && !(S.started && !S.ended)) return autoEnterPaidSeat('hub', ck); }).catch(() => {});   // t1378u: оплаченный на фоне хаба — сам входит
+  if (document.hidden || qs.get('solo') === '1') return;
+  if (!(S.started && !S.ended) || S.phase === 'hunt' || S.phase === 'extract') fetchRoomClock().then(() => { if (!(S.started && !S.ended)) return autoEnterPaidSeat('hub'); }).catch(() => {});   // t2714u: also in the hunt (5 s) so a node-side end shows at once
 }
-initBankBadge(); hubClockPoll(); hubClockT = setInterval(hubClockPoll, 5000); setInterval(renderSessionClock, 500);
+initBankBadge(); hubClockPoll(); hubClockT = setInterval(hubClockPoll, 5000);   // t2714u: renderSessionClock runs every frame (frame()), no second 500 ms painter
 // предупреждение о корпусе ≤25%: под таймером, того же размера, мигает красным в рамке
 function renderHullWarn() {
   const el = $('hullWarn'); if (!el) return;
@@ -8048,6 +8290,7 @@ function syncScreen() {
 }
 
 function frame(now, fixedDt) {
+  try { renderSessionClock(); } catch (_) {}   // t2714u: every frame: deadline - serverNow
   const dt = fixedDt ?? Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; tt += dt;   // первый кадр rAF бывает раньше performance.now() — без отрицательного dt
   try { syncScreen(); } catch (_) {}   // t1869u: must run even when hubbg skips the 3D frame (death → lobby leftover sticks)
   // t1043u: под authcloak не красим WebGL — иначе вспышка охоты при «Завершить сессию» / kick
@@ -8273,129 +8516,191 @@ requestAnimationFrame(loop);
 // для автотестов / скриншотов
 // t2497: waiting block after payment (lobby -> verify -> hunt start). The sector (canvas, HUD) stays hidden until the map is built,
 // treasures are placed (and their capsules built), and two snapshots have arrived after the hunt phase began. Failsafe 15 s.
-const WAIT_SEAT_KEY = 'hunt.waitSeat', WAIT_SEAT_TTL = 40 * 60 * 1000, WAIT_IDLE_HOLD_MS = 60000;   // t2497 v7: idle seam hold
-// t2511 (v5): the seat is keyed to hunt session + player address and is written ONLY after this player's payment is confirmed.
-function setWaitSeat(session) {
-  const a = (typeof MY === 'function' && MY()) || (AUTH && AUTH.address) || '';
-  const sess = session || (net && net.session) || '';
-  if (!sess || !a) return;
-  try { sessionStorage.setItem(WAIT_SEAT_KEY, JSON.stringify({ session: sess, at: Date.now(), address: a })); } catch (_) {}
-  // t2497 v7: only the block (hunt-wait-block draw) owns huntwait-boot while the game runs. v6 re-added it on every node welcome,
-  // also AFTER the 3/3 release -> canvas#gl stayed visibility:hidden (black sector, live HUD).
+// ---- t2631: session names. The hub names a hunt S<sid>; the node core names the same hunt <seed>#N (hunt #114: 'S114' vs '<seed>#1').
+//   v7's paidLatch/liveHuntHold compared them with === and dropped the revoke hold mid-hunt. Two names match when equal, or when exactly one of
+//   them is a core name (the pair cannot be told apart, the 40 min seat TTL + the hub phase messages retire stale seats). sh-cluster.js now
+//   also rewrites every node message to S<sid>.
+function sessSame(a, b) {
+  if (!a || !b || a === b) return true;
+  const ha = /^S\d+$/.test(String(a)), hb = /^S\d+$/.test(String(b));
+  return ha !== hb;
 }
-function clearWaitSeat() { try { sessionStorage.removeItem(WAIT_SEAT_KEY); } catch (_) {} try { document.body.classList.remove('huntwait-boot'); } catch (_) {} }
-function readWaitSeat() {   // t2515: the seat exists only after confirmed payment; it carries hunt session + this player's address
+// ---- t2631: no world without a confirmed seat. Space/flight is shown only while the node welcome of THIS socket confirmed the seat
+//   (net.nodeWs === net.ws) and the cluster link is live. Otherwise (parked / denied / dropped / not yet acked) a 'reconnecting' cover
+//   hides the sector and the client keeps nudging the bridge. Menu (Esc) and Q stay available; nothing is sent to the node meanwhile.
+const SEATGATE = { armAt: 0, on: false, since: 0, nudgeAt: 0, css: false, joinAt: 0, joinBackoff: 2000 };
+function seatGateExpected() {
   try {
-    const v = JSON.parse(sessionStorage.getItem(WAIT_SEAT_KEY) || 'null');
-    if (!v || !v.at || Date.now() - v.at > WAIT_SEAT_TTL || !v.address || !v.session) return null;
-    const a = (AUTH && AUTH.address) || (typeof MY === 'function' && MY()) || '';
-    if (a && v.address !== a) return null;
-    return v;
-  } catch (_) { return null; }
+    if (NET_OFF || !S || !S.started || S.ended || S.dead) return false;
+    if (S.phase !== 'hunt' && S.phase !== 'extract') return false;
+    if (S.role === 'spectator') return false;
+    return S.role === 'hunter' || paidLatch(net.session || '');
+  } catch (_) { return false; }
 }
-function waitSeatOn() {
-  const v = readWaitSeat(); if (!v) return null;
-  const cur = net && net.ok && net.session;
-  if (cur && v.session !== cur) return null;   // stale seat from an earlier hunt
-  return v;
+function seatYouOk(you) {
+  if (!you || typeof you !== 'object') return false;
+  if (!you.address) return false;
+  const mine = (typeof MY === 'function' && MY()) || (AUTH && AUTH.address) || '';
+  if (mine && you.address !== mine) return false;
+  let want = '';
+  try { const v = readWaitSeat(); want = (v && v.session) || ''; } catch (_) {}
+  want = want || (net && net.session) || '';
+  const got = you.session || (net && net.session) || '';
+  return sessSame(want, got);   // t2631b: S<sid> vs '<seed>#N' is the same hunt
 }
-// t2515: true while THIS player's confirmed payment is for hunt `sess` (or the hunt is not known yet). Used by the old entry paths so they never race the block.
-function paidLatch(sess) {
-  const v = readWaitSeat(); if (!v) return false;
-  const s = sess || (net && net.ok && net.session) || '';
-  return !s || v.session === s;
+function seatConfirmed() {
+  const ws = net && net.ws;
+  return !!(ws && ws.readyState === 1 && net.ok && net.nodeWs === ws && ws.live !== false && seatYouOk(net.you));
 }
-function huntWaitNote(m) {
-  if (!m) return;
-  // t2515: only a NODE/DO welcome can confirm or revoke payment. The cluster bridge's HUB welcome (sh-cluster.js hub(): hub:true, you:null,
-  // youNeedTicket = lobby && !seated) is sent again by every new bridge (startSession after softReset) and says nothing about this player's payment.
-  if (m.t === 'welcome' && !m.hub) {
-    if (m.youNeedTicket === false && m.you && (m.you.role === 'pending' || m.you.role === 'hunter') && (m.phase === 'lobby' || m.phase === 'verify' || m.phase === 'hunt')) { try { HW.paid = m.session || net.session || ''; setWaitSeat(m.session); } catch (_) {} }
-    else if (m.youNeedTicket === true) { HW.paid = null; clearWaitSeat(); }
+function seatGateEnsure() {
+  if (!SEATGATE.css) {
+    SEATGATE.css = true;
+    const st = document.createElement('style'); st.id = 'seatGateCss';
+    st.textContent = '#seatGate{position:fixed;inset:0;z-index:12;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;background:#03060c;color:#cfefff;font:500 15px/1.4 system-ui,sans-serif;text-align:center}'
+      + 'body.seatgate #seatGate{display:flex}body.seatgate canvas#gl{visibility:hidden!important}'
+      + '#seatGate .sgT{font-size:18px;font-weight:700;letter-spacing:.04em}#seatGate .sgS{opacity:.78;max-width:440px}'
+      + '#seatGate .sgD{width:28px;height:28px;border-radius:50%;border:3px solid rgba(70,232,255,.3);border-top-color:#46e8ff;animation:sgSpin 1s linear infinite}'
+      + '@keyframes sgSpin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){#seatGate .sgD{animation:none}}'
+      + '#authLossBar{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9400;max-width:min(94vw,640px);display:none;gap:10px;align-items:center;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,196,90,.7);background:rgba(20,12,3,.94);color:#ffe2a8;font:500 13px/1.35 system-ui,sans-serif}'
+      + '#authLossBar.on{display:flex}#authLossBar button{flex:none;cursor:pointer;border:1px solid rgba(255,196,90,.7);background:transparent;color:#ffe2a8;border-radius:6px;padding:2px 10px;font:inherit}';
+    document.head.appendChild(st);
   }
-  if (m.t === 'welcome' && m.session) { const v = readWaitSeat(); if (v && v.session !== m.session) clearWaitSeat(); }   // a newer hunt: the old seat is dead
-  if (m.t === 'ticket-ok') try { HW.paid = m.session || net.session || ''; setWaitSeat(m.session); } catch (_) {}
-  if (m.t !== 'pstate' && m.t !== 'roamers' && m.t !== 'welcome') return;
-  if (S.phase !== 'hunt') return;
+  let el = document.getElementById('seatGate');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'seatGate'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+    const d = document.createElement('div'); d.className = 'sgD';
+    const t = document.createElement('div'); t.className = 'sgT';
+    const s = document.createElement('div'); s.className = 'sgS';
+    el.append(d, t, s); document.body.appendChild(el);
+  }
+  return el;
+}
+function seatGateSet(noSeat) {
+  const el = seatGateEnsure(), I = globalThis.SpaceHuntI18n;
+  el.querySelector('.sgT').textContent = I.t('seat.gate.title');
+  el.querySelector('.sgS').textContent = I.t(noSeat ? 'seat.gate.noseat' : 'seat.gate.sub');
+}
+function seatGateHide() {
+  SEATGATE.on = false; SEATGATE.since = 0; SEATGATE.joinAt = 0; SEATGATE.joinBackoff = 2000; try { document.body.classList.remove('seatgate'); } catch (_) {}
+}
+function seatGateTick(force) {
+  try {
+    const now = Date.now();
+    if (!seatGateExpected()) { if (SEATGATE.on) seatGateHide(); SEATGATE.armAt = 0; return; }
+    if (seatConfirmed()) { if (SEATGATE.on) { seatGateHide(); try { log(globalThis.SpaceHuntI18n.t('seat.gate.ok'), 'grn'); } catch (_) {} } SEATGATE.armAt = now; SEATGATE.joinAt = 0; SEATGATE.joinBackoff = 2000; try { releaseTicketCover(true); window.__hubBg && window.__hubBg.set(false); } catch (_) {} return; }
+    if (!SEATGATE.armAt || force) SEATGATE.armAt = force ? now - 2500 : now;
+    const dead = !!(net.rejected || net.kicked || net.locked || net.sessionOver || net.left);
+    const ws = net.ws;
+    // t2631b: resend signed _join with 2 s, 4 s, then 8 s cap, even while the wait-block still covers the sector
+    if (!dead && ws && ws.readyState === 1 && ws.live !== false) {
+      if (!SEATGATE.joinAt) { SEATGATE.joinAt = now; SEATGATE.joinBackoff = SEATGATE.joinBackoff || 2000; }
+      else if (now - SEATGATE.joinAt >= (SEATGATE.joinBackoff || 2000)) {
+        SEATGATE.joinAt = now;
+        SEATGATE.joinBackoff = Math.min(8000, (SEATGATE.joinBackoff || 2000) * 2);
+        try { if (typeof ws.send === 'function') ws.send(JSON.stringify({ t: '_join' })); } catch (_) {}
+      }
+    }
+    if (now - SEATGATE.armAt < 2500) return;   // grace: node switch / first welcome
+    const hw = document.getElementById('huntWait');
+    if (!SEATGATE.on && !(hw && hw.classList.contains('on'))) {   // the wait block (t2497) already covers the sector and retries itself
+      SEATGATE.on = true; SEATGATE.since = now; document.body.classList.add('seatgate');
+      try { if (document.pointerLockElement) { _selfUnlock = performance.now(); document.exitPointerLock(); } } catch (_) {}
+      try { console.warn('[seat] no confirmed node seat: sector hidden, retrying'); } catch (_) {}
+    }
+    if (SEATGATE.on) seatGateSet(dead || now - SEATGATE.since > 30000);
+    if (!SEATGATE.on) return;
+    if (now - SEATGATE.nudgeAt >= 6000 && !dead) {
+      SEATGATE.nudgeAt = now;
+      try {
+        if (!ws) { net.retry = 0; netConnect(); }
+        else if (typeof ws.nudge === 'function') ws.nudge();
+        else if (ws.readyState === 1 && !net.ok) { net.retry = 0; ws.close(); }
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+setInterval(seatGateTick, 500);
+// t2631: a node socket that is open while nobody plays (menu / results, player chose the hub or exited) must not hold a seat: close it (the leave went out already)
+setInterval(() => { try { if ((!S.started || S.ended) && net.ws && net.ok && net.nodeWs === net.ws && !(net.exitAt && Date.now() - net.exitAt < 8000) && FLOW.isFinished(net.session)) { const w = net.ws; net.ws = null; net.ok = false; try { w.close(); } catch (_) {} try { console.warn('[seat] closed idle node socket (menu)'); } catch (_) {} } } catch (_) {} }, 2000);
+// ---- t2631: sign-in loss: reason + timestamps for diagnosis (no tokens), a message instead of a bare QR, hold while a paid seat is live
+function authLossInfo() {
+  let kind = 'ended', qrExp = 0, qrExpired = false, haveLocal = false;
+  try {
+    const s = JSON.parse(localStorage.getItem('sh-qr-session') || 'null');
+    haveLocal = !!(s && s.token);
+    qrExp = Number(s && s.exp) || 0; qrExpired = !!(qrExp && qrExp <= Date.now());
+    if (!haveLocal) kind = 'missing';
+    else if (qrExpired) kind = 'expired';
+    else if (AUTH && ((s.address && AUTH.address && s.address !== AUTH.address) || (s.sid && AUTH.sid && s.sid !== AUTH.sid))) kind = 'sid';
+    else kind = 'other';
+  } catch (_) { kind = 'missing'; }
+  return { kind, text: globalThis.SpaceHuntI18n.t('auth.loss.' + kind), qrExp, qrExpired, haveLocal };
+}
+function authLossRecord(info, patch) {
+  try {
+    const prev = JSON.parse(localStorage.getItem('hunt.authLoss') || 'null');
+    const rec = Object.assign((prev && !prev.recoveredAt && Date.now() - prev.at < 30 * 60 * 1000) ? prev : { at: Date.now() }, {
+      kind: info.kind, qrExp: info.qrExp, qrExpired: info.qrExpired, haveLocal: info.haveLocal,
+      phase: S && S.phase || null, role: S && S.role || null, session: net && net.session || null, seatLive: !!liveHuntHold(), ua: 'web' }, patch || {});
+    localStorage.setItem('hunt.authLoss', JSON.stringify(rec));
+    const log = JSON.parse(localStorage.getItem('hunt.authLossLog') || '[]'); log.push({ at: Date.now(), kind: info.kind, held: !!(patch && patch.heldAt), applied: !!(patch && patch.appliedAt) }); localStorage.setItem('hunt.authLossLog', JSON.stringify(log.slice(-8)));
+  } catch (_) {}
+}
+// t2714u: authLossBar removed (no auth UI over a seat/hunt)
+function authLossNote() {
+  try {
+    const r = JSON.parse(localStorage.getItem('hunt.authLoss') || 'null');
+    if (!r || r.recoveredAt || AUTH || Date.now() - r.at > 15 * 60 * 1000) return '';
+    const d = new Date(r.at), hh = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    return globalThis.SpaceHuntI18n.t('auth.loss.' + r.kind) + ' ' + globalThis.SpaceHuntI18n.t('auth.loss.signin') + ' (' + hh + ')';
+  } catch (_) { return ''; }
+}
+// t2714u: ONE paid-seat source = FLOW.seat (t2704u ledger/auth proof, ticket-ok, node you/seat). No sessionStorage seat, no idle hold, no latch.
+function setWaitSeat(session) { try { FLOW.paid(session || net.session || FLOW.sid, 'ticket'); } catch (_) {} }
+function clearWaitSeat() { try { document.body.classList.remove('huntwait-boot'); } catch (_) {} }
+function readWaitSeat() { return FLOW.paidHere() && FLOW.phase !== FPH.END ? { session: 'S' + FLOW.sid, address: (AUTH && AUTH.address) || '' } : null; }
+function waitSeatOn() { return readWaitSeat(); }
+function paidLatch(sess) { if (!FLOW.paidHere() || FLOW.phase === FPH.END) return false; const n = fSid(sess); return !n || n === FLOW.sid; }
+function huntSnapCount(m) {   // 3/3 sync step: node snapshots of the running hunt
+  if (!m || (m.t !== 'pstate' && m.t !== 'roamers' && m.t !== 'welcome') || S.phase !== 'hunt') return;
   const now = performance.now(); if (!HW.firstSnap) HW.firstSnap = now; if (now - HW.lastSnap >= 80) HW.snaps++; HW.lastSnap = now;
 }
-// t2515: 15 s failsafe is a RETRY inside the block (re-enter / reconnect for a fresh welcome + snapshots), never an early entry.
-function huntWaitRetry() {
-  HW.retries = (HW.retries || 0) + 1; HW.snaps = 0; HW.firstSnap = 0;
-  try {
-    if (!S.started) { void autoEnterPaidSeat('wait-retry', null, { loadingOk: true }); return; }
-    if (net.ws && net.ws.readyState <= 1) { net.retry = 0; net.ws.close(); } else netConnect();
-  } catch (_) {}
-}
 // Same split and XAH formatting as renderStats / the HUD bank card (placed = this hunt, nextHunt = reserve).
-function waitFmtAmounts(st) {
-  if (!st || typeof st !== 'object') return { treasure: '', bank: '' };
-  const xah = st.bankUnit === 'xah' || st.bankSource === 'ledger';
-  const liveHunt = st.phase === 'hunt' || st.phase === 'extract' || st.phase === 'lobby' || st.phase === 'verify';
-  const emptyMap = !liveHunt && !(st.paid > 0) && !(st.placedCount > 0);
-  let rawPlaced = st.placed != null ? Number(st.placed) : Number(st.bank);
-  let rawNext = st.nextHunt != null ? Number(st.nextHunt) : NaN;
-  if (emptyMap) {
-    const leftover = Number.isFinite(Number(st.nextHuntPool)) ? Number(st.nextHuntPool)
-      : (Number.isFinite(rawNext) && rawNext > 0 ? rawNext : rawPlaced);
-    const tickets = Math.max(0, Number(st.tickets) || 0);
-    if (st.hookV05) { rawPlaced = Math.max(0, Math.floor((Number.isFinite(leftover) ? leftover : 0) + tickets)); rawNext = 0; }
-    else { rawPlaced = 0; rawNext = Number.isFinite(leftover) ? leftover : 0; }
-  }
+function waitFmtAmounts() {   // t2714u: the one pot (FLOW.pot = potModel of the node ledger view): tickets / carried
+  const p = FLOW.pot; if (!p) return { treasure: '', bank: '' };
   const tag = () => { try { return globalThis.SpaceHuntI18n.localeTag(); } catch (_) { return 'en-GB'; } };
-  const fmtX = v => v.toLocaleString(tag(), { maximumFractionDigits: 2, minimumFractionDigits: 0 });
-  const fmtC = v => Math.max(0, Math.round(+v || 0)).toLocaleString(tag());
-  const one = raw => Number.isFinite(raw) ? (xah ? fmtX(raw) + ' XAH' : fmtC(raw)) : '';
-  return { treasure: one(rawPlaced), bank: one(rawNext) };
+  const fx = v => v.toLocaleString(tag(), { maximumFractionDigits: 2, minimumFractionDigits: 0 }) + ' XAH';
+  return { treasure: fx(p.ticketsXah), bank: fx(p.carriedXah) };
 }
 function waitPilot() {
-  try { const n = myNick(); if (n) return n; } catch (_) {}
-  try {
-    const a = (AUTH && AUTH.address) || (typeof MY === 'function' && MY()) || '';
-    if (!a) return '';
-    const cached = Profile.loadProfile(a); if (cached && cached.name) return cached.name;
-    if (typeof DOCK_CAPTAIN !== 'undefined' && a === DOCK_CAPTAIN) return DOCK_CAPTAIN_LABEL;
-  } catch (_) {}
-  return '';
+  try { const a = (AUTH && AUTH.address) || (typeof MY === 'function' && MY()) || ''; return a ? pilotLabel(a) : ''; } catch (_) { return ''; }
 }
-function huntWaitInfo() {
-  const ph = S.phase;
-  // t2515 (v6): latched from the confirmed-payment seat (session + address) or the live proof. net.ok/net.session flips (hub welcome, reconnect, reload) never drop it.
-  const curS = net.ok && net.session ? net.session : '';
-  const latched = paidLatch(curS);
-  const paidNow = latched || !!(curS && (HW.paid === curS || ticketAdmissionMatches('ticket', curS)));
-  const seat = !S.ended && !S.dead && paidNow;
-  if (ph !== 'hunt') { HW.snaps = 0; HW.firstSnap = 0; HW.since = 0; if (ph === 'lobby' || ph === 'verify') { HW.readyFor = null; HW.retries = 0; } }
-  // t2497 v7: the cluster hub can answer phase 'idle' (or nothing) for a few polls at the lobby -> closed -> running seam. A paid seat
-  // keeps the block through it (shown as 'launch'); only a long idle (hunt cancelled, WAIT_IDLE_HOLD_MS) lets it go. v6 released here.
-  const idleish = !ph || ph === 'idle';
-  if (idleish && seat) { if (!HW.idleAt) HW.idleAt = performance.now(); } else HW.idleAt = 0;
-  const phOk = ph === 'lobby' || ph === 'verify' || ph === 'hunt' || (idleish && seat && performance.now() - HW.idleAt < WAIT_IDLE_HOLD_MS);
-  if (!seat || !phOk) return { active: false };
-  const sess = net.session || (ticketClk && ticketClk.session) || (readWaitSeat() || {}).session || '';
-  if (ph === 'hunt' && HW.readyFor === sess) return { active: false };
+function huntWaitInfo() {   // t2714u: sync screen = pure view of FLOW for a paid seat of the current sid (LOBBY / VERIFY / HUNT until 3/3)
+  const ph = FLOW.phase, sess = 'S' + FLOW.sid;
+  const seat = !S.ended && !S.dead && FLOW.paidHere() && (ph === FPH.LOBBY || ph === FPH.VERIFY || ph === FPH.HUNT) && !FLOW.isFinished(FLOW.sid);
+  if (!seat) { HW.since = 0; return { active: false }; }
+  if (ph === FPH.HUNT && HW.readyFor === sess) return { active: false };
   const now = performance.now();
-  if (ph === 'hunt' && !HW.since) HW.since = now;
+  if (ph === FPH.HUNT && !HW.since) HW.since = now;
   const built = net.treasureSig != null && !lootBuildQ.length && !world.treasures.some(n => n._lootPending);
-  const steps = { map: !!(S.started && !net.rejected), treasure: (ph === 'verify' || ph === 'hunt') && built, sync: ph === 'hunt' && HW.snaps >= 2 };
-  if (ph === 'hunt') {
-    if (steps.map && steps.treasure && steps.sync) { HW.readyFor = sess; return { active: false }; }   // the ONLY exit: 3/3 in a running hunt
-    if (now - HW.since > 15000) { HW.since = now; huntWaitRetry(); }
-  }
-  const R = net.rules || {}, lob = R.lobbyMs != null ? R.lobbyMs : C.LOBBY_MS, ver = R.verifyMs != null ? R.verifyMs : C.VERIFY_MS, left = clockLeftMs();
-  let ms = null, frac = 0;
-  // t2497 v7: no 00:00 before the real lobby clock (cluster lobby starts on the first seat; the hub answers leftMs 0 until then).
-  if (ph === 'lobby' && left != null && left > 0) HW.clkFor = sess;
-  if (left != null) { if (ph === 'lobby') { if (HW.clkFor === sess) { ms = left + ver; frac = ms / (lob + ver); } } else if (ph === 'verify') { ms = left; frac = ver > 0 ? left / ver : 0; } else if (ph === 'hunt') { ms = 0; frac = 0; } }
-  const amt = waitFmtAmounts((net && net.stats) || (ticketClk && ticketClk.stats) || null);
+  const steps = { map: !!(S.started && !net.rejected), treasure: (ph === FPH.VERIFY || ph === FPH.HUNT) && built, sync: ph === FPH.HUNT && HW.snaps >= 2 };
+  if (ph === FPH.HUNT && steps.map && steps.treasure && steps.sync) { HW.readyFor = sess; return { active: false }; }
+  const R = net.rules || {}, lob = R.lobbyMs != null ? R.lobbyMs : C.LOBBY_MS, ver = R.verifyMs != null ? R.verifyMs : C.VERIFY_MS;
+  const v = FLOW.clockView();
+  let ms = null, frac = 0, phase = 'lobby';
+  try { FLOW.setRules({ verifyMs: ver }); } catch (_) {}
+  if (v.kind === 'start') { ms = v.start != null ? v.start : v.ms; frac = Math.min(1, ms / (lob + ver)); phase = 'lobby'; }   // t2721u: FLOW.startLeft() (lobby + K landing + verify), was lobby + ver
+  else if (v.kind === 'closed') { ms = v.start != null ? v.start : null; frac = ms != null ? Math.min(1, ms / (lob + ver)) : 0; phase = 'verify'; }   // K landing: the estimate keeps counting (was '--:--')
+  else if (v.kind === 'launch') { ms = 0; phase = 'launch'; }   // verify over, hunt not yet: «Starting hunt…», not the verify chip
+  else if (v.kind === 'end') { ms = null; phase = 'hunt'; }
+  const amt = waitFmtAmounts();
   let ship = ''; try { ship = hull().name || ''; } catch (_) {}
-  const n = String(sess || '').replace(/\D/g, '') || (ticketClk && ticketClk.hunt) || '';
-  return { active: true, n, phase: ph, ms, frac, steps, treasure: amt.treasure, bank: amt.bank, pilot: waitPilot(), ship, retry: (HW.retries || 0) > 0, note: SALE_WIN && SALE_WIN.reason ? saleWindowText() : '' };   // t2497 v7: node window reason
+  return { active: true, n: String(FLOW.sid || ''), phase, ms, frac, steps, treasure: amt.treasure, bank: amt.bank, pilot: waitPilot(), ship, retry: false, note: '' };
 }
 function huntWaitReleased() { try { flash.innerHTML = ''; flash.style.opacity = 0; flashT = 0; } catch (_) {} }   // t2515: no stale «waiting for hunters» chip after entry
 createHuntWaitBlock({ getInfo: huntWaitInfo, onRelease: huntWaitReleased, t: (k, a) => globalThis.SpaceHuntI18n.t(k, a) });
 
-window.__hunt = { huntWaitInfo, huntWaitRetry, paidLatch, readWaitSeat, lastLiveHunterKnown, sendExplicitLeave, noteHuntSnap, exitToMainMenu, lifeNoteLost, HW, setWaitSeat, clearWaitSeat, waitFmtAmounts, mintSupplyFetch, mintSupplyWatch, mintSupplyStop, get mintSupply() { return mintSupplyLast; },  lootCaps, guardSeen, LOOT_FOG_U, get AUTH() { return AUTH; }, openMint, closeMint, ticketGated, applyTicketGate, openProfile, get profile() { return profile; }, get ownedShips() { return owned; }, myNick, NFT_SHIP_OWNERSHIP_STUB, ravenPaintTex, camera, scene, renderer, segHitsShip, shipBox, hullBox, shipHull, get hull() { return hull(); }, ship, HB_PAD, BIO_SCALE, HIT_ZONE, get camZoom() { return camZoom; }, get camZoomTarget() { return camZoomT; }, setCamZoom: z => { camZoomT = wheelZoom(z, 0); return camZoomT; }, CAM_ZOOM_DEFAULT, CAM_ZOOM_MIN, CAM_ZOOM_MAX, get myHitBox() { return shipBox(ship); }, peerBox: a => { const p = peers.get(a); return p && p.g ? shipBox(p.g.userData.body) : null; }, get shipSkin() { return { bio: !!(localBio && localBio.visible), def: shipDefault.visible, nft: shipNft.visible && nftDef ? nftDef.id : 0, base: !!(baseMesh && baseMesh.visible && shipNft.visible), captain: CAPTAIN_SHIP_ADDR }; }, get baseShip() { return Object.assign({ active: baseOn(), shot: BASE_SHOT, dmg: dmgOut() }, BASE_STATS); }, get nftShip() { return nftDef ? Object.assign({ active: nftActive(), shot: nftShot, dmg: dmgOut() }, nftStats) : null; }, applyNftShipSkin, buildNftShip: NFT.buildNftShip, nftCatalog: NFT.listShips(), NFT, dmgOut, boltSpeed, makePeerShip, upsertPeer, fireComet, fireTxComet, arcMat, get arcGeo() { return arcGeo; }, get arcEdgeCount() { return arcEdgeCount; }, updateEdgeFx, get txFeedOk() { return txFeedOk; }, get txCometCount() { return txCometCount; },  planetR, solids, collidePlanets,  net, peers, onNet, sendState, get netT() { return netT; }, get bank() { return bank; }, R_SAFE, eyeAmbLevel, eyeProx, EYE_MIX, EYE_MUSIC_DUCK, roamRadarLevel, roamRadar, ROAM_RR, BANK_BOOKS, unloadCargo, releaseDue, get safe() { return safeNow; }, S, C, get world() { return world; }, R_SHOP, R_AGGRO, ROAM_SPOT, ROAM_LOSE, R_HIT, PLAYER_HP, GUARD_HP, DMG_OUT, DMG_IN, GUARD_FIRE, chase, roamers, get roamNet() { return roamNet(); }, applyRoamSnap, roamFireQ, onRoamFire, netGuardT, applyGhp, spawnVisBolt, shots, gshots, booms, farBooms, spawnGuardExplode, spawnFarBoomDots, boomAhead, pickGuard, damagePlayer, restartSession, showDeathPanel, hideDeathPanel, dieOnline, lootNearest, get volley() { return volley; }, get HOME() { return HOME; }, attack, startSession, endSession, showMainMenu, openStats, renderMine, lifeGet, get dock() { return curDock; }, sim(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) frame(0, dt); }, clickDock(a) { const b = document.querySelector(`#dock [data-a="${a}"]`); if (b && !b.disabled) { b.click(); return true; } return false; } };
+window.__hunt = { idleCd: () => idleCd, idleUi: () => idleUi, authRevoked, liveHuntHold, seatGateTick, seatConfirmed, SEATGATE, sessSame, authLossInfo, huntWaitInfo, paidLatch, readWaitSeat, lastLiveHunterKnown, sendExplicitLeave, noteHuntSnap, exitToMainMenu, lifeNoteLost, HW, setWaitSeat, clearWaitSeat, waitFmtAmounts, mintSupplyFetch, mintSupplyWatch, mintSupplyStop, get mintSupply() { return mintSupplyLast; },  lootCaps, guardSeen, LOOT_FOG_U, get AUTH() { return AUTH; }, openMint, closeMint, ticketGated, applyTicketGate, openProfile, get profile() { return profile; }, get ownedShips() { return owned; }, myNick, NFT_SHIP_OWNERSHIP_STUB, ravenPaintTex, camera, scene, renderer, segHitsShip, shipBox, hullBox, shipHull, get hull() { return hull(); }, ship, HB_PAD, BIO_SCALE, HIT_ZONE, get camZoom() { return camZoom; }, get camZoomTarget() { return camZoomT; }, setCamZoom: z => { camZoomT = wheelZoom(z, 0); return camZoomT; }, CAM_ZOOM_DEFAULT, CAM_ZOOM_MIN, CAM_ZOOM_MAX, get myHitBox() { return shipBox(ship); }, peerBox: a => { const p = peers.get(a); return p && p.g ? shipBox(p.g.userData.body) : null; }, get shipSkin() { return { bio: !!(localBio && localBio.visible), def: shipDefault.visible, nft: shipNft.visible && nftDef ? nftDef.id : 0, base: !!(baseMesh && baseMesh.visible && shipNft.visible), captain: CAPTAIN_SHIP_ADDR }; }, get baseShip() { return Object.assign({ active: baseOn(), shot: BASE_SHOT, dmg: dmgOut() }, BASE_STATS); }, get nftShip() { return nftDef ? Object.assign({ active: nftActive(), shot: nftShot, dmg: dmgOut() }, nftStats) : null; }, applyNftShipSkin, buildNftShip: NFT.buildNftShip, nftCatalog: NFT.listShips(), NFT, dmgOut, boltSpeed, makePeerShip, upsertPeer, fireComet, fireTxComet, arcMat, get arcGeo() { return arcGeo; }, get arcEdgeCount() { return arcEdgeCount; }, updateEdgeFx, get txFeedOk() { return txFeedOk; }, get txCometCount() { return txCometCount; },  planetR, solids, collidePlanets,  net, peers, onNet, sendState, get netT() { return netT; }, get bank() { return bank; }, R_SAFE, eyeAmbLevel, eyeProx, EYE_MIX, EYE_MUSIC_DUCK, roamRadarLevel, roamRadar, ROAM_RR, BANK_BOOKS, unloadCargo, releaseDue, get safe() { return safeNow; }, S, C, get world() { return world; }, R_SHOP, R_AGGRO, ROAM_SPOT, ROAM_LOSE, R_HIT, PLAYER_HP, GUARD_HP, DMG_OUT, DMG_IN, GUARD_FIRE, chase, roamers, get roamNet() { return roamNet(); }, applyRoamSnap, roamFireQ, onRoamFire, netGuardT, applyGhp, spawnVisBolt, shots, gshots, booms, farBooms, spawnGuardExplode, spawnFarBoomDots, boomAhead, pickGuard, damagePlayer, restartSession, showDeathPanel, hideDeathPanel, dieOnline, lootNearest, get volley() { return volley; }, get HOME() { return HOME; }, attack, startSession, endSession, showMainMenu, openStats, renderMine, lifeGet, get dock() { return curDock; }, sim(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) frame(0, dt); }, clickDock(a) { const b = document.querySelector(`#dock [data-a="${a}"]`); if (b && !b.disabled) { b.click(); return true; } return false; } };
 
 // t1061: телефон — fullscreen в landscape во время охоты + подсказка «поверни»
 (function phoneLandscapeFS() {

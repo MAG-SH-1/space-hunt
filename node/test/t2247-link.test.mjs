@@ -116,6 +116,7 @@ const spy = n => { const kinds = []; const op = n.propose.bind(n); n.propose = a
 { const c = cluster({ policy: SBPOL }); seven(c); for (const r of c.st.rows) c.st.hz[r.lid] = NOW + 11 * 3600;   // every lease due
   c.nodes.forEach(x => markOn(x, 3)); const n = c.nodes[0];
   c.nodes.forEach(x => { x.chain.hostDomain = async h20 => { const i = c.st.rows.findIndex(r => r.host20 === h20); return i === 3 ? 'h3' : 'n' + i + '.brand' + i + '.net'; }; });
+  n.policy.extPerTick = 99;   // t2651: default is one E per tick (stagger); this test checks the exclusion set, so allow all
   const kinds = spy(n); const props = []; const op2 = n.propose; n.propose = async (k, b, ...x) => { props.push([k, b && b.lid]); return op2(k, b, ...x); };
   await n.tick();
   ok('t2247 marked node 3 not dead: deadRosterPeers empty', (await n.deadRosterPeers(await n.chain.roster())).length === 0);
@@ -150,7 +151,7 @@ const spy = n => { const kinds = []; const op = n.propose.bind(n); n.propose = a
     c.st.rows[3] = { ...c.st.rows[3], lid: V.lid + 'A'.repeat(48), host20: h20(V.host) }; c.st.rows[4] = { ...c.st.rows[4], lid: H.lid + 'B'.repeat(48), host20: h20(H.host) };
     for (const r of c.st.rows) c.st.hz[r.lid] = NOW + 11 * 3600;   // all inside the renew window
     c.nodes.forEach(x => { x.lastTable = c.st.rows; }); return c; };
-  { const c = setup(), n = c.nodes[0]; const props = []; const op = n.propose.bind(n); n.propose = async (k, b, ...x) => { props.push([k, b && b.lid]); return op(k, b, ...x); };
+  { const c = setup(), n = c.nodes[0]; n.policy.extPerTick = 99; const props = []; const op = n.propose.bind(n); n.propose = async (k, b, ...x) => { props.push([k, b && b.lid]); return op(k, b, ...x); };
     await n.tick(); const eL = props.filter(p => p[0] === 'E').map(p => p[1]);
     ok('t2248 tick: no E for the virtum and host77 leases', !eL.includes(c.st.rows[3].lid) && !eL.includes(c.st.rows[4].lid), eL.map(l => l.slice(0, 6)).join());
     ok('t2248 tick: the other five leases still get E', [0, 1, 2, 5, 6].every(i => eL.includes(c.st.rows[i].lid)), eL.length + ' E');

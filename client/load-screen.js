@@ -5,7 +5,7 @@
   if (paidWait) {
     document.body.classList.add('huntwait-boot', 'huntwait');
     if (ls) { ls.style.display = 'none'; ls.classList.remove('in'); }
-    import('./hunt-wait-block.mjs?v=t2497-wait-v7').then(m => { try { m.mountShell(); } catch (_) {} }).catch(() => {});
+    import('./hunt-wait-block.mjs?v=t2497-wait-v7-t2625-hud-v1-t2627-timer-v1-t2721u-s121-v3').then(m => { try { m.mountShell(); } catch (_) {} }).catch(() => {});
   }
   const show = () => { if (!paidWait) ls.classList.add('in'); };
   if (img.complete) requestAnimationFrame(show); else { img.onload = show; img.onerror = show; }

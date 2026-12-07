@@ -29,10 +29,10 @@
 // labels and amounts shift right so the bank numbers sit in the middle of the frame.
 // t1928u: text block dropped below the inner top border; frame height 440u; vault and width unchanged.
 const TXT = {
-  ru: { title: 'Космический банк', live: 'онлайн', inHunt: 'В этой охоте', reserve: 'Пул следующей охоты', aria: 'Космический банк',
+  ru: { title: 'Космический банк', live: 'онлайн', inHunt: 'В этой охоте', carried: 'перенесено с прошлой охоты', reserve: 'Пул следующей охоты', aria: 'Космический банк',
         ticketHint: 'Клад соберётся из билетов',
         treasures: n => n === 1 ? 'в 1 кладе' : 'в ' + n + ' кладах' },
-  en: { title: 'Cosmic bank', live: 'online', inHunt: 'In this hunt', reserve: 'Next hunt pool', aria: 'Cosmic bank',
+  en: { title: 'Cosmic bank', live: 'online', inHunt: 'In this hunt', carried: 'carried over from last hunt', reserve: 'Next hunt pool', aria: 'Cosmic bank',
         ticketHint: 'Treasure forms from tickets',
         treasures: n => n === 1 ? 'in 1 treasure' : 'in ' + n + ' treasures' },
 };
@@ -77,7 +77,17 @@ function target(st) {   // settled text for both prize lines + the numeric value
   let p = thisHuntPlaced(st);
   // t2560 bug5: before the hunt the big value is the whole pool that becomes treasure = session bank (tickets) + game pool G (stats.nextHunt;
   // bonus B moves G into the session bank after K). In the hunt the session bank already holds it. The separate 'Next hunt pool' row is gone.
-  if (!live && st && st.hookV05 !== true && Number.isFinite(next0) && next0 > 0) p = (Number.isFinite(p) ? p : 0) + next0;
+  // t2655 (captain 06.12): cluster stats carry potXah -> 'In this hunt' is the pot this hunt holds now (tickets, + house share B once moved), never G.
+  // t2700u (captain 07.12): the pot shown = tickets + the carried free game pool. Bank hook v0.7.6: R puts bank - payouts (unwon pot) back
+  // into G; after K the cluster moves ALL of G in whole XAH into the session (op B, ops-policy bonusAmount). treasuryXah (sh-cluster.js) is
+  // floor(gameXah) before B and bankXah - tickets after B, so tickets + treasuryXah never counts G twice. Same ledger data for every player.
+  let carry = 0;
+  if (st && Number.isFinite(Number(st.potXah)) && Number.isFinite(Number(st.ticketsXah)) && Number.isFinite(Number(st.treasuryXah))) {
+    const tk = Math.max(0, Number(st.ticketsXah)), tr = Math.max(0, Number(st.treasuryXah));
+    p = Math.round((tk + tr) * 1e6) / 1e6; carry = tr;
+  }
+  else if (st && Number.isFinite(Number(st.potXah))) p = Number(st.potXah);
+  else if (!live && st && st.hookV05 !== true && Number.isFinite(next0) && next0 > 0) p = (Number.isFinite(p) ? p : 0) + next0;
   const H = fmtAmt(p, xah);
   let meta = '';
   const rawPlaced = st && st.placed != null ? Number(st.placed) : NaN;
@@ -86,7 +96,7 @@ function target(st) {   // settled text for both prize lines + the numeric value
   let y = NaN;   // t2560 bug5: reserve row removed (value folded into the main amount before the hunt)
   // if we moved empty-gap leftover onto the gold line, do not also show it as the reserve
   const R = fmtAmt(y, xah || (st && st.bankUnit === 'xah'));
-  return { num: H.num, unit: H.unit, x: H.x, meta, rnum: R.num, runit: R.unit, rx: R.x };
+  return { num: H.num, unit: H.unit, x: H.x, meta, rnum: R.num, runit: R.unit, rx: R.x, carry };
 }
 function natW(s) {   // text width at --fs:1 (px); scales linearly with --fs
   if (mcache.has(s)) return mcache.get(s);
@@ -312,12 +322,13 @@ function render(animate) {
   const rn = el.querySelector('.bbResNum');
   const hint = el.querySelector('.bbHint');
   const showHint = Number.isFinite(T.x) && T.x === 0;
-  if (hint) { set(hint, showHint ? t.ticketHint : ''); hint.hidden = !showHint; }
-  el.classList.toggle('hasHint', showHint);
+  const showCarry = !showHint && T.carry > 0 && num !== '—';   // t2700u: carried pot from the earlier hunt(s)
+  if (hint) { set(hint, showHint ? t.ticketHint : showCarry ? t.carried : ''); hint.hidden = !(showHint || showCarry); }
+  el.classList.toggle('hasHint', showHint); el.classList.toggle('hasCarry', showCarry);
   const goldMissing = num === '—' && T.rnum === '—';
   el.classList.toggle('stale', goldMissing);
   const ariaBits = [t.aria];
-  if (num !== '—') ariaBits.push(t.inHunt + ' ' + num + (unit ? ' ' + unit : '') + (T.meta ? ' ' + T.meta : ''));
+  if (num !== '—') ariaBits.push(t.inHunt + (showCarry ? ' · ' + t.carried : '') + ' ' + num + (unit ? ' ' + unit : '') + (T.meta ? ' ' + T.meta : ''));
   if (showHint) ariaBits.push(t.ticketHint);
   if (T.rnum !== '—') ariaBits.push(t.reserve + ' ' + T.rnum + (T.runit ? ' ' + T.runit : ''));
   el.setAttribute('aria-label', ariaBits.join('. '));

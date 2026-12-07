@@ -9,9 +9,12 @@
 //   refund 'F': deadline passed without a result -> unsigned refund Invoke (hook refunds every seat)
 // The coordinator = lowest-id node with a live mesh majority. Every op is re-checked by each node against its OWN ledger view.
 import { ClusterNode } from './node.mjs';
+import { createHuntLog } from './hunt-log.mjs';   // t2715: hash-neutral hunt log (node.log only)
 import { opDigest, signResult, verifySig, buildOpInvoke } from './result.mjs';
 import { ST } from './tickets.mjs';
+import { leadCfg, LeadView, leadOrder, pickCoordinator, startReady, needJoin, salesGate, gateOf, spreadMsFor } from './lead-policy.mjs';   // t2656
 import { DEFAULT_OPS, proposeOpen, proposeBonus, checkOpen, checkBonus, checkClose, needsRefund, opParams, bonusAmount, windowInfo, lapsedEmpty } from './ops-policy.mjs';
+export const LATE_WAIT_DEFAULT_MS = 120000;   // t2639: hunt time
 export class LiveClients {   // the leader's input queue: ops arrive from player sockets, leaderTick drains them into the next tick
   constructor() { this.q = []; this.leader = null; }
   connect(id) { this.leader = id; }
@@ -31,6 +34,10 @@ export class SessionManager {
   constructor(o) {
     Object.assign(this, { verifyMs: 0, lobbyFrom: 'open', volleyPlanFromSid: null, quorum: 3, lobbyMs: 20000, pollMs: 500, networkId: 21337, game: {}, timing: {}, log: () => {}, slackMs: 3000, autoOpen: true, resendMs: 15000 }, o);
     this.ops = { ...DEFAULT_OPS, ...(o.ops || {}) };
+    // t2656: lead policy (OFF unless settings cluster.session.lead.* turn it on). pubOk() = this node's player TLS is public (host-tls);
+    //   presence() = this node's gateway: Map sid -> Set(address) of authenticated live player sockets (lobby or hunt).
+    this.lead = leadCfg(o.lead); this.leadView = new LeadView({ selfId: this.id, selfOk: () => (typeof this.pubOk === 'function' ? this.pubOk() : false), freshMs: this.lead.freshMs }); this.leadView.selfTo = () => (typeof this.tlsTo === 'function' ? this.tlsTo() : null);
+    this.pres = new Map(); this.leadStats = { gossipOut: 0, gossipIn: 0, presIn: 0, kHeld: 0, startHeld: 0, startRefused: 0, stepDowns: 0, gate: null };
     if (this.tickets && this.tickets.winHookHash == null && this.ops.win !== false && this.ops.winHookHash) this.tickets.winHookHash = this.ops.winHookHash;   // t2538: hash gate for WIN opens
     this.sessions = new Map(); this.props = new Map(); this.events = []; this.busy = false; this.stopped = false; this.goneAt = 0;
     this.net.join(this.id, (from, m) => this.onMsg(from, m).catch(e => this.ev('msg error', e.message)));
@@ -49,10 +56,48 @@ export class SessionManager {
     return { mode: this.observe ? 'observe' : 'ops', ledger: v ? v.ledger : null, sid: last ? v.lastSid : null, lastSid: v ? v.lastSid || null : null, status: last ? last.status : null, seats: last ? last.seats : 0, cap: last ? last.cap : 0,
       deadline: last ? last.deadline : null, bankXah: last ? Number(last.bank) / 1e6 : 0, gameXah: v ? Number(v.G) / 1e6 : null, phase, hunters: last && s && s.cfg ? s.cfg.pub.seats.length : 0,
       leader: s && s.node ? s.node.leaderId : null, coordinator: this.coordinator(), skips: this.stats.observeSkips, ...hl,
-      ...(() => { const w = last && last.status === ST.OPEN && v && Number.isInteger(v.ledger) ? windowInfo(last.deadline, v.ledger, this.ops, this.lobbyMs, this.verifyMs, last.seats, last.mode) : null; return w ? { window: w, sellable: w.sellable, ...(w.reason ? { windowReason: w.reason } : {}) } : {}; })(),   // t2400c5f2b4c: window left for a hunt + English reason
-      ...(s && phase === 'lobby' && this.lobbyBase(s) != null ? { leftMs: Math.max(0, this.lobbyMs - (Date.now() - this.lobbyBase(s))) } : {}), ...(s && this.verifyLeft(s) > 0 ? { verifyLeftMs: this.verifyLeft(s) } : {}) };   // t2283
+      ...(() => { const w = last && last.status === ST.OPEN && v && Number.isInteger(v.ledger) ? windowInfo(last.deadline, v.ledger, this.ops, this.lobbyMs, this.verifyMs, last.seats, last.mode) : null; const gi = this.gateNow(w);   // t2656: cluster.gate (primary for clients) + next leader; ALWAYS present (idle / lobby with leader:null / hunt)
+        const g = this.salesGateNow(gi); if (g && last && last.status === ST.OPEN) return { ...gi, ...(w ? { window: w } : {}), sellable: false, windowReason: g.reason, salesGate: g.code };   // t2656: node-side gate (switch)
+        return { ...gi, ...(w ? { window: w, sellable: w.sellable, ...(w.reason ? { windowReason: w.reason } : {}) } : {}) }; })(),   // t2400c5f2b4c: window left for a hunt + English reason
+      ...(this.L().publicOnly ? (() => { const c = this.coord(); return { lead: { ok: c.leaderOk, coordinator: c.id, ...(c.why ? { why: c.why } : {}), publicNodes: [...new Set([this.id, ...(this.ids || []), ...this.net.connected()])].filter(i => this.LV().ok(i)).sort((x, y) => x - y) } }; })() : {}),   // t2656: client picks a public entry node
+      refunds: this.refundsList(), connectSpreadMs: spreadMsFor(last ? last.seats : 0),   // t2656 (Игра t2655 (2)(3))
+      ...this.dlnInfo(v, last, s, hl),   // t2641 hole 6: ledgersToDln (+ dlnAlert)
+      ...(s && phase === 'lobby' && this.lobbyBase(s) != null ? { leftMs: Math.max(0, this.lobbyMs - (Date.now() - this.lobbyBase(s))) } : {}), ...(s && this.verifyLeft(s) > 0 ? { verifyLeftMs: this.verifyLeft(s) } : {}),
+      ...(s ? this.timesOf(s) : { serverNow: Date.now() }), ...(Number.isFinite(hl.leftMs) ? { huntEndsAt: Date.now() + hl.leftMs } : {}) };   // t2283; t2721: absolute epoch-ms times
+  }
+  gateNow(w = null) { try { return gateOf({ coord: this.coord(), selfId: this.id, ids: this.ids || [], connected: this.net.connected(), info: i => this.LV().info(i), urls: this.urls || {}, window: w }); } catch (e) { return { gate: { ok: false, code: 'leader', reason: 'gate error' }, nextLeader: null, nextLeaderUrl: null, nextLeaderPublicOk: false }; } }
+  // node-side sales gate (settings lead.salesGate + publicOnly): sellable=false with the gate reason whenever cluster.gate is not ok
+  // t2656 (Игра t2655 (3)): per-seat ticket refunds of paid seats that never joined (R rows, game.requireJoinFromSid sessions only).
+  //   state 'pending' until the session is gone from the ledger after this node's hunt finished ('paid'); txHash = this node's own accepted R
+  //   submission if it had one (another node may have settled it: then null and the client finds the rshunt -> wallet payment of that R).
+  refundsList() { const out = [];
+    try { for (const s of [...this.sessions.values()].sort((a, b) => b.sid - a.sid).slice(0, 5)) {
+      const n = s.node, w = n && n.world; if (!w || !(w.refundNoJoinDrops > 0) || !n.result || !w.h || !w.h.room) continue;
+      const late = w.h.room.latePaid, seats = (s.cfg && s.cfg.pub && s.cfg.pub.seats) || [];
+      for (const [idx, d] of n.result.rows) { const st = seats.find(x => x.idx === idx); if (!st || !late.has(st.address)) continue;
+        const ok = s.rTx && s.rTx.hash && (s.rTx.ok === true || /^tes/.test(String(s.rTx.engine_result || s.rTx.engine || '')));
+        out.push({ sid: s.sid, address: st.address, drops: String(d), amountXah: Number(d) / 1e6, txHash: ok ? s.rTx.hash : null, state: s.phase === 'done' ? 'paid' : 'pending', reason: 'no-join' }); } }
+    } catch {} return out; }
+  salesGateNow(gi = null) { try { if (!this.L().salesGate || !this.L().publicOnly) return null; const g = (gi || this.gateNow()).gate; if (g.ok) return null; if (g.code === 'playable') return null; return { code: g.code, reason: g.reason }; } catch { return null; } }
+  leadHealth() { const c = this.coord(); return { cfg: this.L(), coordinator: c.id, leaderOk: c.leaderOk, why: c.why, eligible: this.LV().snapshot([...new Set([this.id, ...(this.ids || []), ...this.net.connected()])].sort((a, b) => a - b)), order: this.leadOrder(), gate: this.gateNow(), salesGate: this.salesGateNow(), stats: this.LS() }; }
+  // t2641 hole 6 (node pkg B, read-only): the hook refuses R after DLN ('too late, use refund') -> F refunds every ticket and the loot goes back to G.
+  // /health + /api/hunt-room get ledgersToDln (DLN - validated ledger; null without a DLN, e.g. a WIN session before its first ticket) and, for a
+  // CLOSED session with seats (hunt running or R not settled yet), dlnAlert when the ledgers left minus the hunt still to run (in ledgers) drop
+  // below ops.dlnAlertLedgers (default 60 = ~4 min). The alert is also logged once per sid ('ALERT dln'). No hook change, no tx, no SetHook.
+  dlnInfo(v, last, s = null, hl = {}) {
+    if (!v || !last || !Number.isInteger(last.deadline) || !Number.isInteger(v.ledger)) return {};
+    const left = last.deadline - v.ledger, out = { ledgersToDln: left };
+    if (last.status !== ST.CLOSED || !(last.seats > 0)) return out;
+    const per = Number.isInteger(this.ops.ledgerMs) && this.ops.ledgerMs > 0 ? this.ops.ledgerMs : 4000, lim = Number.isInteger(this.ops.dlnAlertLedgers) ? this.ops.dlnAlertLedgers : 60;
+    const huntL = Number.isFinite(hl.leftMs) ? Math.ceil(hl.leftMs / per) : 0, margin = left - huntL;
+    if (margin >= lim) return out;
+    const r = s && s.rTx, why = left < 0 ? 'past DLN: R will be refused, F refunds the tickets' : huntL > 0 ? 'hunt may end too close to DLN' : 'R not settled and DLN is near';
+    out.dlnAlert = { sid: v.lastSid, ledgersLeft: left, huntLedgers: huntL, margin, limit: lim, rSent: !!(r && (r.submitted || r.ok)), why };
+    const key = v.lastSid + '|' + (left < 0 ? 'late' : 'near'); if (this.dlnAlerted !== key) { this.dlnAlerted = key; this.ev('ALERT dln', v.lastSid, why, 'ledgersLeft', left, 'huntLedgers', huntL); }
+    return out;
   }
   ev(...a) { this.events.push([Date.now(), ...a]); this.log(...a); }
+  huntLog() { return this.hl ||= createHuntLog({ log: (...a) => this.log(...a), id: this.id }); }   // t2715
   start() {
     this.timer = setInterval(() => this.poll().catch(e => this.ev('poll error', e.message)), this.pollMs);
     if (this.funder) this.fundTimer = setInterval(() => this.fundTick().catch(e => this.ev('fund error', e.message)), this.fundMs || 60_000);
@@ -74,7 +119,34 @@ export class SessionManager {
     } finally { this.funding = false; }
   }
   stop() { this.stopped = true; clearInterval(this.timer); clearInterval(this.fundTimer); for (const s of this.sessions.values()) s.node && s.node.stop(); }
-  coordinator() { return Math.min(this.id, ...this.net.connected()); }
+  // t2651 audit #1 (H1b): the session coordinator pays O/K/B/F fees -> lowest-id ROSTER node whose wallet holds >= ops.sessCoordMinDrops (default 1.5 XAH,
+  // under the 3 XAH top-up floor so it does not flap at every top-up). Balances come from the lease-ops cache (same ledger reads on every node, <= 2 min old);
+  // nothing known / nobody funded -> lowest id (the old rule). Signers accept op? from this coordinator OR the old lowest id (mixed versions during a rollout).
+  legacyCoordinator() { return Math.min(this.id, ...this.net.connected()); }
+  // t2656: tolerant accessors (tests drive SessionManager.prototype methods on plain objects without the constructor)
+  L() { return this.lead || (this._leadOff ||= leadCfg()); }
+  LV() { return this.leadView || (this._lvOff ||= new LeadView({ selfId: this.id })); }
+  LS() { return this.leadStats || (this._lsOff ||= { gossipOut: 0, gossipIn: 0, presIn: 0, kHeld: 0, startHeld: 0, startRefused: 0, stepDowns: 0 }); }
+  coordinator() { return this.coord().id; }
+  // t2656: coord() = { id, leaderOk, why }. publicOnly off -> exactly the t2651 rule (leaderOk always true).
+  coord() { const legacy = this.legacyCoordinator(), ids = [this.id, ...this.net.connected()];
+    const min = Number.isInteger(this.ops.sessCoordMinDrops) ? this.ops.sessCoordMinDrops : 1_500_000;
+    const funded = typeof this.walletOf !== 'function' ? (i => i === legacy) : (i => { let v = null; try { v = this.slotOf(i) != null ? this.walletOf(i) : null; } catch {} return v != null && v >= min; });
+    return pickCoordinator({ ids, funded, eligible: i => this.LV().ok(i), legacy, publicOnly: this.L().publicOnly }); }
+  eligible(i) { return !this.L().publicOnly || this.LV().ok(i); }
+  leadOrder() { return leadOrder(this.ids || [this.id, ...this.net.connected()], i => this.eligible(i)); }
+  presentCount(sid) { const m = (this.pres ||= new Map()).get(sid); if (!m) return 0; const t = Date.now(); let n = 0; for (const r of m.values()) if (t - r.at <= this.L().presFreshMs) n++; return n; }
+  gossip() {   // t2656: publicOk + live player sockets per sid, every gossipMs (cheap: a few bytes per node)
+    const t = Date.now(); if (this.gossipAt && t - this.gossipAt < this.L().gossipMs) return; this.gossipAt = t;
+    const ok = typeof this.pubOk === 'function' ? this.pubOk() === true : false;
+    let p = {}; try { const m = typeof this.presence === 'function' ? this.presence() : null; if (m) for (const [sid, set] of m) p[sid] = [...set].slice(0, 32); } catch {}
+    this.mergePres(this.id, p); this.LS().gossipOut++;
+    let to = null; try { to = typeof this.tlsTo === 'function' ? this.tlsTo() : null; } catch {}
+    try { this.net.broadcast(this.id, { t: 'tlsok', ok, ...(to ? { to } : {}), pres: p }); } catch {} }
+  mergePres(from, p) { const t = Date.now(); if (!p || typeof p !== 'object') return;
+    for (const [k, list] of Object.entries(p)) { const sid = Number(k); if (!Number.isInteger(sid) || !Array.isArray(list)) continue; const m = (this.pres ||= new Map()).get(sid) || new Map(); (this.pres ||= new Map()).set(sid, m);
+      for (const a of list.slice(0, 32)) if (typeof a === 'string' && /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a)) m.set(a, { node: from, at: t }); }
+    for (const sid of [...(this.pres ||= new Map()).keys()]) if (this.view && Number.isInteger(this.view.lastSid) && sid < this.view.lastSid - 2) (this.pres ||= new Map()).delete(sid); }
   isCoord() { return this.coordinator() === this.id && this.net.connected().length + 1 >= this.quorum; }
   sess(sid) { if (!this.sessions.has(sid)) this.sessions.set(sid, { sid, phase: 'lobby', seenAt: Date.now(), acks: new Set(), ackedTo: null }); return this.sessions.get(sid); }
   // t2283 (settings-gated): lobbyFrom 'firstTicket' -> the lobby clock starts at the first seat seen on the ledger (DO: 90 s from the
@@ -82,8 +154,36 @@ export class SessionManager {
   lobbyBase(s) { return this.lobbyFrom === 'firstTicket' ? (s.firstSeatAt || null) : s.seenAt; }
   lobbyOver(s, v, slack = 0) { if (!v) return false; if (v.seats >= v.cap) return true; const b = this.lobbyBase(s); return b != null && Date.now() - b >= this.lobbyMs - slack; }
   // t2283: hunt config game options for a sid; volleyPlanOnJoin switches on at a session boundary (sid >= volleyPlanFromSid) on every node
-  gameFor(sid) { return Number.isInteger(this.volleyPlanFromSid) && sid >= this.volleyPlanFromSid ? { ...this.game, volleyPlanOnJoin: true } : this.game; }
+  // t2639 hole 2 (captain «Ставь все 8 исправлений»): lateWaitMs ON by default = 120 s of HUNT time. NOT hash-neutral (it ends an empty hunt whose paid
+  // seats never entered; an old node keeps it open) -> switch on strictly between sessions, on ALL nodes at once. Switches (cluster settings, game.*):
+  //   game.lateWaitMs: 0           -> OFF (install the package with this set first, flip later);  a number -> that many ms
+  //   game.lateWaitFromSid: N      -> the 120 s default applies only to sid >= N (a session boundary every node sees the same)
+  gameFor(sid) {
+    let g = this.game || {};
+    if (g.lateWaitMs === undefined && Number.isInteger(g.lateWaitFromSid) && sid >= g.lateWaitFromSid) g = { ...g, lateWaitMs: LATE_WAIT_DEFAULT_MS };
+    // t2656: game.requireJoinFromSid N -> from sid N every seat enters only by its own signed _join (core requireJoin, NOT hash-neutral: session
+    // boundary on every node), and R pays the ticket back to every paid seat that never joined (refundNoJoinDrops, engine payouts)
+    if (Number.isInteger(g.requireJoinFromSid) && sid >= g.requireJoinFromSid) { const rd = Number.isInteger(g.refundNoJoinDrops) ? g.refundNoJoinDrops : Number(this.tickets && this.tickets.ticketDrops) || 10_000_000; g = { ...g, requireJoin: true, refundNoJoinDrops: rd }; }
+    { const { requireJoinFromSid, ...rest } = g; g = rest; }   // t2651 bundle: OFF unless settings set game.lateWaitMs or game.lateWaitFromSid (install hash-neutral; Lexx 19:38)
+    return Number.isInteger(this.volleyPlanFromSid) && sid >= this.volleyPlanFromSid ? { ...g, volleyPlanOnJoin: true } : g;
+  }
   // t2283: verify window (DO: 20 s 'checking' after sales close) before the coordinator proposes the start; 0 = t2249
+  // t2721 (Lexx 08:40): ABSOLUTE times (epoch ms, this node's wall clock) next to the relative *Ms fields; view only (not hashed, not journaled).
+  //   lobbyEndsAt  = lobby base + lobbyMs (base: first ticket or first sight, per lobbyFrom); verifyEndsAt = closedAt + verifyMs while the verify window runs;
+  //   startAt      = earliest hunt start = verifyEndsAt once closed, else lobbyEndsAt + kLandMs + verifyMs (estimate: a full room closes earlier, the join gate may hold longer).
+  // t2723 (Lexx 09:52, Игра): startAt now includes the K LANDING delay. Chain (this file): lobbyOver (lobbyMs, -slackMs 3 s once coordAsk) -> coordinator propose('K') -> >= M node signatures ->
+  //   Invoke validated on a ledger (ops.ledgerMs 4000 default, ops-policy.mjs DEFAULT_OPS; 1-2 ledgers) -> next poll (pollMs 500) sees ST.CLOSED -> closedAt (tick, 'sales closed on ledger').
+  //   There is no constant for it in code; kLandMs = this.ops.kLandMs (optional setting) else 10 s, measured live: S120 ticket 07:40:50 -> K 07:42:30 (lobby 90 s => K landed ~10 s late), S121 ~18 s.
+  //   Once K is pending (lobby over, not closed yet) the estimate never lies in the past: kAt = max(lobbyEnd + kLandMs, now).
+  kLandMs() { const k = this.ops && this.ops.kLandMs; return Number.isInteger(k) && k >= 0 && k <= 120000 ? k : 10_000; }
+  timesOf(s) {
+    const now = Date.now(), out = { serverNow: now }; if (!s || s.node || s.phase === 'running') return out;   // running hunt: only serverNow (+ huntEndsAt in summary)
+    const b = this.lobbyBase(s), vl = this.verifyLeft(s), kl = this.kLandMs();
+    if (b != null) out.lobbyEndsAt = b + this.lobbyMs;
+    if (vl > 0) out.verifyEndsAt = s.closedAt + this.verifyMs;
+    if (vl > 0) out.startAt = out.verifyEndsAt; else if (s.closedAt) out.startAt = s.closedAt; else if (b != null) { out.kLandMs = kl; out.startAt = Math.max(b + this.lobbyMs + kl, now) + (this.verifyMs > 0 ? this.verifyMs : 0); }
+    return out;
+  }
   verifyLeft(s) { return this.verifyMs > 0 && s.closedAt ? Math.max(0, this.verifyMs - (Date.now() - s.closedAt)) : 0; }
   // t2283 observability: compact hunt-core view for /health (read-only; short addresses; no keys)
   coreSummary() {
@@ -133,6 +233,17 @@ export class SessionManager {
     if (op === 'K') { if (body.length) return 'body'; const me = this.sess(sid); return checkClose(s, this.lobbyOver(me, s, me.coordAsk ? this.slackMs : 0), v, this.ops); }
     return 'op not allowed: ' + op;
   }
+  rRankDelay(nd) {   // t2641 audit #1: a follower waits (its rank among the OTHER roster nodes) x ops.rRankMs after the leader, so one node submits first
+    const L = nd.leaderId, ids = (this.ids || []).filter(i => i !== L && this.slotOf(i) != null).sort((a, b) => a - b), rank = Math.max(0, ids.indexOf(this.id)) + 1;
+    return rank * (Number.isInteger(this.ops.rRankMs) ? this.ops.rRankMs : 30_000);
+  }
+  async rFunded() {   // t2641 audit #1: own relayer wallet >= ops.rMinDrops (default 3 XAH): this.walletOf (t2651) else read-only account_info, cached 30 s; unknown = not funded
+    const t = Date.now(); if (this.rFund && t - this.rFund.at < 30_000) return this.rFund.ok;
+    const min = Number.isInteger(this.ops.rMinDrops) ? this.ops.rMinDrops : 3_000_000;
+    let ok = false; try { if (typeof this.walletOf === 'function') { const v = this.walletOf(this.id); ok = v != null && v >= min; } } catch {}   // t2651 walletOf (lease-ops cache, read-only) first; a miss/low value falls through to a fresh account_info
+    if (!ok) try { const r = await this.tickets.rpc('account_info', { account: this.relayer.address, ledger_index: 'validated' }); ok = Number(r.account_data.Balance) >= min; } catch {}
+    this.rFund = { at: t, ok }; return ok;
+  }
   async relayUnsigned(op, sid) {   // 'F' needs no signature
     if (this.observe) { this.stats.observeSkips++; return { submitted: false, refused: 'observe' }; }
     const signed = await this.relayer.prepare(buildOpInvoke({ relayer: this.relayer.address, poolAddress: this.tickets.poolAddress, op, sid, sigs: [], networkId: this.networkId }));
@@ -143,6 +254,8 @@ export class SessionManager {
     if (this.busy || this.stopped) return; this.busy = true;
     try {
       const v = await this.tickets.opsView(); this.view = v;
+      this.gossip();   // t2656
+      try { this.summary(); } catch {}   // t2641 hole 6: the 'ALERT dln' log fires even with nobody reading /health
       if (v.last && !this.sessions.has(v.lastSid)) { this.sess(v.lastSid).view = v.last; this.ev('session on ledger', v.lastSid, 'status', v.last.status, 'seats', v.last.seats + '/' + v.last.cap); }
       if (!v.last || lapsedEmpty(v, v.last)) {   // t2538: a lapsed EMPTY legacy session is passed by the next O (no F on empty sessions)
         if (!this.goneAt) this.goneAt = Date.now();
@@ -164,7 +277,13 @@ export class SessionManager {
       if (cur.seats > 0 && !s.firstSeatAt) { s.firstSeatAt = Date.now(); this.ev('first seat', s.sid); }   // t2283 lobbyFrom firstTicket
       if (cur.status === ST.OPEN && cur.seats > 0 && !s.blockedLogged && this.lobbyOver(s, cur)) { const w = windowInfo(cur.deadline, v.ledger, this.ops, 0, 0, cur.seats); if (w && !w.canClose) { s.blockedLogged = true; this.ev('start blocked', s.sid, w.reason); } }   // t2400c5f2b4c: say why (K refused near DLN)
       if (cur.status === ST.CLOSED) { s.phase = 'bonus'; s.closedAt = Date.now(); this.ev('sales closed on ledger', s.sid); }
-      else if (this.isCoord() && cur.seats > 0 && this.lobbyOver(s, cur) && !checkClose(cur, true, v, this.ops)) await this.propose('K', s.sid, Buffer.alloc(0));   // t2120i: no K near DLN
+      else if (this.isCoord() && cur.seats > 0 && this.lobbyOver(s, cur) && !checkClose(cur, true, v, this.ops)) {
+        // t2656: no K without a public leader, and (presenceGate) not before min(minJoin, seats) paid seats hold a live socket somewhere in the mesh.
+        // A lobby whose players never connect stays open; at its deadline F refunds every ticket (hook, no leader needed).
+        const c = this.coord(), present = this.presentCount(s.sid), need = needJoin(this.L(), cur.seats);
+        if (this.L().publicOnly && !c.leaderOk) { if (!s.kHeldWhy) { s.kHeldWhy = c.why; this.LS().kHeld++; this.ev('K held', s.sid, c.why); } }
+        else if (this.L().presenceGate && present < need) { if (s.kHeldWhy !== 'presence') { s.kHeldWhy = 'presence'; this.LS().kHeld++; this.ev('K held', s.sid, 'players connected', present + '/' + need); } }
+        else await this.propose('K', s.sid, Buffer.alloc(0)); }   // t2120i: no K near DLN
     }
     if (s.phase === 'bonus') {
       const p = proposeBonus(v, s.sid, cur);
@@ -178,6 +297,10 @@ export class SessionManager {
         s.cfg = c; this.ev('config', s.sid, c.cfgHash.slice(0, 12), 'seats', c.pub.seats.length, 'keys', Object.keys(c.pub.keys).length);
       }
       if (this.verifyLeft(s) > 0) return;   // t2283: verify window (only when verifyMs > 0)
+      if (this.isCoord() && s.ackedTo === null && !s.node) {   // t2656: no start without a public leader / before players joined (or the join wait is over)
+        const c = this.coord(), r = startReady({ cfg: this.L(), present: this.presentCount(s.sid), seats: s.cfg.pub.seats.length, closedAt: s.closedAt, verifyMs: this.verifyMs, now: Date.now() });
+        if ((this.L().publicOnly && !c.leaderOk) || !r.ready) { if (s.startHeldWhy !== (c.leaderOk ? r.why : c.why)) { s.startHeldWhy = c.leaderOk ? r.why : c.why; this.LS().startHeld++; this.ev('start held', s.sid, s.startHeldWhy); } return; }
+      }
       if (this.isCoord() && (s.ackedTo === null || s.ackedTo === this.id)) {
         s.ackedTo = this.id; s.acks.add(this.id);
         this.net.broadcast(this.id, { t: 'start?', sid: s.sid, cfgHash: s.cfg.cfgHash });   // repeated while running: late/lossy nodes join
@@ -185,15 +308,27 @@ export class SessionManager {
       }
     }
     // t2124 stage 5: R is resent (fresh sequence) until the ledger drops the session; the hook settles once (2nd R: no session)
-    if (s.phase === 'running' && s.node && s.node.invoke && s.node.isLeader() && (!s.rTx || (s.rTx.retryAt && Date.now() >= s.rTx.retryAt))) {
+    // t2641 audit #1 (node pkg B): R is no longer leader-only / 6 tries. Anyone holding the verified invoke (the leader, or a FUNDED ROSTER follower after a rank delay)
+    // submits it, retrying with backoff until the session is gone from the ledger (settled) or the DLN has passed (then F refunds). ops.rUntilDln=false = old
+    // behaviour (leader only, rTries). Race/duplicate results (tefPAST_SEQ, tefALREADY, tecDUPLICATE, tefMAX_LEDGER, terPRE_SEQ) retry soon without growing the backoff.
+    // Signing + submit stay in Relayer/GameRelayer (shape whitelist, kill switch, ledger re-check, min gap, hourly cap); nothing here signs or sends by itself.
+    if (s.node) { s.node.succession = this.leadOrder();   // t2656: publicOk nodes campaign first at any re-election
+      if (this.L().publicOnly && s.node.isLeader() && !s.node.finished && !this.LV().ok(this.id) && (this.ids || []).some(i => i !== this.id && this.LV().ok(i) && this.net.connected().includes(i))
+        && typeof s.node.stepDown === 'function' && (!s.stepDownAt || Date.now() - s.stepDownAt > this.L().stepDownMs)) { s.stepDownAt = Date.now(); this.LS().stepDowns++; this.ev('step down', s.sid, 'not publicOk'); s.node.stepDown('not publicOk'); } }
+    const rUntil = this.ops.rUntilDln !== false, nd = s.node, lead = !!(nd && nd.isLeader());
+    if (s.phase === 'running' && nd && nd.invoke && (lead || (rUntil && !this.observe && this.keyIndex != null)) && (!s.rTx || (s.rTx.retryAt && Date.now() >= s.rTx.retryAt))) {
+      if (!lead) { s.rFirstAt ||= Date.now() + this.rRankDelay(nd); if (Date.now() < s.rFirstAt) return; if (!(await this.rFunded())) { s.rFirstAt = Math.max(s.rFirstAt, Date.now() + 30_000); return; } }
+      if (cur && Number.isInteger(cur.deadline) && v && Number.isInteger(v.ledger) && v.ledger > cur.deadline) { if (!s.rTx || !s.rTx.pastDln) { s.rTx = { pastDln: true, retryAt: 0 }; this.ev('R stopped: past DLN (F refunds)', s.sid); } return; }
       const prev = s.rTx; s.rTx = { pending: true };
       if (this.observe) { s.rTx = { skipped: 'observe: payouts off' }; this.stats.observeSkips++; this.ev('R not sent (observe, payouts off)', s.sid); s.phase = 'done'; return; }
       if (!cur) { s.rTx = { skipped: 'session already settled on ledger' }; s.phase = 'done'; this.ev('R skipped: already settled', s.sid); return; }
       let signed = null, r;
-      try { signed = await this.relayer.prepare(s.node.invoke); r = await this.relayer.submit(signed); } catch (e) { r = { submitted: false, refused: 'error: ' + e.message }; }
-      const n = ((prev && prev.n) || 0) + 1;
-      s.rTx = { hash: signed && signed.hash, ...r, n, retryAt: n < (this.rTries || 6) ? Date.now() + (r.ok ? this.rWaitMs || 90_000 : this.resendMs) : 0 };
-      this.ev('R invoke', s.sid, 'try', n, 'sigs', s.node.sigs.size, r.submitted ? 'submitted ' + r.engine_result : r.refused);
+      try { signed = await this.relayer.prepare(nd.invoke); r = await this.relayer.submit(signed); } catch (e) { r = { submitted: false, refused: 'error: ' + e.message }; }
+      const n = ((prev && prev.n) || 0) + 1, res = String(r.engine_result || ''), race = /^(tefPAST_SEQ|tefALREADY|tecDUPLICATE|tefMAX_LEDGER|terPRE_SEQ|telCAN_NOT_QUEUE)/.test(res);
+      const fails = ((prev && prev.fails) || 0) + (r.ok || race ? 0 : 1), cap = rUntil ? Infinity : (this.rTries || 6);
+      const wait = r.ok ? this.rWaitMs || 90_000 : race ? 20_000 : rUntil ? Math.min((this.resendMs || 60_000) * 2 ** Math.min(Math.max(fails - 1, 0), 4), 600_000) : this.resendMs;
+      s.rTx = { hash: signed && signed.hash, ...r, n, fails, by: lead ? 'leader' : 'roster', retryAt: n < cap ? Date.now() + wait : 0 };
+      this.ev('R invoke', s.sid, 'try', n, lead ? 'leader' : 'roster follower', 'sigs', nd.sigs ? nd.sigs.size : '?', r.submitted ? 'submitted ' + r.engine_result : r.refused);
     }
     if (s.phase === 'running' && s.node && s.node.finished && !cur) s.phase = 'done';
   }
@@ -201,9 +336,12 @@ export class SessionManager {
     if (s.node) return;
     const hunt = s.cfg.hunt, net = new SessionNet(this.net, s.sid);
     s.clients = new LiveClients(); s.net = net;
-    s.node = new ClusterNode({ id: this.id, keyIndex: this.keyIndex, key: this.key, roster: this.roster, net, ids: this.ids, hunt, engine: this.engine, clients: s.clients, quorum: this.quorum, ...this.timing });
+    s.node = new ClusterNode({ id: this.id, keyIndex: this.keyIndex, key: this.key, roster: this.roster, net, ids: this.ids, hunt, engine: this.engine, clients: s.clients, quorum: this.quorum, ...this.timing, ...(this.L().publicOnly ? { succession: this.leadOrder(), stuckFallback: true } : {}) });
     s.phase = 'running'; for (const [f, m] of (s.early || []).splice(0)) net.h && net.h(f, m);
     this.ev('launch', s.sid, leader ? 'as leader' : 'as follower');
+    { const hl = this.huntLog(), g = hunt.game || {};   // t2715: the switches this hunt really runs with + endReason on every node at finish (read-only)
+      hl.line(s.sid, 'launch', { role: leader ? 'leader' : 'follower', seats: Array.isArray(hunt.seats) ? hunt.seats.length : null, requireJoin: g.requireJoin === true, lateWaitMs: g.lateWaitMs || 0, refundNoJoinDrops: g.refundNoJoinDrops || 0, huntMs: g.huntMs || null }, true);
+      s.node.onFinish = node => hl.end(s.sid, node); }
     this.onLaunch && this.onLaunch(s);
     s.node.start({ leader });
   }
@@ -212,7 +350,7 @@ export class SessionManager {
     if (m.t === 's') { const s = this.sessions.get(m.sid); if (s && s.net && s.net.h) s.net.h(from, m.m); else if (s || m.sid > 0) (this.sess(m.sid).early ||= []).push([from, m.m]); return; }
     if (m.t === 'op?') {
       if (this.observe || this.keyIndex == null) return;   // observe / not in the ledger roster: never sign a game op
-      if (from !== this.coordinator()) return;   // only the current coordinator may ask
+      if (from !== this.coordinator() && from !== this.legacyCoordinator()) return;   // only the current coordinator may ask (t2651: funded one, or the old lowest id)
       if (!['O', 'K', 'B'].includes(m.op) || !Number.isInteger(m.sid) || typeof m.body !== 'string' || m.body.length > 64) return;
       const body = Buffer.from(m.body, 'hex');
       if (m.op === 'K') this.sess(m.sid).coordAsk = true;
@@ -227,8 +365,10 @@ export class SessionManager {
       if (r && verifySig(r.pub, opDigest(this.tickets.pool, m.op, m.sid, body), sig.subarray(1))) { p.sigs.set(from, sig); await this.relay(p); }
       return;
     }
+    if (m.t === 'tlsok') { this.LV().set(from, m.ok === true, null, m.to || null); this.LS().gossipIn++; if (m.pres) { this.LS().presIn++; this.mergePres(from, m.pres); } return; }   // t2656
     if (m.t === 'start?') {
       const s = this.sess(m.sid);
+      if (this.L().publicOnly && s.ackedTo === null && !this.LV().ok(from) && (this.ids || []).some(i => this.LV().ok(i))) { this.LS().startRefused++; return this.ev('start refused: leader not public', m.sid, 'from', from); }   // t2656
       if (s.ackedTo !== null && s.ackedTo !== from) return;   // one coordinator per session
       if (!s.cfg) { const c = await this.tickets.huntConfig(m.sid, { game: this.gameFor(m.sid), relayer: this.relayer.address, networkId: this.networkId }); if (c.error) return this.ev('cannot verify start', m.sid, c.error); s.cfg = c; }
       if (s.cfg.cfgHash !== m.cfgHash) { this.ev('start refused: config mismatch', m.sid, 'from', from); if (!s.node) s.cfg = null; return; }

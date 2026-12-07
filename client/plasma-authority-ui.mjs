@@ -2,8 +2,20 @@
 export function createVolleyPlan(){let next=0,invalidThrough=0,counts=new Map();return {
  merge(p,reset=false){if(!p||!Number.isSafeInteger(p.start)||!Array.isArray(p.counts))return;if(reset){next=p.start;counts.clear();}else next=Math.max(next,p.start);for(let i=0;i<Math.min(64,p.counts.length);i++)if(p.start+i>=next&&[1,2,3].includes(p.counts[i]))counts.set(p.start+i,p.counts[i]);for(const i of counts.keys())if(i<next||i>=next+64)counts.delete(i);},
  append(p){if(p&&Number.isSafeInteger(p.index)&&p.index>=next&&p.index<next+64&&[1,2,3].includes(p.count))counts.set(p.index,p.count);},
+ peek(){const count=counts.get(next);return count?{index:next,count}:null;},
  consume(){const count=counts.get(next);if(!count)return null;const index=next++;counts.delete(index);return {index,count};},recover(p,requestSeq,lastSentSeq){if(!Number.isSafeInteger(requestSeq)||requestSeq<=invalidThrough)return false;invalidThrough=Math.max(requestSeq,lastSentSeq);this.merge(p,true);return true;},get next(){return next;},clear(){counts.clear();next=0;invalidThrough=0;}
 };}
+// t2721u v2 (rate option A): the node counts at most HITS_PER_SEC = 8 bolt hits per player per second (hunt-core bucket: 8 tokens, +8/s;
+// every guard / wanderer / PvP hit takes one) and drops the rest silently. Up to 3 bolts x 10 volleys/s = 30 could land. The client fires a
+// volley only when its bolts fit this mirror of the node bucket, so a counted hit is never dropped; a held volley is shown ('plasma cooling').
+export const HITS_PER_SEC = 8;
+export function createHitBudget({ rate = HITS_PER_SEC, now = () => Date.now() } = {}) {
+  const b = { rate, tokens: rate, at: now() };
+  const fill = () => { const t = now(); b.tokens = Math.min(b.rate, b.tokens + (t - b.at) / 1000 * b.rate); b.at = t; };
+  b.can = n => { fill(); return b.tokens >= Math.max(1, n | 0) + 1e-6; };   // a hair stricter than the node (float), never looser
+  b.take = n => { if (!b.can(n)) return false; b.tokens -= Math.max(1, n | 0); return true; };
+  return b;
+}
 export function predictedVolley({ref,seq,round,from,nft,pos,velocity,dir,spec,count}){
  const f={x:Math.cos(pos.yaw)*Math.cos(pos.pitch),y:-Math.sin(pos.yaw)*Math.cos(pos.pitch),z:Math.sin(pos.pitch)},rt={x:Math.sin(pos.yaw),y:Math.cos(pos.yaw)},id=ref+':'+seq;
  return {id,connectionRef:ref,requestSeq:seq,round,from,nft,bolts:Array.from({length:spec.count||count},(_,i)=>{const side=(i-((spec.count||count)-1)/2)*spec.spread,delay=spec.count?0:i*.04;return {id:id+':'+i,x:pos.x+f.x*9+rt.x*side,y:pos.y+f.y*9+rt.y*side,z:pos.z+f.z*9,vx:dir.x*spec.boltSpeed+velocity.x,vy:dir.y*spec.boltSpeed+velocity.y,vz:dir.z*spec.boltSpeed+velocity.z,life:spec.life,delay,...(spec.release&&delay>0?{rel:1,side,dx:dir.x,dy:dir.y,dz:dir.z,spd:spec.boltSpeed}:{})};})};

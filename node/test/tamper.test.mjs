@@ -15,7 +15,7 @@ const ok = (name, cond, extra = '') => { results.push({ name, pass: !!cond, extr
   const got = await until(() => nodes.slice(1).find(n => n.invoke), 10000);
   const L1 = nodes.slice(1).find(n => n.invoke);
   ok('an honest node takes over and finishes the hunt from the last good entry', got && L1.result.hash === S.refHash, L1 ? `leader ${L1.id}, final == reference: ${L1.result.hash === S.refHash}` : 'none');
-  ok('the tampered result never gets a second signature (old leader alone < 3)', nodes[0].sigs.size <= 1 && !nodes[0].invoke, `old leader sigs ${nodes[0].sigs.size}`);
+  ok('the tampered result never gets a second signature (old leader alone < 3)', nodes[0].sigs.size <= 1 && (!nodes[0].invoke || nodes[0].result?.hash === S.refHash), `old leader sigs ${nodes[0].sigs.size}`);
   nodes.forEach(n => n.stop()); await sleep(20);
 }
 // 2. leader injects a player input that the player never signed

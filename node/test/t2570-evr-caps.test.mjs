@@ -110,9 +110,9 @@ const T0 = Date.UTC(2026, 11, 5, 0, 0, 0);
   f.bal = 40; await c.update(); const gA = c.leaseGuard('A'), gE = c.leaseGuard('E');
   ok('balance 40 -> RSHUNT_FLOOR and RSHUNT_LOW logged separately; A refused, E allowed', !gA.ok && /below rshuntFloorEvr 50/.test(gA.why) && /no A/.test(gA.why) && gE.ok && logs.some(l => /EVR ALARM RSHUNT_FLOOR/.test(l)) && logs.some(l => /EVR ALARM RSHUNT_LOW/.test(l)), gA.why);
   f.bal = 120; await c.update(); ok('balance back 120 -> both alarms cleared + A ok', c.leaseGuard('A').ok && logs.some(l => /cleared RSHUNT_FLOOR/.test(l)) && logs.some(l => /cleared RSHUNT_LOW/.test(l))); }
-// ---- 5 follower does not scan; RPC down -> no block; stale balance -> no block ----
-{ const f = fakeRpc({ bal: 10 }); let now = T0; const c = new EvrCaps({ rpc: f.rpc, pool: POOL, isCoord: async () => false, now: () => now });
-  const s = await c.update(); ok('follower: balance yes, no account_tx scan, spend null', s.balanceEvr === 10 && !f.calls.some(([m]) => m === 'account_tx') && s.spend24h === null);
+// ---- 5 follower does not scan (scanAll:false; the t2570r default scans on every node: see t2570r-evr-rpc.test.mjs); RPC down -> no block; stale balance -> no block ----
+{ const f = fakeRpc({ bal: 10 }); let now = T0; const c = new EvrCaps({ rpc: f.rpc, pool: POOL, isCoord: async () => false, scanAll: false, now: () => now });   // t2570r: scanAll:false = the old coordinator-only mode
+  const s = await c.update(); ok('follower (scanAll:false / ops.evrCapsScanAll=false): balance yes, no account_tx scan, spend null', s.balanceEvr === 10 && !f.calls.some(([m]) => m === 'account_tx') && s.spend24h === null);
   ok('follower still enforces floor on its own signature', !c.leaseGuard('A').ok);
   now = T0 + 2 * 3600_000; ok('balance older than max(3 x every, 1 h) -> unknown -> no block', c.leaseGuard('A').ok);
   const f2 = fakeRpc({ fail: () => true }); const c2 = new EvrCaps({ rpc: f2.rpc, pool: POOL, isCoord: async () => true });

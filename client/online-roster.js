@@ -192,8 +192,9 @@ function applyStaticI18n() {
   const close = $('orCardClose'); if (close) close.setAttribute('aria-label', tr('faq.close'));
 }
 
+function hudOnline() { const v = globalThis.__shHuntOnline; return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : null; }   // t2714u: in a hunt the count is the node room (room.peers), not chat sockets
 function setChip() {
-  const on = String(counts.online), aw = String(counts.away);
+  const ho = hudOnline(), on = String(ho != null ? ho : counts.online), aw = String(ho != null ? 0 : counts.away);
   fillCounts(on, aw);
   const offN = roster.filter(r => r.status === 'offline').length;
   const meta = $('orMeta');
@@ -583,3 +584,8 @@ function start() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
 else start();
+// t2714u: repaint when the hunt-room online count changes
+{ let last = null; setInterval(() => { const v = hudOnline(); if (v !== last) { last = v; try { setChip(); } catch {} } }, 1000); }
+// t2718u: the node /ws/comms socket closes at the exp of the token it authed with (comms-api.mjs:229-242). After a silent renewal open a new socket
+//   (auth frame = the new token) and drop the old one a few seconds later, so the roster never gaps. The hunt socket does not use this token.
+addEventListener('sh-session-renewed', () => { if (!want || !ws) return; const old = ws; ws = null; wsKey = ''; try { old.onclose = null; } catch (_) {} connect(); setTimeout(() => { try { old.onmessage = null; old.close(); } catch (_) {} }, 5000); });

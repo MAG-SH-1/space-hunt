@@ -43,7 +43,11 @@ function renderBadge() {
   if (!b || !cache || !cache.version || inHunt() || overlayOpen()) { hideBadge(); return; }
   const net = netLabel(cache.network);
   const label = net ? ('v' + cache.version + ' · ' + net) : ('v' + cache.version);
-  b.textContent = label;
+  // t2615u: variant F amber BETA tag inside the pill. Safe DOM, no innerHTML.
+  const tag = document.createElement('span');
+  tag.className = 'verBadgeBeta';
+  tag.textContent = 'BETA';
+  b.replaceChildren(document.createTextNode(label), tag);
   b.hidden = false;
   b.setAttribute('aria-label', tr('version.badgeAria', { p0: cache.version, p1: net }));
   b.title = tr('version.badgeTitle');

@@ -4,13 +4,15 @@
 // Invokes; the Relayer signs them with the leader's own node key (it pays only the ~0.15 XAH fee). A node that is at 0 XAH (new or
 // replacement) cannot send anything itself, so another node triggers for it. Nothing here submits; Relayer.submit keeps its guards.
 import { addressOfPub, hexOf } from './xahau.mjs';
-export const FUND_DEFAULTS = { floDrops: 3_000_000, minIntervalMs: 10 * 60_000 };
+export const FUND_DEFAULTS = { floDrops: 6_000_000, minIntervalMs: 10 * 60_000, rejectBackoffMs: 6 * 3600_000 };   // t2651 (captain 19:44 «пополнение с 6 до 20 XAH»): ask below 6 XAH (was 3); settings ops.funderFloDrops overrides
 // roster: [{ slot, pubHex }]; balanceOf: async address -> drops (number) or null when the account does not exist
 export class NodeFunder {
   constructor({ pool, selfPub = null, roster = [], rosterSource = null, balanceOf, floDrops = FUND_DEFAULTS.floDrops, minIntervalMs = FUND_DEFAULTS.minIntervalMs, now = () => Date.now(), log = () => {} }) {
     Object.assign(this, { pool, selfPub: selfPub && selfPub.toUpperCase(), roster, rosterSource, balanceOf, floDrops, minIntervalMs, now, log }); this.last = new Map();
   }
   setRoster(roster) { this.roster = roster; }
+  // t2651: the hook refused (e.g. live FLO still 3 XAH while the balance is 3..6) -> do not retry that slot for rejectBackoffMs (fee saved)
+  refused(d, ms = FUND_DEFAULTS.rejectBackoffMs) { this.last.set(d.slot + ':' + d.address, this.now() + ms - this.minIntervalMs); }
   invokeFor(slot) { return { TransactionType: 'Invoke', Destination: this.pool, HookParameters: [{ HookParameter: { HookParameterName: hexOf('FSL'), HookParameterValue: slot.toString(16).padStart(2, '0').toUpperCase() } }] }; }
   // -> list of { slot, address, balance, invoke } that need a top-up now (at most one per slot per minIntervalMs)
   async due() {

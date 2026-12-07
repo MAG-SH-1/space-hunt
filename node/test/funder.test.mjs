@@ -7,7 +7,7 @@ const res = []; let fails = 0; const ok = (n, c, x = '') => { res.push({ n, pass
 const pub = () => 'ED' + Buffer.from(generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x, 'base64url').toString('hex').toUpperCase();
 const roster = [0, 1, 2, 3, 4].map(slot => ({ slot, pubHex: pub() }));
 const bal = new Map([[addressOfPub(roster[0].pubHex), 10_000_000], [addressOfPub(roster[1].pubHex), 2_000_000], [addressOfPub(roster[3].pubHex), 2_999_999], [addressOfPub(roster[4].pubHex), 3_000_000]]);
-let t = 1e9; const f = new NodeFunder({ pool: 'rshuntDAo3451etRiKw18juAknirjTtsnL', roster, balanceOf: async a => bal.has(a) ? bal.get(a) : null, now: () => t });
+let t = 1e9; const f = new NodeFunder({ pool: 'rshuntDAo3451etRiKw18juAknirjTtsnL', floDrops: 3_000_000 /* t2651: default is now 6 XAH; this block documents the FLO-3 logic */, roster, balanceOf: async a => bal.has(a) ? bal.get(a) : null, now: () => t });
 let d = await f.due();
 ok('due: slots below FLO 3 XAH (1 at 2, 3 at 2.999999) and the missing account (2); not 0 (10) nor 4 (exactly 3)', JSON.stringify(d.map(x => x.slot)) === '[1,2,3]', JSON.stringify(d.map(x => [x.slot, x.balance])));
 const inv = { ...d[0].invoke, Account: addressOfPub(roster[0].pubHex), Fee: '200000', Sequence: 5, NetworkID: 21337, SigningPubKey: roster[0].pubHex };

@@ -49,7 +49,7 @@ function cluster({ policy = {}, vt = null, engine = 'tesSUCCESS', down = [] } = 
     rows: [0, 1, 2, 3, 4].map(i => ({ row: i, lid: LID(i), host20: Buffer.alloc(20, 0x70 + i).toString('hex').toUpperCase(), country: 'C' + i })),
     hz: Object.fromEntries([0, 1, 2, 3, 4].map(i => [LID(i), NOW + (i === 2 ? 11 * 3600 : 20 * 3600)])) };   // only lease 2 is inside the 12 h renew window
   const dom = Object.fromEntries(st.rows.map((r, i) => [r.host20, i === 0 ? 'host125.evrnode.fun' : 'n' + i + '.brand' + i + '.net']));
-  const chain = { now: async () => st.now, roster: async () => ({ keys: st.roster, M: 3, N: 5, E: st.E, T: st.T, RLT: 86400, pending: st.pending, P: 0, u: 0 }), table: async () => st.rows,
+  const chain = { txResult: async () => ({ validated: true, result: 'tecHOOK_REJECTED', hookReturn: 'LEASE: E: lease URIToken not found (expired?)' }), now: async () => st.now, roster: async () => ({ keys: st.roster, M: 3, N: 5, E: st.E, T: st.T, RLT: 86400, pending: st.pending, P: 0, u: 0 }), table: async () => st.rows,
     prepaid: async lid => st.hz[lid] ?? 0, token: async () => ({ Owner: POOL, URI: uri(0.001) }), spentToday: async () => 0,
     hookParams: async () => ({ PPC: 0.011, DCP: 3, MXM: 24, MSZ: 3600, AHD: 86400 }), messageKey: async () => null, hostCheck: async () => ({ why: 'mock: host check reached' }),
     hostDomain: async h20 => dom[h20] || dom[String(h20).toUpperCase()] || null,
@@ -70,8 +70,8 @@ const nsig = inv => Object.keys(params(inv)).filter(n => /^S[0-4]$/.test(n)).len
 { const c = cluster({ policy: NEWPOL }); await c.nodes[0].tick(); await sleep(200);
   const e = c.sent.filter(s => params(s.inv).LOP === '45');
   ok('long early renew: only the lease inside the 12 h window is extended, MOM 13 (fills AHD 24 h), all 5 signatures included (liveness)', e.length === 1 && params(e[0].inv).LID === LID(2) && params(e[0].inv).MOM === '0D' && nsig(e[0].inv) === 5, e.map(x => params(x.inv).MOM + '/' + nsig(x.inv)).join()); }
-{ const c = cluster({ policy: NEWPOL, engine: 'tecHOOK_REJECTED' }); await c.nodes[0].tick(); await sleep(200);
-  const n0 = c.nodes[0]; ok('first tecHOOK_REJECTED on an extend -> lease marked DEAD at once (counted as doomed, backoff cleared)', n0.deadLids.has(LID(2)) && n0.doomedLids().has(LID(2)) && n0.acqBackoff === 0);
+{ const c = cluster({ policy: { ...NEWPOL, rejReadGapMs: 5 }, engine: 'tecHOOK_REJECTED' }); await c.nodes[0].tick(); await sleep(400);
+  const n0 = c.nodes[0]; ok('first tecHOOK_REJECTED on an extend with a PERMANENT reason (t2651: token gone) -> lease marked DEAD at once (counted as doomed, backoff cleared)', n0.deadLids.has(LID(2)) && n0.doomedLids().has(LID(2)) && n0.acqBackoff === 0);
   n0.done.clear(); n0.props.clear(); const before = c.sent.length; await n0.tick(); await sleep(200);
   ok('dead lease is never extended again (no repeated Invokes)', c.sent.slice(before).filter(s => params(s.inv).LID === LID(2)).length === 0, String(c.sent.length - before));
   const why = (await c.nodes[1].check('E', { lid: LID(2), mom: 1, lxp: NOW + 600, hz: NOW + 11 * 3600 })).why;

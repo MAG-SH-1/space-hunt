@@ -8,6 +8,8 @@ var isAddr = /* @__PURE__ */ __name((a) => typeof a === "string" && R_ADDR.test(
 var ISS = "https://spacehunt.space/xaman-auth";
 var AUD = "sh-nodes";
 var SESSION_TTL_S = 24 * 3600;
+var SESSION_REFRESH = true;   // t2716u/t2718u: sliding refresh ON (captain approved 01:44). false = the old fixed 24 h session.
+var SESSION_MAX_S = 7 * 24 * 3600;   // t2716u: hard cap from the original Xaman sign-in (signed claim "aat" in the token)
 var enc = new TextEncoder();
 var dec = new TextDecoder();
 var b64u = /* @__PURE__ */ __name((u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), "b64u");
@@ -97,12 +99,14 @@ async function signingKey(env) {
   return key;
 }
 __name(signingKey, "signingKey");
-async function issueSession(env, { address, sid, now = Date.now() }) {
+async function issueSession(env, { address, sid, now = Date.now(), aat = null }) {
   const kid = String(env.SH_SESSION_KID || "shp1"), iat = Math.floor(now / 1e3);
   const hdr = b64u(enc.encode(JSON.stringify({ alg: "EdDSA", typ: "JWT", kid })));
-  const pl = b64u(enc.encode(JSON.stringify({ iss: ISS, aud: AUD, sub: address, sid, iat, exp: iat + SESSION_TTL_S })));
+  const claims = { iss: ISS, aud: AUD, sub: address, sid, iat, exp: iat + SESSION_TTL_S };
+  if (SESSION_REFRESH) { claims.aat = Number.isInteger(aat) && aat > 0 ? aat : iat; claims.exp = Math.min(iat + SESSION_TTL_S, claims.aat + SESSION_MAX_S); }   // t2716u: original sign-in time, signed (the client cannot extend it)
+  const pl = b64u(enc.encode(JSON.stringify(claims)));
   const sig = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, await signingKey(env), enc.encode(hdr + "." + pl)));
-  return { token: hdr + "." + pl + "." + b64u(sig), exp: (iat + SESSION_TTL_S) * 1e3 };
+  return { token: hdr + "." + pl + "." + b64u(sig), exp: claims.exp * 1e3 };
 }
 __name(issueSession, "issueSession");
 async function verifySession(env, token, now = Date.now()) {
@@ -116,7 +120,7 @@ async function verifySession(env, token, now = Date.now()) {
     if (!await crypto.subtle.verify({ name: "Ed25519" }, key, unb64u(s), enc.encode(h + "." + p))) return null;
     if (pl.iss !== ISS || pl.aud !== AUD || !isAddr(pl.sub) || typeof pl.sid !== "string" || !(pl.exp * 1e3 > now)) return null;
     if (!allowlist(env).has(pl.sub)) return null;
-    return { address: pl.sub, sid: pl.sid, exp: pl.exp * 1e3 };
+    return { address: pl.sub, sid: pl.sid, exp: pl.exp * 1e3, aat: Number.isInteger(pl.aat) && pl.aat > 0 ? pl.aat : pl.iat };
   } catch {
     return null;
   }
@@ -345,6 +349,14 @@ async function onRequestAuth(ctx) {
       return J({ ok: !!(v && v.address === url.searchParams.get("address") && v.sid === url.searchParams.get("sid")), analyticsOnly: false });
     }
     if (p === "/api/xaman-auth/end") return method === "POST" ? J({ ok: true }) : J({ error: "method" }, 405);
+    if (p === "/api/xaman-auth/refresh" && SESSION_REFRESH) {   // t2716u: an active authenticated visit renews the 24 h session, capped 7 days after the Xaman sign-in
+      if (method !== "POST") return J({ error: "method" }, 405);
+      const now = Date.now(), v = await verifySession(env, bearer(request), now);
+      if (!v) return J({ ok: false, reason: "invalid-or-expired" }, 401);
+      if ((v.aat + SESSION_MAX_S) * 1e3 <= now) return J({ ok: false, reason: "cap" }, 401);
+      const session = await issueSession(env, { address: v.address, sid: v.sid, now, aat: v.aat });
+      return J({ ok: true, address: v.address, sid: v.sid, session, cap: (v.aat + SESSION_MAX_S) * 1e3 });
+    }
     if (p === "/api/xaman-auth/watch") {
       const v = await verifySession(env, bearer(request) || url.searchParams.get("token"));
       const ok = !!(v && v.address === url.searchParams.get("address") && v.sid === url.searchParams.get("sid"));

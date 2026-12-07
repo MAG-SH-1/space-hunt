@@ -106,7 +106,7 @@ const bA = { host: 'rattiE73Lp7eCmJkNe5DLVf22xLkeJmNkM', lxp: NOW + 300, p: { lt
 { const s = setup({ rows: 4 }); await sleep(80); const r = await s.nodes[1].check('A', bA); ok('signer: no dead node in my view -> refused', /no dead roster node/.test(r.why || ''), r.why); }
 { const s = setup({ rows: 4, ppc: 0.012 }); s.net.down.add(4); await sleep(80); const r = await s.nodes[1].check('A', bA); ok('signer: hook PPC above the picker ceiling 0.011 -> refused', /ceiling/.test(r.why || ''), r.why); }
 { const s = setup({ rows: 4, auto: false }); s.net.down.add(4); await sleep(80); const r = await s.nodes[1].check('A', bA); ok('signer: autoReplace off -> refused', /autoReplace off/.test(r.why || ''), r.why); }
-{ const s = setup({ rows: 4 }); s.nodes[1].policy.maxNodes = 9; s.nodes[1].policy.target = 9; ok('max nodes is hard-capped at 5 whatever the config says', s.nodes[1].maxNodes() === 5); }
+{ const s = setup({ rows: 4 }); s.nodes[1].policy.maxNodes = 9; s.nodes[1].policy.target = 9; ok('max nodes is hard-capped at 7 whatever the config says (t2651: HARD_MAX_NODES 7 = 7 + 2 standby = 9 seats)', s.nodes[1].maxNodes() === 7); }
 // activation: new key in roster slot 4 (node 5 = the replacement), its wallet missing
 { const NEWR = [...KEYS.slice(0, 4), KEYS[5]], newAddr = addressOfPub(KEYS[5].pubHex);
   const s = setup({ rosterKeys: NEWR, exists: a => a !== newAddr });

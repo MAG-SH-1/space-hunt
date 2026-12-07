@@ -151,6 +151,7 @@
   function want() {
     const h = window.__hunt, S = h && h.S;
     const live = !!(S && S.started && !S.ended && !S.dead);
+    if (live && typeof h.seatConfirmed === 'function' && h.seatConfirmed()) return false;   // t2631b: confirmed seat in flight — never the lobby cover
     if (document.body.classList.contains('loading')) return true;   // t746u: экран загрузки — тот же фон
     if (document.body.classList.contains('buyticket')) return true;   // t1799: unpaid ticket cover keeps the lobby bg even if the modal is mid-update
     if (vis('authBox')) return true;

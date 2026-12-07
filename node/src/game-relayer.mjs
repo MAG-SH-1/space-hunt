@@ -47,8 +47,8 @@ export async function ledgerCheck(k, tickets) {
 export class GameRelayer {
   // relayer: Relayer (sign only); tickets: XahauTickets (read-only); enabled: () => bool (kill switch, read on every submit)
   constructor({ relayer, tickets, pool, url = 'https://xahau.network', networkId = MAINNET_ID, enabled = () => true, maxFeeDrops = 1000000, minSigs = 3,
-    perOpSid = 6, minGapMs = 45_000, perHour = 40, now = () => Date.now(), fetchImpl = globalThis.fetch, log = () => {} }) {
-    Object.assign(this, { relayer, tickets, pool, url, networkId, enabled, maxFeeDrops, minSigs, perOpSid, minGapMs, perHour, now, fetchImpl, log });
+    perOpSid = 6, perOpSidR = 500, minGapMs = 45_000, perHour = 40, now = () => Date.now(), fetchImpl = globalThis.fetch, log = () => {} }) {
+    Object.assign(this, { relayer, tickets, pool, url, networkId, enabled, maxFeeDrops, minSigs, perOpSid, perOpSidR, minGapMs, perHour, now, fetchImpl, log });
     this.address = relayer.address; this.sent = new Map(); this.hour = []; this.stats = { submitted: 0, refused: 0, ok: 0, failed: 0, last: null };
     let u; try { u = new URL(url); } catch { throw new Error('bad url'); }
     if (networkId === MAINNET_ID ? !MAINNET_URLS.has(url) : !LOOPBACK.has(u.hostname)) throw new Error('game relayer: url not allowed for network ' + networkId);
@@ -64,7 +64,8 @@ export class GameRelayer {
     const t = this.now(), key = k.op + ':' + k.sid, e = this.sent.get(key) || { n: 0, at: 0, hashes: [] };
     if (e.hashes.includes(signed.hash)) return this.refuse('same tx already submitted', signed.hash);
     if (t - e.at < this.minGapMs) return this.refuse(key + ' sent ' + Math.round((t - e.at) / 1000) + ' s ago', signed.hash);
-    if (e.n >= this.perOpSid) return this.refuse(key + ' attempt limit ' + this.perOpSid, signed.hash);
+    const cap = k.op === 'R' ? this.perOpSidR : this.perOpSid;   // t2641 audit #1: R is retried until the DLN (the session loop backs off + stops at DLN / once settled); hourly cap + min gap still apply
+    if (e.n >= cap) return this.refuse(key + ' attempt limit ' + cap, signed.hash);
     this.hour = this.hour.filter(x => t - x < 3600_000); if (this.hour.length >= this.perHour) return this.refuse('hourly cap ' + this.perHour, signed.hash);
     let why; try { why = await ledgerCheck(k, this.tickets); } catch (er) { why = 'ledger read failed: ' + er.message; }
     if (why) return this.refuse(key + ': ' + why, signed.hash);

@@ -104,7 +104,10 @@ export class XahauTickets {
     const txs = await this.poolTxs(from);
     const close = await this.closeInfo(sid, txs); if (!close) return { error: 'close tx not found' };
     const seats = await this.seats(sid, s.seats);
-    const keys = await this.sessionKeys(sid, seats.map(x => x.address), txs);
+    // t2641 hole 8/fix 7 (node pkg B): session keys are frozen at the K ledger. A re-key (login) Payment validated AFTER K was seen by some nodes
+    // and not others (scan time) -> different keys / cfgHash (stuck start, unverifiable signatures). Bounded by the validated K ledger it is the same on
+    // every node. cfgHash is unchanged whenever no post-K key tx exists (the normal case).
+    const keys = await this.sessionKeys(sid, seats.map(x => x.address), txs.filter(t => !(Number(t.ledger_index) > Number(close.ledgerIndex))));
     const pub = { sid, ledgerIndex: close.ledgerIndex, ledgerHash: close.ledgerHash, seats: seats.map(x => ({ idx: x.idx, address: x.address })), keys, bank: String(s.bank) };
     const cfgHash = createHash('sha256').update('SHEVR-CFG1|' + JSON.stringify(pub)).digest('hex');
     const hunt = {

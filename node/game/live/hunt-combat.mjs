@@ -15,8 +15,10 @@ export function weaponStats(nft=0){
  count:(['twin_stream','fork'].includes(sh.style)||sh.shape==='dual_sphere')?2:0,spread:sh.shape==='dual_sphere'?4.4:sh.style==='fork'?3.2:sh.style==='twin_stream'?2.4:.9};
 }
 const move=(g,target,speed,dt)=>{const x=C.wdelta(g.x,target.x),y=C.wdelta(g.y,target.y),z=target.z-g.z,d=Math.hypot(x,y,z),k=d?Math.min(1,speed*dt/d):0;g.x=C.wrap(g.x+x*k);g.y=C.wrap(g.y+y*k);g.z+=z*k;};
-export function createCombat({room,live,safe,emit,send,damage,guardHit,roamHit,now=monoNow,rnd=Math.random}){
+export function createCombat({room,live,safe,emit,send,damage,guardHit,roamHit,note=()=>{},now=monoNow,rnd=Math.random}){
  let guards=new Map(),bullets=[],at=now(),snapshotAt=-Infinity,session=null;
+ // t2721: log-only bolt-vs-guard trace (hash-neutral: pure reads, WeakMap keyed by the bolt object, never part of state/events)
+ const near=new WeakMap(),far=new WeakMap(),r1=v=>Math.round(v);
  function sync(){
   if(session!==room.session){for(const b of bullets)finish(b,'cancelled');guards.clear();bullets=[];session=room.session;at=now();}
   for(const a of guards.keys())if(!room.treasures.has(a))guards.delete(a);
@@ -120,11 +122,16 @@ export function createCombat({room,live,safe,emit,send,damage,guardHit,roamHit,n
    }else{
     const p=b.owner;if(!live(p)||p.authority?.epoch!==b.epoch||!p.joined){finish(b,'cancelled');continue;}
     if(!safe(p)){
-     outer:for(const [address,e] of guards)for(let i=0;i<e.list.length;i++)if(C.dist(p,e.list[i])<=C.R_HIT && segmentDistance(C,b,dx,dy,dz,e.list[i])<=GUARD_HIT_ZONE){b.impact=e.list[i];const killed=guardHit(p,address,i,b.dmg);if(killed)e.list.splice(i,1);hit=true;break outer;}
+     outer:for(const [address,e] of guards)for(let i=0;i<e.list.length;i++){const dd=C.dist(p,e.list[i]);if(dd<=C.R_HIT){const sd=segmentDistance(C,b,dx,dy,dz,e.list[i]);
+      if(sd<=GUARD_HIT_ZONE){b.impact=e.list[i];const killed=guardHit(p,address,i,b.dmg);if(killed)e.list.splice(i,1);hit=true;break outer;}
+      const q=near.get(b);if(!q||sd<q.sd)near.set(b,{sd,dd,address,i,jackpot:!!e.t.jackpot,g:{x:e.list[i].x,y:e.list[i].y,z:e.list[i].z},s:{x:p.x,y:p.y,z:p.z}});}
+      else{const q=far.get(b);if(!q||dd<q.dd)far.set(b,{dd,address,i,jackpot:!!e.t.jackpot,g:{x:e.list[i].x,y:e.list[i].y,z:e.list[i].z},s:{x:p.x,y:p.y,z:p.z}});}}
      if(!hit)for(const o of room.roamers||[])if(!o.deadUntil && C.dist(p,o)<=C.R_HIT && segmentDistance(C,b,dx,dy,dz,o)<=GUARD_HIT_ZONE){b.impact=o;roamHit(p,o.k,b.dmg);hit=true;break;}
-    }
+    }else if(!near.has(b)){for(const [address,e] of guards)for(let i=0;i<e.list.length;i++)if(C.dist(p,e.list[i])<=C.R_HIT){near.set(b,{selfSafe:true,sd:Infinity,dd:C.dist(p,e.list[i]),address,i,jackpot:!!e.t.jackpot,g:{x:e.list[i].x,y:e.list[i].y,z:e.list[i].z},s:{x:p.x,y:p.y,z:p.z}});break;}}
     if(!hit && !(C.safeFor(room.world,p,p.address,C.SAFE_RADIUS)?.isEye))for(const victim of hunters)if(victim!==p && live(victim)&&!safe(victim)&&C.dist(p,victim)<=C.R_HIT && shipSegmentHit(C,b,dx,dy,dz,victim,HB.boxes[victim.nft||0]||HB.boxes[0],HB.pad)){b.impact=victim;damage(victim,C.PVP_DMG,p.address,p);hit=true;break;}
    }
+   if(!hit && b.owner && b.age>=b.life){const q=near.get(b),fq=far.get(b);if(!q&&fq&&fq.dd<4000)note('guard-pass',{a:b.owner.address,chest:fq.address,i:fq.i,jackpot:fq.jackpot,why:'range',d:r1(fq.dd),max:C.R_HIT,gp:[r1(fq.g.x),r1(fq.g.y),r1(fq.g.z)],sp:[r1(fq.s.x),r1(fq.s.y),r1(fq.s.z)]});
+    if(q&&(q.selfSafe||q.sd<400))note('guard-pass',{a:b.owner.address,chest:q.address,i:q.i,jackpot:q.jackpot,why:q.selfSafe?'selfSafe':'geometry',sd:r1(q.sd),zone:r1(GUARD_HIT_ZONE),d:r1(q.dd),gp:[r1(q.g.x),r1(q.g.y),r1(q.g.z)],sp:[r1(q.s.x),r1(q.s.y),r1(q.s.z)]});}
    if(hit)finish(b,'impact',b.impact);else if(b.age>=b.life)finish(b,'expired');
    if(!hit && b.age<b.life){b.x=C.wrap(b.x+dx);b.y=C.wrap(b.y+dy);b.z+=dz;keep.push(b);}
   }

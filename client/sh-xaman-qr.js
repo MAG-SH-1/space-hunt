@@ -13,12 +13,25 @@ const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers
 export function readSession(storage = globalThis.localStorage, now = Date.now()) {
   try { const s = JSON.parse(storage.getItem(SESSION_KEY) || 'null'); return s && typeof s.token === 'string' && s.address && s.sid && Number(s.exp) > now ? s : null; } catch { return null; }
 }
-export function makeQr({ fetchImpl = globalThis.fetch, storage = globalThis.localStorage, now = () => Date.now() } = {}) {
+export function makeQr({ fetchImpl = globalThis.fetch, storage = globalThis.localStorage, now = () => Date.now(), autoRefresh = !!globalThis.document } = {}) {
   const watchers = new Set();
   const sess = () => readSession(storage, now());
   const setSess = v => { try { v ? storage.setItem(SESSION_KEY, JSON.stringify(v)) : storage.removeItem(SESSION_KEY); } catch {} };
   const ok = (address, sid) => { const s = sess(); return !!(s && s.address === address && s.sid === sid); };
   function end() { setSess(null); for (const w of watchers) w.revoke(); }
+  // t2716u: sliding refresh (server flag SESSION_REFRESH in _worker.js). 404 = flag off -> stop for this page. Failures never clear the session.
+  const R = { off: false, last: 0, busy: false };
+  async function refresh(force = false) {
+    const s = sess(); if (!s || R.off || R.busy || (!force && now() - R.last < 10 * 60000)) return false;
+    R.busy = true; R.last = now();
+    try { const r = await fetchImpl('/api/xaman-auth/refresh', { method: 'POST', cache: 'no-store', headers: { authorization: 'Bearer ' + s.token } });
+      if (r.status === 404 || r.status === 405) { R.off = true; return false; }
+      const j = r.ok ? await r.json() : null; const c = sess();
+      if (j && j.ok && j.session && typeof j.session.token === 'string' && c && c.token === s.token && j.address === c.address && j.sid === c.sid && Number(j.session.exp) > Number(c.exp || 0)) { setSess({ ...c, token: j.session.token, exp: Number(j.session.exp) }); try { globalThis.dispatchEvent && globalThis.dispatchEvent(new CustomEvent('sh-session-renewed', { detail: { address: c.address, sid: c.sid, exp: Number(j.session.exp) } })); } catch {} return true; }   // t2718u: sockets authed with the old token (node /ws/comms closes at its exp) re-auth with the new one
+      return false;
+    } catch { return false; } finally { R.busy = false; }
+  }
+  if (autoRefresh) { try { setTimeout(() => refresh(true), 3000); setInterval(() => { if (!globalThis.document || !globalThis.document.hidden) refresh(); }, 60000); globalThis.addEventListener && globalThis.addEventListener('focus', () => refresh()); } catch {} }
   return {
     async handle(url, init) {
       const p = url.pathname.replace(/\/+$/, ''), q = url.searchParams, method = String(init.method || 'GET').toUpperCase();
@@ -49,6 +62,7 @@ export function makeQr({ fetchImpl = globalThis.fetch, storage = globalThis.loca
       return es;
     },
     bearer() { const s = sess(); return s ? s.token : null; },
+    refresh,
     userToken() { const s = sess(); return s && s.userToken || null; },
   };
 }
