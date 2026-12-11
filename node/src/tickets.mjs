@@ -45,10 +45,10 @@ export class XahauTickets {
   async validatedLedger() { const r = await this.rpc('ledger', { ledger_index: 'validated' }); return Number(r.ledger_index ?? (r.ledger && r.ledger.ledger_index)); }
   // phase 4: everything the session-op policy needs, from this node's own read-only view
   async opsView() {
-    const ledger = await this.validatedLedger(), lastSid = await this.lastSid();
+    const ledger = await this.validatedLedger(), ledgerAt = Date.now(), lastSid = await this.lastSid();   // t2834: ledgerAt = when this node read that validated index (lobby clock estimate)
     const last = lastSid ? await this.session(lastSid) : null;
     const hookHash = this.winHookHash ? await this.bankHookHash() : null;
-    return { ledger, lastSid: lastSid || 0, last, G: await this.gamePool(), hookHash, winHook: !!(hookHash && this.winHookHash && hookHash === String(this.winHookHash).toUpperCase()) };
+    return { ledger, ledgerAt, lastSid: lastSid || 0, last, G: await this.gamePool(), hookHash, winHook: !!(hookHash && this.winHookHash && hookHash === String(this.winHookHash).toUpperCase()) };
   }
   async session(sid, ledger) { const h = await this.state(keySession(sid), ledger); return h ? parseSession(h) : null; }
   async seats(sid, n, ledger) {

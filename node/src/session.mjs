@@ -112,6 +112,7 @@ export class SessionManager {
     // the K/bonus/start phases, a running hunt and any session past its deadline keep pollMs (2 s), so K and F are not delayed.
     const loop = async () => { if (this.stopped) return; try { await this.poll(); } catch (e) { this.ev('poll error', e.message); } this.timer = setTimeout(loop, this.nextPollMs()); };
     this.timer = setTimeout(loop, this.pollMs);
+    this.kTimer = setInterval(() => this.kTick().catch(e => this.ev('k tick error', e.message)), this.kTickMs());   // t2834 (b): K + presence timer
     if (this.funder) this.fundTimer = setInterval(() => this.fundTick().catch(e => this.ev('fund error', e.message)), this.fundMs || 60_000);
   }
   // t1972: automatic node top-up (roster hook v2). Only the coordinator (leader of ops) triggers; one Invoke per due slot, each sent once
@@ -130,7 +131,7 @@ export class SessionManager {
       return out;
     } finally { this.funding = false; }
   }
-  stop() { this.stopped = true; clearTimeout(this.timer); clearInterval(this.fundTimer); for (const s of this.sessions.values()) s.node && s.node.stop(); }
+  stop() { this.stopped = true; clearTimeout(this.timer); clearInterval(this.fundTimer); clearInterval(this.kTimer); for (const s of this.sessions.values()) s.node && s.node.stop(); }
   // t2651 audit #1 (H1b): the session coordinator pays O/K/B/F fees -> lowest-id ROSTER node whose wallet holds >= ops.sessCoordMinDrops (default 1.5 XAH,
   // under the 3 XAH top-up floor so it does not flap at every top-up). Balances come from the lease-ops cache (same ledger reads on every node, <= 2 min old);
   // nothing known / nobody funded -> lowest id (the old rule). Signers accept op? from this coordinator OR the old lowest id (mixed versions during a rollout).
@@ -193,16 +194,18 @@ export class SessionManager {
     const b = this.lobbyBase(s), vl = this.verifyLeft(s), kl = this.kLandMs();
     if (b != null) out.lobbyEndsAt = b + this.lobbyMs;
     if (vl > 0) out.verifyEndsAt = s.closedAt + this.verifyMs;
-    if (vl > 0) out.startAt = out.verifyEndsAt; else if (s.closedAt) out.startAt = s.closedAt; else if (b != null && s.kHeld && now >= b + this.lobbyMs) { Object.assign(out, heldView({ held: s.kHeld, lobbyEndAt: b + this.lobbyMs, now, deadline: s.view && s.view.deadline, stallMs: Number.isInteger(this.L().stallMs) ? this.L().stallMs : undefined })); }   // t2758: K held -> fixed state, no countdown
+    if (vl > 0) out.startAt = out.verifyEndsAt; else if (s.closedAt) out.startAt = s.closedAt; else if (b != null && (s.kHeld || this.kOverdue(s, b, now)) && now >= b + this.lobbyMs) { Object.assign(out, heldView({ held: s.kHeld || { code: 'k-submit', reason: 'K not on the ledger within kLandMs', since: b + this.lobbyMs + kl }, lobbyEndAt: b + this.lobbyMs, now, deadline: s.view && s.view.deadline, stallMs: Number.isInteger(this.L().stallMs) ? this.L().stallMs : undefined })); }   // t2758: K held -> fixed state, no countdown
     else if (b != null) { out.kLandMs = kl; out.startAt = Math.max(b + this.lobbyMs + kl, now) + (this.verifyMs > 0 ? this.verifyMs : 0); }
     return out;
   }
+  // t2834 (b): lobby over + kLandMs passed, sales still OPEN with seats, K not seen -> the fixed k-submit view at once (no now+verify countdown in between)
+  kOverdue(s, b, now) { const c = s.view; return !s.closedAt && !!c && c.status === ST.OPEN && c.seats > 0 && now >= b + this.lobbyMs + this.kLandMs(); }
   verifyLeft(s) { return this.verifyMs > 0 && s.closedAt ? Math.max(0, this.verifyMs - (Date.now() - s.closedAt)) : 0; }
   // t2283 observability: compact hunt-core view for /health (read-only; short addresses; no keys)
   coreSummary() {
     const v = this.view || null, s = v && v.lastSid && this.sessions.has(v.lastSid) ? this.sessions.get(v.lastSid) : [...this.sessions.values()].pop();
     if (!s) return null;
-    const out = { sid: s.sid, phase: s.phase, firstSeatAt: s.firstSeatAt || null, closedAt: s.closedAt || null, verifyLeftMs: this.verifyLeft(s), volleyPlanOnJoin: !!this.gameFor(s.sid).volleyPlanOnJoin };
+    const out = { sid: s.sid, phase: s.phase, firstSeatAt: s.firstSeatAt || null, closedAt: s.closedAt || null, firstSeatSrc: s.firstSeatSrc || null, closedSrc: s.closedSrc || null, verifyLeftMs: this.verifyLeft(s), volleyPlanOnJoin: !!this.gameFor(s.sid).volleyPlanOnJoin };
     const n = s.node; if (!n) return out;
     out.node = { role: n.role || null, term: n.term ?? null, leader: n.leaderId ?? null, journal: n.journal ? n.journal.length : null, commit: n.commitSeq ?? null, lag: n.journal && n.commitSeq != null ? n.journal.length - n.commitSeq : null };
     const h = n.world && n.world.h, room = h && h.room; if (!room) return out;
@@ -242,7 +245,7 @@ export class SessionManager {
     }
   }
   async check(op, sid, body) {
-    const v = await this.tickets.opsView(), s = sid === v.lastSid ? v.last : await this.tickets.session(sid);
+    const v = op === 'K' && this.view && Number.isFinite(this.viewAt) && Date.now() - this.viewAt <= this.kViewMs() ? this.view : await this.tickets.opsView(),   /* t2834 (b): K check on the polled view when <= kViewMaxAgeMs old */ s = sid === v.lastSid ? v.last : await this.tickets.session(sid);
     if (op === 'O') return this.openUntilSid != null && sid > this.openUntilSid ? 'sales end after sid ' + this.openUntilSid : checkOpen(v, sid, body, this.ops);
     if (op === 'B') return checkBonus(v, sid, body, s);
     if (op === 'K') { if (body.length) return 'body'; const me = this.sess(sid); return checkClose(s, this.lobbyOver(me, s, me.coordAsk ? this.slackMs : 0), v, this.ops); }
@@ -267,10 +270,112 @@ export class SessionManager {
     const r = await this.relayer.submit(signed); this.ev(op + ' invoke', sid, r.submitted ? 'submitted ' + r.engine_result : r.refused); return r;
   }
 
+  // t2834 (captain 23:53 via Lexx, sid 126/127 sim t2833 s3c/s6): (b) K and presence on their OWN timer with a short RPC budget, so a slow
+  // poll (rate-limited RPC: 5-12 s per poll) can neither delay K nor make timesOf() fall back to now+verify (the 20->18->20 startAt loop).
+  //   kTick every ops.kTickMs (default 1000 ms): gossip() (presence; no RPC) + kStep() on the LAST polled view (ledger index advanced by wall time).
+  //   kStep = the t2656/t2758/t2771 K logic moved out of pollSession unchanged in its gates; propose('K') runs under ops.kRpcBudgetMs (default 5000 ms),
+  //   at most one K attempt in flight per sid; K retry after a read error stays ~10 s (t2771) and is now driven by the 1 s tick, not by the poll.
+  //   k-submit kHeld keeps its first 'since' (it is no longer cleared and re-created on every poll); leader/presence holds clear on go as before.
+  kTickMs() { const k = this.ops && this.ops.kTickMs; return Number.isInteger(k) && k >= 250 && k <= 5000 ? k : 1000; }
+  kRpcMs() { const k = this.ops && this.ops.kRpcBudgetMs; return Number.isInteger(k) && k >= 1000 && k <= 30000 ? k : 5000; }
+  kViewMs() { const k = this.ops && this.ops.kViewMaxAgeMs; return Number.isInteger(k) && k >= 0 && k <= 20000 ? k : 6000; }
+  ledgerMsOps() { const m = this.ops && this.ops.ledgerMs; return Number.isInteger(m) && m > 0 ? m : 4000; }
+  budget(p, ms, what) { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(what + ' rpc budget ' + ms + ' ms')), ms); if (t && t.unref) t.unref(); })]).finally(() => clearTimeout(t)); }
+  viewNow(v) {   // the last polled view with the validated ledger advanced by wall time since the poll began (window checks only)
+    const at = v && Number.isFinite(v.ledgerAt) ? v.ledgerAt : this.viewAt; if (!v || !Number.isInteger(v.ledger) || !Number.isFinite(at)) return v;
+    const d = Math.max(0, Math.floor((Date.now() - at) / this.ledgerMsOps())); return d ? { ...v, ledger: v.ledger + d } : v; }
+  async kTick() {
+    if (this.stopped || this.kTicking) return; this.kTicking = true;
+    try {
+      try { this.gossip(); } catch {}   // presence: own timer (gossip() self-limits to gossipMs)
+      const v = this.view; if (!v || !v.last || !Number.isInteger(v.lastSid)) return;
+      const s = this.sessions.get(v.lastSid); if (!s || s.phase !== 'lobby' || !s.view) return;
+      this.lobbyClock(s, s.view, v, true);
+      await this.kStep(s, s.view, this.viewNow(v));
+    } finally { this.kTicking = false; }
+  }
+  async kStep(s, cur, v) {
+    if (s.kBusy || s.phase !== 'lobby' || !cur || cur.status !== ST.OPEN) return; s.kBusy = true;
+    try {
+      if (this.isCoord() && cur.seats > 0 && this.lobbyOver(s, cur) && !checkClose(cur, true, v, this.ops)) {
+        // t2656: no K without a public leader, and (presenceGate) not before min(minJoin, seats) paid seats hold a live socket somewhere in the mesh.
+        // A lobby whose players never connect stays open; at its deadline F refunds every ticket (hook, no leader needed).
+        const c = this.coord(), present = this.presentCount(s.sid), b = this.lobbyBase(s), lobbyEndAt = b != null ? b + this.lobbyMs : null;
+        const g = kGate({ cfg: this.L(), leaderOk: c.leaderOk, leaderWhy: c.why, present, seats: cur.seats, lobbyEndAt, now: Date.now(), requireJoin: this.gameFor(s.sid).requireJoin === true });   // t2758: bounded presence wait
+        if (!g.go) { if (!s.kHeld || s.kHeld.code !== g.code) { s.kHeld = { code: g.code, reason: g.reason, since: Date.now() }; s.kHeldWhy = g.code; this.LS().kHeld++; this.ev('K held', s.sid, g.reason); } else s.kHeld.reason = g.reason; }
+        else {
+          if (g.code && s.kGoWhy !== g.code) { s.kGoWhy = g.code; this.ev('K', s.sid, g.reason); }
+          if (s.kHeld && s.kHeld.code !== 'k-submit') s.kHeld = null;   // t2834: k-submit stays fixed until K is on the ledger
+          s.kGoAt ||= Date.now();
+          if (!s.kPending) {   // t2834 (b): one K attempt in flight; the caller waits at most kRpcBudgetMs
+            s.kPending = Promise.resolve().then(() => this.propose('K', s.sid, Buffer.alloc(0))).catch(e => { s.kLast = { at: Date.now(), submitted: false, why: String(e && e.message || e).slice(0, 160) }; }).finally(() => { s.kPending = null; });
+          }
+          try { await this.budget(s.kPending || Promise.resolve(), this.kRpcMs(), 'K'); } catch (e) { if (!s.kLast || !s.kLast.submitted) s.kLast = { at: Date.now(), submitted: false, why: e.message }; }
+        } }   // t2120i: no K near DLN
+      // t2771 (sid 126): kGate passed but K not on the ledger within kLandMs (submit refused / read failed / not validated) -> fixed k-submit state, no moving startAt
+      if (s.phase === 'lobby' && cur.status === ST.OPEN && cur.seats > 0 && !s.kGoAt && this.lobbyOver(s, cur) && !checkClose(cur, true, v, this.ops)) {   // t2771: followers see the same fixed state
+        const b0 = this.lobbyBase(s), g0 = kGate({ cfg: this.L(), leaderOk: this.coord().leaderOk, leaderWhy: null, present: this.presentCount(s.sid), seats: cur.seats, lobbyEndAt: b0 != null ? b0 + this.lobbyMs : null, now: Date.now(), requireJoin: this.gameFor(s.sid).requireJoin === true });
+        if (g0.go && !s.kHeld) s.kGoAt = Date.now(); }
+      if (s.phase === 'lobby' && cur.status === ST.OPEN && cur.seats > 0 && s.kGoAt && !s.kHeld && Date.now() - Math.max(s.kGoAt, (this.lobbyBase(s) ?? 0) + this.lobbyMs) >= this.kLandMs()) {
+        const kl = s.kLast, reason = kl && !kl.submitted ? 'K submit failed: ' + kl.why : kl ? 'K submitted (' + kl.why + ') but not on the ledger yet' : 'K not on the ledger within kLandMs';
+        const b1 = this.lobbyBase(s), since = b1 != null ? Math.max(s.kGoAt, b1 + this.lobbyMs) + this.kLandMs() : Date.now();   // t2834: deterministic since (ledger lobby clock)
+        s.kHeld = { code: 'k-submit', reason: reason.slice(0, 200), since: Math.min(since, Date.now()) }; s.kHeldWhy = 'k-submit'; this.LS().kHeld++; this.ev('K held', s.sid, 'k-submit', s.kHeld.reason); }
+      else if (s.phase === 'lobby' && s.kHeld && s.kHeld.code === 'k-submit' && s.kLast) { const kl = s.kLast; s.kHeld.reason = (!kl.submitted ? 'K submit failed: ' + kl.why : 'K submitted (' + kl.why + ') but not on the ledger yet').slice(0, 200); }
+    } finally { s.kBusy = false; }
+  }
+  // t2834 (a): the lobby clock (firstSeatAt -> lobbyEndsAt/leftMs/startAt, lobbyOver, K gate) and closedAt (verify window, start gate) come from the
+  //   LEDGER, not from the moment this node's poll happened to see them, so every node shows and acts on the same instant (sim t2833 s3c: 2.7/14.4/7.6 s).
+  //   firstSeatAt: bank v0.7.6 anchors DLN = first-ticket ledger + W (hook line 859) -> L1 = deadline - W (W = the session's window from mode 1 when seen,
+  //     else ops.windowLedgers, the W every node checked at O). Until L1's close_time is read: estimate readAt - (validated - L1 + 0.5) x ledgerMs (never later
+  //     than the local first sight). close_time read (rpc 'ledger', read-only, kRpcBudgetMs, retried every 3 s, max 20) -> firstSeatAt = close_time (ms).
+  //   closedAt: first ledger in (last ledger seen OPEN, ledger seen CLOSED + 2] whose session state is CLOSED (= the K ledger, <= 10 reads), its close_time.
+  //   Xahau close_time has 10 s resolution: the shared value may differ from the real instant by up to ~5 s, but it is the SAME on every node.
+  //   Legacy DLN session (mode 0), implausible L1 or any read error -> the old local clock stays (src 'local'). /health huntCore: firstSeatSrc, closedSrc.
+  winW(s) { if (Number.isInteger(s.winW) && s.winW > 0) return s.winW; const w = this.ops && this.ops.windowLedgers; return Number.isInteger(w) && w > 0 && w <= 20000 ? w : DEFAULT_OPS.windowLedgers; }
+  async ledgerCloseMs(idx) {
+    if (!this.tickets || typeof this.tickets.rpc !== 'function') throw new Error('no rpc');
+    const r = await this.budget(this.tickets.rpc('ledger', { ledger_index: idx }), this.kRpcMs(), 'ledger'), l = r && (r.ledger || r), ct = Number(l && l.close_time);
+    if (!Number.isFinite(ct) || ct <= 0) throw new Error('no close_time'); return (ct + 946684800) * 1000;
+  }
+  clockTry(s, key) { const t = Date.now(), st = (s.clk ||= {})[key] ||= { busy: false, at: 0, n: 0 }; if (st.busy || st.n >= 20 || t - st.at < 3000) return null; st.busy = true; st.at = t; st.n++; return st; }
+  lobbyClock(s, cur, v, tickOnly = false) {
+    if (!cur) return;
+    if (cur.mode === 1 && Number.isInteger(cur.window) && cur.window > 0) s.winW = cur.window;
+    if (!(cur.seats > 0)) return;
+    const now = Date.now();
+    if (!s.firstSeatAt) { if (tickOnly) return; s.firstSeatAt = now; s.firstSeatSrc = 'local'; s.firstSeenAt = now; this.ev('first seat', s.sid); }   // t2283 lobbyFrom firstTicket
+    if (s.firstSeatSrc === 'ledger') return;
+    const L1 = cur.mode === 2 && Number.isInteger(cur.deadline) ? cur.deadline - this.winW(s) : null;
+    if (!Number.isInteger(L1) || L1 <= 0 || (cur.opened > 0 && L1 < cur.opened) || (v && Number.isInteger(v.ledger) && L1 > v.ledger + 2)) return;
+    s.firstSeatLedger = L1;
+    if (!tickOnly && s.firstSeatSrc === 'local' && v && Number.isInteger(v.ledger) && (Number.isFinite(v.ledgerAt) || Number.isFinite(this.viewAt))) {
+      const est = (Number.isFinite(v.ledgerAt) ? v.ledgerAt : this.viewAt) - (Math.max(0, v.ledger - L1) + 0.5) * this.ledgerMsOps();   /* +0.5: the index is read on average half a ledger after it closed */ if (est < s.firstSeatAt) s.firstSeatAt = est; s.firstSeatSrc = 'ledger-est'; }
+    const st = this.clockTry(s, 'first'); if (!st) return;
+    this.ledgerCloseMs(L1).then(ms => {
+      const t = Date.now(), seen = s.firstSeenAt || s.firstSeatAt || t, lo = seen - this.winW(s) * this.ledgerMsOps() * 1.5;
+      if (ms > t + 15000 || ms < lo) { st.n = 99; this.ev('first seat ledger time implausible', s.sid, L1, new Date(ms).toISOString()); return; }
+      s.firstSeatAt = ms; s.firstSeatSrc = 'ledger'; this.ev('first seat ledger time', s.sid, 'L' + L1, new Date(ms).toISOString());
+    }, e => { s.clkErr = String(e && e.message || e).slice(0, 120); }).finally(() => { st.busy = false; });
+  }
+  closeClock(s) {
+    if (s.closedSrc === 'ledger' || !this.tickets || typeof this.tickets.session !== 'function' || typeof this.tickets.rpc !== 'function') return;
+    const hi = Number.isInteger(s.closedSeenLedger) ? s.closedSeenLedger + 2 : null; if (hi == null) return;
+    const lo = Number.isInteger(s.lastOpenLedger) && s.lastOpenLedger < hi ? s.lastOpenLedger + 1 : hi - 9;
+    const st = this.clockTry(s, 'close'); if (!st) return;
+    (async () => {
+      let Lc = null;
+      for (let L = Math.max(lo, hi - 9); L <= hi; L++) { const x = await this.budget(this.tickets.session(s.sid, L), this.kRpcMs(), 'session@L'); if (x && x.status === ST.CLOSED) { Lc = L; break; } }
+      if (Lc == null) { st.n = 99; return; }
+      const ms = await this.ledgerCloseMs(Lc), t = Date.now();
+      if (ms > t + 15000 || ms < (s.closedAt || t) - 120000) { st.n = 99; this.ev('K ledger time implausible', s.sid, Lc, new Date(ms).toISOString()); return; }
+      s.closedAt = ms; s.closedSrc = 'ledger'; s.closedLedger = Lc; this.ev('K ledger time', s.sid, 'L' + Lc, new Date(ms).toISOString());
+    })().catch(e => { s.clkErr = String(e && e.message || e).slice(0, 120); }).finally(() => { st.busy = false; });
+  }
+
   async poll() {
     if (this.busy || this.stopped) return; this.busy = true;
     try {
-      const v = await this.tickets.opsView(); this.view = v;
+      const t0 = Date.now(), v = await this.tickets.opsView(); this.view = v; this.viewAt = t0;   // t2834: viewAt = poll start (ledger-index clock estimate)
       this.gossip();   // t2656
       try { this.summary(); } catch {}   // t2641 hole 6: the 'ALERT dln' log fires even with nobody reading /health
       if (v.last && !this.sessions.has(v.lastSid)) { this.sess(v.lastSid).view = v.last; this.ev('session on ledger', v.lastSid, 'status', v.last.status, 'seats', v.last.seats + '/' + v.last.cap); }
@@ -280,7 +385,7 @@ export class SessionManager {
         if (p && this.openProp && this.openProp.sid === p.sid && !checkOpen(v, p.sid, this.openProp.body, this.ops)) p = this.openProp; else this.openProp = p;
         if (this.autoOpen && p && (this.openUntilSid == null || p.sid <= this.openUntilSid) && this.isCoord() && Date.now() - this.goneAt >= this.ops.restMs) await this.propose(p.op, p.sid, p.body);   // t2120i: openUntilSid = one-shot sales (captain test)
       } else this.goneAt = 0;
-      for (const s of this.sessions.values()) await this.pollSession(s, v);
+      for (const s of this.sessions.values()) { await this.pollSession(s, v); if (s.closedAt && s.closedSrc === 'local' && s.phase !== 'gone') this.closeClock(s); }   // t2834: retry the K ledger time (3 s spacing)
     } finally { this.busy = false; }
   }
   async pollSession(s, v) {
@@ -297,24 +402,11 @@ export class SessionManager {
       s.fAt = Date.now(); this.ev('backup F', s.sid, 'rank', this.fBackupRank(), 'ledger', v.ledger, 'deadline', cur.deadline); s.FTx = await this.relayUnsigned('F', s.sid); return; }
     if (s.phase === 'lobby') {
       s.view = cur;
-      if (cur.seats > 0 && !s.firstSeatAt) { s.firstSeatAt = Date.now(); this.ev('first seat', s.sid); }   // t2283 lobbyFrom firstTicket
+      this.lobbyClock(s, cur, v);   // t2834 (a): first-ticket clock from the ledger (same on every node)
       if (cur.status === ST.OPEN && cur.seats > 0 && !s.blockedLogged && this.lobbyOver(s, cur)) { const w = windowInfo(cur.deadline, v.ledger, this.ops, 0, 0, cur.seats); if (w && !w.canClose) { s.blockedLogged = true; this.ev('start blocked', s.sid, w.reason); } }   // t2400c5f2b4c: say why (K refused near DLN)
-      if (cur.status === ST.CLOSED) { s.phase = 'bonus'; s.closedAt = Date.now(); this.ev('sales closed on ledger', s.sid); }
-      else if (this.isCoord() && cur.seats > 0 && this.lobbyOver(s, cur) && !checkClose(cur, true, v, this.ops)) {
-        // t2656: no K without a public leader, and (presenceGate) not before min(minJoin, seats) paid seats hold a live socket somewhere in the mesh.
-        // A lobby whose players never connect stays open; at its deadline F refunds every ticket (hook, no leader needed).
-        const c = this.coord(), present = this.presentCount(s.sid), b = this.lobbyBase(s), lobbyEndAt = b != null ? b + this.lobbyMs : null;
-        const g = kGate({ cfg: this.L(), leaderOk: c.leaderOk, leaderWhy: c.why, present, seats: cur.seats, lobbyEndAt, now: Date.now(), requireJoin: this.gameFor(s.sid).requireJoin === true });   // t2758: bounded presence wait
-        if (!g.go) { if (!s.kHeld || s.kHeld.code !== g.code) { s.kHeld = { code: g.code, reason: g.reason, since: Date.now() }; s.kHeldWhy = g.code; this.LS().kHeld++; this.ev('K held', s.sid, g.reason); } else s.kHeld.reason = g.reason; }
-        else { if (g.code) this.ev('K', s.sid, g.reason); s.kHeld = null; s.kGoAt ||= Date.now(); await this.propose('K', s.sid, Buffer.alloc(0)); } }   // t2120i: no K near DLN
-      // t2771 (sid 126): kGate passed but K not on the ledger within kLandMs (submit refused / read failed / not validated) -> fixed k-submit state, no moving startAt
-      if (s.phase === 'lobby' && cur.status === ST.OPEN && cur.seats > 0 && !s.kGoAt && this.lobbyOver(s, cur) && !checkClose(cur, true, v, this.ops)) {   // t2771: followers see the same fixed state
-        const b0 = this.lobbyBase(s), g0 = kGate({ cfg: this.L(), leaderOk: this.coord().leaderOk, leaderWhy: null, present: this.presentCount(s.sid), seats: cur.seats, lobbyEndAt: b0 != null ? b0 + this.lobbyMs : null, now: Date.now(), requireJoin: this.gameFor(s.sid).requireJoin === true });
-        if (g0.go && !s.kHeld) s.kGoAt = Date.now(); }
-      if (s.phase === 'lobby' && cur.status === ST.OPEN && cur.seats > 0 && s.kGoAt && !s.kHeld && Date.now() - Math.max(s.kGoAt, (this.lobbyBase(s) ?? 0) + this.lobbyMs) >= this.kLandMs()) {
-        const kl = s.kLast, reason = kl && !kl.submitted ? 'K submit failed: ' + kl.why : kl ? 'K submitted (' + kl.why + ') but not on the ledger yet' : 'K not on the ledger within kLandMs';
-        s.kHeld = { code: 'k-submit', reason: reason.slice(0, 200), since: Date.now() }; s.kHeldWhy = 'k-submit'; this.LS().kHeld++; this.ev('K held', s.sid, 'k-submit', s.kHeld.reason); }
-      else if (s.phase === 'lobby' && s.kHeld && s.kHeld.code === 'k-submit' && s.kLast && !s.kLast.submitted) s.kHeld.reason = ('K submit failed: ' + s.kLast.why).slice(0, 200);
+      if (cur.status === ST.OPEN && Number.isInteger(v.ledger)) s.lastOpenLedger = v.ledger;
+      if (cur.status === ST.CLOSED) { s.phase = 'bonus'; s.closedAt = Date.now(); s.closedSrc = 'local'; s.closedSeenLedger = Number.isInteger(v.ledger) ? v.ledger : null; this.ev('sales closed on ledger', s.sid); this.closeClock(s); }   // t2834 (a): closedAt -> K ledger close_time
+      else await this.kStep(s, cur, v);   // t2834 (b): same step also runs on its own timer (kTick), bounded by kRpcBudgetMs
     }
     if (s.phase === 'bonus') {
       const p = proposeBonus(v, s.sid, cur);
