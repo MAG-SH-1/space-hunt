@@ -8,7 +8,7 @@
 //     ticket-request goes to onControl (the page opens the Xaman ticket with the game key memo — ticket.js)
 //   - leader events arrive as {t:'ev', list} and are delivered to main.js one by one, exactly like the live server's messages
 // Works in browsers and in Node (tests inject WebSocketImpl and a game key). No secrets: the private key is a non-extractable CryptoKey.
-import { createLabel } from '../session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3-t2800-v4';   // t2721u: the authority label has ONE owner (session-flow createLabel)
+import { createLabel } from '../session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3-t2800-v4-t2801v3';   // t2721u: the authority label has ONE owner (session-flow createLabel)
 const enc = new TextEncoder();
 const hexOf = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 // t2350: sids the player finished (dock exit / "finish hunt" leave final, or the gateway said 'finished'); kept per tab session, newest 8

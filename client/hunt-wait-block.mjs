@@ -35,6 +35,7 @@ const CSS = `
 #huntWait .hwGrid .v{font:700 16px/1.2 var(--font-mono,"Space Mono",ui-monospace,monospace);font-variant-numeric:tabular-nums;color:#eafcff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #huntWait .hwGrid .gold{color:#ffd75a;min-width:9ch}
 #huntWait .hwNote{margin-top:12px;font:500 12px/1.4 "Manrope",sans-serif;color:#8aa0a8;text-align:center;min-height:2.8em;color:#b7c6cc}
+#huntWait .hwHull{min-height:0;margin-top:10px;color:#ffd75a}#huntWait .hwHull[hidden]{display:none}
 body.huntwait #sessionClock,body.huntwait #hullWarn,body.huntwait #flash,body.huntwait #banner{visibility:hidden!important}
 body.huntwait #ticketBox{display:none!important}
 body.huntwait-boot #loadScreen,body.huntwait #loadScreen{display:none!important;opacity:0!important;pointer-events:none!important}
@@ -48,7 +49,7 @@ const HTML = '<div class="hw"><div class="hwTitle"><i></i><span id="hwTitle"></s
   + '<div class="hwSteps"><div id="hwS1"><b></b><span id="hwS1t"></span></div><div id="hwS2"><b></b><span id="hwS2t"></span></div><div id="hwS3"><b></b><span id="hwS3t"></span></div></div>'
   + '<div class="hwGrid"><div><span class="k" id="hwKt"></span><span class="v gold" id="hwVt"></span></div><div><span class="k" id="hwKb"></span><span class="v gold" id="hwVb"></span></div>'
   + '<div><span class="k" id="hwKp"></span><span class="v" id="hwVp" data-user-content></span></div><div><span class="k" id="hwKs"></span><span class="v" id="hwVs"></span></div></div>'
-  + '<div class="hwNote" id="hwNote"></div></div>';
+  + '<div class="hwNote hwHull" id="hwHull" hidden></div><div class="hwNote" id="hwNote"></div></div>';
 
 function ensureCss(doc) {
   if (doc.getElementById('huntWaitCss')) return;
@@ -118,6 +119,7 @@ export function createHuntWaitBlock({ getInfo, t, doc = document, every = 100, o
     for (const [id, ok, key] of sts) { const e = $(id); const c = ok ? 'ok' : (!cur ? 'cur' : ''); if (!ok) cur = true; if (e.className !== c) e.className = c; set(id + 't', t(key)); }
     set('hwKt', t('hunt.wait.treasure')); set('hwKb', t('hunt.wait.bank')); set('hwKp', t('hunt.wait.pilot')); set('hwKs', t('hunt.wait.ship'));
     set('hwVt', i.treasure || '—'); set('hwVb', i.bank || '—'); set('hwVp', i.pilot || '—'); set('hwVs', i.ship || '—');
+    set('hwHull', i.hullNote || ''); { const hh = $('hwHull'); if (hh) hh.hidden = !i.hullNote; }   // t2801: 'NFT hull applies from hunt #N' (text only)
     set('hwNote', i.note || t(i.retry ? 'hunt.wait.retry' : 'hunt.wait.note'));   // t2497 v7: node window reason wins
   }
   const timer = setInterval(draw, every);

@@ -1,11 +1,11 @@
 import { createFaqUI } from './faq-ui.js';
-import { fetchHuntSettlement, sidFromSession, nodePayoutState } from './hunt-settle.mjs?v=t2640-audit-v1-t2800-v4';   // t2640: public ledger settlement
+import { fetchHuntSettlement, sidFromSession, nodePayoutState } from './hunt-settle.mjs?v=t2640-audit-v1-t2800-v4-t2801v3';   // t2640: public ledger settlement
 import { inferScreen, applyScreenDom, touchAllowedFor, inHuntClass, HUB_SCREENS } from './screen-state.js?v=t1874-screens-v2-t1875-nodelay-v1-t1876-specfly-v1-t1887-mint-v1';   // t1869u: one screen at a time
-import { hullReply } from './hull-sync.mjs?v=t2800-v4';   // t2800 v3: node 'hull' reply -> client actions (one owner)
+import { hullReply, nftFromSid, nftPending, grantText } from './hull-sync.mjs?v=t2800-v4-t2801v3';   // t2800 v3: node 'hull' reply -> client actions (one owner); t2801: + the nftHullsFromSid threshold, the 'applies from hunt #N' verdict, the granted-hull text
 import { createFairPlayUI, explorerOriginFor, explorerTxUrl } from './fair-play.js?v=t1572-fairplay-v1-t1578-palette-v1-t1580-gyrohide-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t1807-notestnet-v1-t2800-v1';   // t1572u
 import { initVersionBadge, refreshVersionBadge } from './version-ui.js?v=t1287-ver-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2615-beta-v1';
 import { initBankBadge, setBankBadge } from './bank-badge.js?v=t2700u-carry-v1-t2655-pot-v1-t1351-bank-v1-t1362-bankcount-v1-t1403-bankcount-v1-t1414-banksplit-v1-t1416-bankcenter-v1-t1418-reserve-v1-t1420-bankwide-v1-t1432-nonext-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t1813-v05-v1-t1921-zerohint-v1-t1922-framefit-v1-t1925-baywiden-v1-t1926b-frameh-v1-t1927-vaultmid-v1-t1928-rowsdown-v1-t2560-hunt108-v1';   // t1351u: lobby «Космический банк» badge (variant A); t1414u bank split
-import { initAutonomyPanel } from './autonomy-panel.mjs?v=t2800-v4';   // t2800: lobby 'lives on its own on Evernode' panel under the bank badge
+import { initAutonomyPanel } from './autonomy-panel.mjs?v=t2800-v4-t2801v3';   // t2800: lobby 'lives on its own on Evernode' panel under the bank badge
 // Космическая охота · 3D-космос воронов. Мир = starmap Odin's Eye (через прокси serve.mjs) → звёзды-аккаунты на плоском торе.
 // Оси: логика (x, y — плоскость тора, z — высота) → Three.js (X = x, Z = y, Y = z). Рендер 3×3 копии сектора, шва нет.
 import * as THREE from 'three';
@@ -25,8 +25,8 @@ import * as NFT from './nft-ships.js?v=t1319-trireme-nozzle-v1-t1324-chrysalis-v
 import { getOwnedShipIds, getOwnedShipCounts, ownershipNote, NFT_SHIP_OWNERSHIP_STUB, clearOwnedCache, shipIdFromMintUri } from './nft-ownership.js?v=t1889-reveal-v1';   // владение корпусами: только mainnet rMint
 import { shipCardState, shipPickerBanner, canSelectShip } from './ship-picker-logic.mjs';   // t1117u: база всегда доступна; NFT — по владению
 import { fetchPlayerDock, dockView, watchDock } from './dock-wait-ui.mjs';
-import { createHuntWaitBlock } from './hunt-wait-block.mjs?v=t2497-wait-v7-t2625-hud-v1-t2627-timer-v1-t2721u-s121-v3-t2800-v4';
-import { flow as FLOW, PH as FPH, sidNum as fSid } from './session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3-t2800-v4';   // t2714u: ONE session flow (phase, deadline, clock, pot, finished sids)
+import { createHuntWaitBlock } from './hunt-wait-block.mjs?v=t2497-wait-v7-t2625-hud-v1-t2627-timer-v1-t2721u-s121-v3-t2800-v4-t2801v3';
+import { flow as FLOW, PH as FPH, sidNum as fSid } from './session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3-t2800-v4-t2801v3';   // t2714u: ONE session flow (phase, deadline, clock, pot, finished sids)
 import { createIdleCountdown, createIdleUI } from './idle-countdown.mjs?v=t2638-idle-v1';   // t2638: node-owned idle countdown (pause menu + HUD banner <= 30 s)   // t2497: post-payment waiting block, sector not rendered behind it
 const HW = { snaps: 0, lastSnap: 0, firstSnap: 0, since: 0, readyFor: null, huntSess: null };   // t2497
 import { applyMintSupplyDom } from './mint-supply-ui.mjs';   // t1119u: MINT badge — numbers only, label preserved
@@ -2428,6 +2428,14 @@ if (qs.has('nftShip')) try { nftDef ? localStorage.setItem(NFT_KEY, String(nftDe
 let nftMesh = null, nftShot = nftDef && NFT.shotProfile(nftDef.id), nftStats = nftDef && NFT.statsOf(nftDef.id);
 const shipNft = new THREE.Group(); shipNft.visible = false; ship.add(shipNft);
 const nftActive = () => !!nftDef;
+let nftFromSidV = null, hullGrant = null;   // t2801: settings game.nftHullsFromSid (null = unknown / old node -> no note); hullGrant = what the node ran for this hunt {nft,max,hp,sid}
+const nftPend = () => nftPending({ nftId: nftActive() ? nftDef.id : 0, sid: Number(FLOW.sid) || 0, from: nftFromSidV });   // threshold N while the selected NFT hull will NOT be applied in this hunt, else null
+const nftPendText = () => { const n = nftPend(); return n ? globalThis.SpaceHuntI18n.t('hull.nftFromSid', { p0: n }) : ''; };
+const grantName = g => g.nft ? ((NFT.getShip(g.nft) || {}).name || '') : NFT.BASE_SHIP.name;
+async function nftFromRefresh() {   // t2801: read-only GET /api/settings (same-origin shim -> a live node); a failure keeps the last value
+  try { const r = await fetch('/api/settings', { cache: 'no-store' }); if (!r.ok) return; const n = nftFromSid(await r.json()); if (n != null) nftFromSidV = n; } catch (_) {}
+}
+nftFromRefresh(); setInterval(nftFromRefresh, 300000);
 globalThis.SH_NFT_ID = () => nftDef ? nftDef.id : 0;   // t2800 v3: the cluster socket's signed _join carries the selected NFT ship id (0/absent = base ship)
 // Без NFT корабля — базовый Needlefly (эскиз C, капитан 2026-10-31): броня 86 → HP 86 · мощь 88 · скорость 88, двойные бледные струи.
 // ?baseShip=legacy (lexx|bio) — прежний вид (Lexx / био капитана) только для теста; статы и HP — всё равно базы (сервер считает nft 0 = база).
@@ -3496,7 +3504,7 @@ function renderShipPicker() {
     }
     if (S.started && !S.ended && S.phase !== 'lobby' && S.phase !== 'verify' && S.role === 'hunter') { $('pfMsg').textContent = globalThis.SpaceHuntI18n.t("m0143"); return; }
     applyNftShipSkin(id); const sa = AUTH && AUTH.address; if (sa) { profile = Profile.saveProfile(sa, { ship: id, server: !!profile.server }); const gen = profileGen; pushServerProfile(sa, AUTH.sid, { ship: id }, gen); } else profile = Profile.emptyProfile(null);
-    $('pfMsg').textContent = id ? globalThis.SpaceHuntI18n.t("m1413",{p0:(NFT.getShip(id).name)}) : globalThis.SpaceHuntI18n.t("m0145"); renderShipPicker();
+    $('pfMsg').textContent = (id ? globalThis.SpaceHuntI18n.t("m1413",{p0:(NFT.getShip(id).name)}) : globalThis.SpaceHuntI18n.t("m0145")) + (nftPendText() ? ' ' + nftPendText() : ''); renderShipPicker();   // t2801: + 'NFT hull applies from hunt #N' while the node would still run the base hull
   };
 }
 
@@ -6438,12 +6446,13 @@ function onNet(m) {
   switch (m.t) {
     case 'hull': {   // t2800 v3: hull-sync.mjs owns the decision (node max/hp applied as sent; a refused / unapplied hull falls back to the base ship with a note)
       if(net.rules?.authority>=2&&m.nft!=null)net.authoritativeNft=m.nft;   // сервер проверил NFT-корпус в леджере (Issuer хука минта): чужой / нет в кошельке → обычный корабль
-      const hr = hullReply(m, { nftId: nftActive() ? nftDef.id : 0, hp: S.hp });
+      const hr = hullReply(m, { nftId: nftActive() ? nftDef.id : 0, hp: S.hp, sid: Number(FLOW.sid) || 0, from: nftFromSidV });
       if (hr.skin != null) {
         const I = globalThis.SpaceHuntI18n, was = nftDef;
-        if (hr.note) log('🛡 ' + (hr.note === 'reason' ? I.localizeText(hr.noteArgs.reason).replace('#' + hr.noteArgs.id, was ? was.name : '') : I.t(hr.note)), 'dim');
+        if (hr.note) log('🛡 ' + (hr.note === 'reason' ? I.localizeText(hr.noteArgs.reason).replace('#' + hr.noteArgs.id, was ? was.name : '') : I.t(hr.note, hr.noteArgs || undefined)), 'dim');
         applyNftShipSkin(hr.skin, hr.save);
       }
+      if (hr.grant) { hullGrant = { ...hr.grant, sid: Number(FLOW.sid) || 0 }; const gt = grantText(grantName(hr.grant), hr.grant); if (gt) log('🛡 ' + globalThis.SpaceHuntI18n.t('hull.granted', { p0: grantName(hr.grant), p1: Math.round(hr.grant.hp), p2: Math.round(hr.grant.max) }), 'dim'); }   // t2801: always say which hull the node actually runs
       if (Array.isArray(m.owned)) owned = m.owned.slice();
       if (hr.hp != null) S.hp = hr.hp; else if (hr.clampToHull) S.hp = Math.min(S.hp, hull().hp);
       return;
@@ -8736,14 +8745,16 @@ function huntWaitInfo() {   // t2714u: sync screen = pure view of FLOW for a pai
   else if (v.kind === 'end') { ms = null; phase = 'hunt'; }
   const amt = waitFmtAmounts();
   let ship = ''; try { ship = hull().name || ''; } catch (_) {}
-  return { active: true, n: String(FLOW.sid || ''), phase, ms, frac, steps, treasure: amt.treasure, bank: amt.bank, pilot: waitPilot(), ship, retry: ph === FPH.HUNT && HW.since > 0 && now - HW.since > HUNT_PREP_STUCK_MS, note: waitTroubleNote(), stalled: !!(v.kind === 'held' && v.stalled) };   // t2800 (f): was retry:false, note:'' (a stuck verify / prep looped silently)
+  try { if (hullGrant && hullGrant.sid === (Number(FLOW.sid) || 0)) ship = grantText(grantName(hullGrant), hullGrant) || ship; } catch (_) {}   // t2801: the hull the node granted (name hp/max), not the client's guess
+  return { active: true, n: String(FLOW.sid || ''), phase, ms, frac, steps, treasure: amt.treasure, bank: amt.bank, pilot: waitPilot(), ship, retry: ph === FPH.HUNT && HW.since > 0 && now - HW.since > HUNT_PREP_STUCK_MS, note: waitTroubleNote(), hullNote: nftPendText(), stalled: !!(v.kind === 'held' && v.stalled) };   // t2800 (f): was retry:false, note:'' (a stuck verify / prep looped silently)
 }
 const HUNT_PREP_STUCK_MS = 30000;   // t2800 (f): sector prep (map / treasure / sync) not 3/3 this long after the hunt started -> the existing 'still syncing — retrying' note
+const HELD_TEXT = { leader: 'hunt.wait.heldLeader', presence: 'hunt.wait.heldPresence', 'k-submit': 'hunt.wait.heldKSubmit', 'start-jump': 'hunt.wait.heldKSubmit' };   // t2801: node kHeld code (or the client's startAt-jump guard) -> text
 function waitTroubleNote() {   // t2800 v3: FLOW.startTrouble() is the one owner of the verdict (node kHeld first; the client restart/timeout check only for older nodes); this only words it
   const st = FLOW.startTrouble(); if (!st) return '';
   const I = globalThis.SpaceHuntI18n;
-  if (st.kind === 'held') return st.stalled ? I.t(st.refundAtLedger ? 'hunt.wait.heldStalledLedger' : 'hunt.wait.heldStalled', { p0: st.refundAtLedger || '' })
-    : I.t(st.code === 'leader' ? 'hunt.wait.heldLeader' : st.code === 'presence' ? 'hunt.wait.heldPresence' : 'hunt.wait.heldJoinOver') + (st.reason ? ' (' + st.reason + ')' : '');
+  if (st.kind === 'held') return st.stalled && st.refundAtLedger ? I.t('hunt.wait.heldStalledLedger', { p0: st.refundAtLedger }) : st.stalled ? I.t('hunt.wait.heldStalled')   // t2801 v2: refund line only when stalled && refundAtLedger; stalled without a ledger -> 'will be refunded automatically'
+    : I.t(HELD_TEXT[st.code] || 'hunt.wait.heldJoinOver') + (st.reason ? ' (' + st.reason + ')' : '');
   return I.t(st.code ? 'hunt.wait.verifyStuckCode' : 'hunt.wait.verifyStuck', { p0: st.code });
 }
 function huntWaitReleased() { try { flash.innerHTML = ''; flash.style.opacity = 0; flashT = 0; } catch (_) {} }   // t2515: no stale «waiting for hunters» chip after entry

@@ -78,18 +78,33 @@ export const VERIFY_RESTART_MS = 1500, VERIFY_MAX_RESTARTS = 2, VERIFY_STUCK_MS 
 export const epochMs = (v, ref) => { const n = Number(v); return v != null && Number.isFinite(n) && n > 0 && Math.abs(n - ref) < 12 * 3600e3 ? n : null; };
 const authWho = () => { try { const a = JSON.parse(globalThis.localStorage.getItem('hunt.auth') || 'null'); return (a && a.address) || ''; } catch { return ''; } };
 // t2800 v3 (node cwqehrzi): while K has not landed the node sends a FIXED kHeld {code:'leader'|'presence'|..., reason, since, stalled, refundAtLedger?} and NO moving startAt (the #154 loop). View only; strings are shown via textContent.
-const KHELD_CODES = new Set(['leader', 'presence', 'join-wait-over']);   // t2800 v4: the node's three kHeld codes (cwqehrzi)
+const KHELD_CODES = new Set(['leader', 'presence', 'join-wait-over', 'k-submit']);   // t2800 v4: the node's three kHeld codes (cwqehrzi); t2801: + 'k-submit' (K built but not submitted/landed: RPC rate limit, #126; cwqehrzl: kHeld {code, reason, since, stalled, refundAtLedger?}, stalled = lobby end + 120 s)
+// t2801 v3 (sim s6): the startAt guard, ONE rule set, in place of the v1/v2 '> 2 s on 2 polls in a row, clear after 10 s stable'.
+// A real countdown has a FIXED deadline: startAt stays put while the remaining time falls with the clock. A looping node recomputes startAt = now + 20 s,
+// so the deadline moves LATER, in steps of about the poll gap (1-3 s; the shown 20->18->20 is a step under 2 s).
+//   slip      = startAt(this poll) - anchor.  slip > LATE_MS (1000): the deadline moved later = one 'push' (backward jump of the countdown).
+//   anchor    = the LOWEST startAt seen since the last push (a push re-anchors on the new value).
+//   confirm   = a later startAt by more than BIG_MS (2000) is a push at once; a later startAt by LATE_MS..BIG_MS is a push only if the NEXT poll is still later than anchor + LATE_MS
+//               (a one-poll spike that falls back, e.g. +-0.9 s wobble, is not a push).
+//   pushes    = pushes inside the last PUSH_WIN_MS (12 s). Held (synthetic kHeld 'start-jump') when pushes >= PUSH_N (2) and the last push is < STEADY_MS (6 s) old.
+//   steady    = no push for STEADY_MS: the guard clears (the countdown runs again).
+//   reset     = jumps/anchor/pushes cleared when the node's kHeld arrives, when it clears, and when a verify deadline (verifyEndsAt) is present: a real K landing is never 'waiting'.
+//   While a verify deadline is present the guard is off (the node counts down to a fixed verifyEndsAt).
+export const LATE_MS = 1000, BIG_MS = 2000, PUSH_N = 2, PUSH_WIN_MS = 12000, STEADY_MS = 6000;
+const freshJump = () => ({ anchor: null, pushes: [], lastPushAt: 0, cand: null, verifySeen: false });
 export function heldOf(v) {
   if (!v || typeof v !== 'object' || !KHELD_CODES.has(v.code)) return null;
   const reason = typeof v.reason === 'string' ? v.reason.replace(/[^\x20-\x7E]/g, '').slice(0, 80) : '';
-  return { code: v.code, reason, since: Number.isFinite(Number(v.since)) ? Number(v.since) : null, stalled: v.stalled === true, refundAtLedger: Number.isInteger(v.refundAtLedger) && v.refundAtLedger > 0 ? v.refundAtLedger : null };
+  const stalled = v.stalled === true;   // t2801 v2 (cwqehrzl): stalled comes ONLY from kHeld.stalled (never inferred from refundAtLedger)
+  const ra = stalled && Number.isInteger(v.refundAtLedger) && v.refundAtLedger > 0 ? v.refundAtLedger : null;   // refundAtLedger is only meaningful with stalled=true (session deadline + 1)
+  return { code: v.code, reason, since: Number.isFinite(Number(v.since)) ? Number(v.since) : null, stalled, refundAtLedger: ra };
 }
 export function createFlow({ now = () => Date.now(), storage = null, price = 10, who = authWho } = {}) {
   const clock = createClock({ now });
   const F = { clock, phase: PH.SALE, sid: 0, sub: null, dl: null, dlTarget: null, dlAt: 0, gate: null, sellable: true, pot: null, seats: 0, cap: 16,
     seat: { sid: 0, paid: false, src: null, joined: false, role: null, left: false }, endWhy: null, endSid: 0, listeners: new Set(), lastRoomAt: 0, rev: 0,
     startDl: null, closedAt: null, verifyMs: 20000, kLandMs: 10000,
-    ver: { end: null, first: null, restarts: 0, code: '' }, kHeld: null };   // t2800 (f): VERIFY progress facts — the ONE source of 'ticket check is stuck'   // t2721u: ONE hunt-start estimate (lobby end + K landing + verify), server time
+    ver: { end: null, first: null, restarts: 0, code: '' }, kHeld: null, jump: freshJump() };   // t2800 (f): VERIFY progress facts — the ONE source of 'ticket check is stuck'   // t2721u: ONE hunt-start estimate (lobby end + K landing + verify), server time
   const fin = () => { try { return new Set((JSON.parse(storage && storage.getItem(FIN_KEY) || '[]') || []).map(Number).filter(Boolean)); } catch { return new Set(); } };
   F.isFinished = s => { const n = sidNum(s); return !!n && fin().has(n); };
   F.markFinished = s => { const n = sidNum(s); if (!n) return; const a = fin(); a.add(n); try { storage && storage.setItem(FIN_KEY, JSON.stringify([...a].sort((x, y) => x - y).slice(-40))); } catch {} };
@@ -98,7 +113,7 @@ export function createFlow({ now = () => Date.now(), storage = null, price = 10,
   const readSeat = () => { try { return JSON.parse(storage && storage.getItem(SEAT_KEY) || 'null'); } catch { return null; } };
   const saveSeat = sid => { try { storage && storage.setItem(SEAT_KEY, JSON.stringify({ sid, who: who() || '', at: now() })); } catch {} };
   const storedSeat = sid => { const v = readSeat(), w = who(); return !!(v && v.sid === sid && v.who && v.who === w && now() - v.at < SEAT_TTL && !F.isFinished(sid)); };
-  const newSid = sid => { F.sid = sid; F.phase = PH.SALE; F.dl = F.dlTarget = null; F.startDl = null; F.closedAt = null; F.sub = null; F.ver = { end: null, first: null, restarts: 0, code: '' }; F.kHeld = null; F.endWhy = null; if (F.seat.sid !== sid) F.seat = { sid, paid: storedSeat(sid), src: storedSeat(sid) ? 'stored' : null, joined: false, role: null, left: false }; };   // reload mid-lobby/hunt: the paid seat of this sid is restored, so Play resumes (the node welcome confirms it)
+  const newSid = sid => { F.sid = sid; F.phase = PH.SALE; F.dl = F.dlTarget = null; F.startDl = null; F.closedAt = null; F.sub = null; F.ver = { end: null, first: null, restarts: 0, code: '' }; F.kHeld = null; F.jump = freshJump(); F.endWhy = null; if (F.seat.sid !== sid) F.seat = { sid, paid: storedSeat(sid), src: storedSeat(sid) ? 'stored' : null, joined: false, role: null, left: false }; };   // reload mid-lobby/hunt: the paid seat of this sid is restored, so Play resumes (the node welcome confirms it)
   // deadline: server-time ms. Small corrections slew (no visible jumps), real changes (> 2 s) apply at once.
   const setDeadline = (dl, kind) => {
     if (dl == null || !Number.isFinite(dl)) { F.dl = F.dlTarget = null; return; }
@@ -111,6 +126,25 @@ export function createFlow({ now = () => Date.now(), storage = null, price = 10,
   // node verify deadline arrived: it is the start time; learn the K landing time for the next estimate
   const verifyDeadline = (dl, ch) => { if (F.phase === PH.VERIFY) { const V = F.ver; if (V.first == null) V.first = dl; else if (V.end != null && dl > V.end + VERIFY_RESTART_MS) V.restarts++; V.end = dl; } if (F.closedAt != null && F.verifyMs > 0) { const k = dl - F.verifyMs - F.closedAt; if (k >= 0 && k <= 60000) F.kLandMs = Math.round(k); } setDeadline(dl, ch ? 'phase' : null); F.startDl = dl; };
   const noteVerifyCode = v => { const c = String(v == null ? '' : v); if (F.phase === PH.VERIFY && /^[A-Za-z0-9_.:-]{1,40}$/.test(c)) F.ver.code = c; };   // t2800 (f): the node's reason code for a stuck verify, when it sends one (proposed fields; absent = '')
+  const resetJump = () => { F.jump = freshJump(); };
+  const noteStart = (st, ve, sv) => {
+    const J = F.jump;
+    if (ve != null) { if (!J.verifySeen) { resetJump(); F.jump.verifySeen = true; } return; }   // a verify deadline: the countdown is real; guard off and cleared
+    J.verifySeen = false;
+    if (st == null || F.phase !== PH.VERIFY) return;
+    const t = now();
+    if (J.anchor == null) { J.anchor = st; return; }
+    if (J.cand != null) {   // previous poll was later: confirm or discard
+      if (st - J.anchor > LATE_MS) {   // still later: a real push; this sample may itself start the next candidate
+        J.pushes.push(t); J.lastPushAt = t; J.anchor = J.cand;
+        J.cand = st - J.anchor > LATE_MS ? st : null;
+      } else { J.cand = null; if (st < J.anchor) J.anchor = st; }   // fell back: a one-poll spike, not a push
+    } else if (st - J.anchor > BIG_MS) { J.pushes.push(t); J.lastPushAt = t; J.anchor = st; }
+    else if (st - J.anchor > LATE_MS) J.cand = st;
+    else if (st < J.anchor) J.anchor = st;
+    J.pushes = J.pushes.filter(x => t - x <= PUSH_WIN_MS);
+  };
+  const jumpHeld = () => { const J = F.jump, t = now(); return !J.verifySeen && J.pushes.length >= PUSH_N && t - J.lastPushAt < STEADY_MS ? { code: 'start-jump', reason: '', since: null, stalled: false, refundAtLedger: null } : null; };
   const go = (ph, sid, why) => {
     sid = sidNum(sid) || F.sid;
     if (sid && sid < F.sid) return false;                                   // an older sid never comes back
@@ -120,7 +154,7 @@ export function createFlow({ now = () => Date.now(), storage = null, price = 10,
     if (RANK[ph] != null && RANK[F.phase] != null && RANK[ph] < RANK[F.phase] && sid === F.sid && F.phase !== PH.SALE) return false;   // monotone per sid
     const changed = F.phase !== ph; F.phase = ph;
     if (ph !== PH.VERIFY) F.ver = { end: null, first: null, restarts: 0, code: '' };   // t2800 (f): progress left VERIFY (or never was there)
-    if (ph !== PH.VERIFY && ph !== PH.LOBBY) F.kHeld = null;   // t2800 v3: a held K is a LOBBY/VERIFY fact
+    if (ph !== PH.VERIFY && ph !== PH.LOBBY) { F.kHeld = null; F.jump = freshJump(); }   // t2800 v3: a held K is a LOBBY/VERIFY fact
     if (ph === PH.END) { F.endSid = sid; F.endWhy = why || F.endWhy; F.dl = F.dlTarget = null; }
     if (ph === PH.HUNT || ph === PH.END) { F.startDl = null; F.closedAt = null; }
     return changed;
@@ -163,7 +197,11 @@ export function createFlow({ now = () => Date.now(), storage = null, price = 10,
       else if (F.seats > 0) { if (go(PH.VERIFY, sid, 'room') || F.phase === PH.VERIFY) closeLobby(sv, st); }   // lobby ran out with seats: K is landing (payments closed); the start estimate keeps running (t2721u: no '--:--')
       else { go(PH.SALE, sid, 'room'); if (F.phase === PH.SALE) setDeadline(null); }
     } else { if (sid && sid > F.sid) newSid(sid); if (F.phase !== PH.END) { F.phase = PH.SALE; setDeadline(null); } }
-    F.kHeld = F.phase === PH.LOBBY || F.phase === PH.VERIFY ? heldOf(c.kHeld) : null;   // t2800 v3: the node's fixed 'start held' state (absent = K is on its way / old node)
+    const nodeHeld = F.phase === PH.LOBBY || F.phase === PH.VERIFY ? heldOf(c.kHeld) : null;
+    const wasHeld = F.nodeHeldSeen; F.nodeHeldSeen = !!nodeHeld;
+    if (nodeHeld || wasHeld) resetJump();   // v3: kHeld arrived or cleared -> the guard starts fresh (a held K has no startAt)
+    noteStart(T('startAt'), T('verifyEndsAt'), sv);
+    F.kHeld = F.phase === PH.LOBBY || F.phase === PH.VERIFY ? (nodeHeld || jumpHeld()) : null;   // t2800 v3: the node's fixed 'start held' state (absent = K is on its way / old node)
     if (before !== F.phase + '|' + F.sid + '|' + hk()) emit('room'); else F.rev++;
   };
   // node socket messages (already parsed). latency estimate from clock-sync.
