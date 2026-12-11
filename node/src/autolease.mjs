@@ -13,7 +13,7 @@ export const EVT_KEY = '45565201000000000000000000000000000000000000000000000000
 // ---------- host pick ----------
 // t2123: hosts never leased again (domain globs, '*' = one label part, or r-addresses). evernode*.zerp.network: two zerp hosts burned our leases on extend.
 import { hostFilter } from './autonomy-policy.mjs';   // t2147
-export const EXCLUDE_HOSTS = Object.freeze(['evernode*.zerp.network']);
+export const EXCLUDE_HOSTS = Object.freeze(['evernode*.zerp.network', 'rJbhgpnn9tFPAcdrBDZniK79u6s542s5By']);   // t2764: captain's blacklisted host, also in code
 const globRe = g => new RegExp('^' + String(g).split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^.]*') + '$', 'i');
 export function hostExcluded(h, list = EXCLUDE_HOSTS) {
   const res = list.filter(x => typeof x === 'string' && !/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(x)).map(globRe), addrs = new Set(list.filter(x => /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(String(x))));
@@ -28,18 +28,29 @@ export async function pickHostVia({ fetchHosts, picker, chain, leasedHosts = [],
   const bad = h => String(h.flagged) === '1' || String(h.reported) === '1' || Number(h.reportCount || 0) > 0 || String(h.reputedOnHeartbeat) === '0' || (age(h) !== null && age(h) < minAgeDays);
   const hist = h => Math.min(age(h) ?? 0, 365) / 365 * 10 + (h.usability_status === 'usable' ? 5 : 0) + (String(h.clusterable) === '1' ? 5 : 0);
   const good = all.filter(h => !bad(h)), raw = (good.length ? good : all).slice().sort((a, b) => hist(b) - hist(a));
-  const r = picker.pick(raw, { want: tries, leased: leasedHosts.map((a, i) => ({ address: a, country: leasedCountries[i] })) });
-  picker.lastPick = { stopped: !!r.stopped, picks: (r.picks || []).length, eligible: r.eligible, reasons: r.reasons, source: (got && got.source) || null, filtered: all.length, raw: raw.length };
-  // t2055u: every candidate is re-checked ON THE LEDGER (registry reputation >= MRP 200, heartbeat, version, slot, price <= hook PPC 0.011);
-  // the API's hostReputation is only a pre-filter. Of the hosts that pass, the highest on-ledger reputation wins (ties: picker order).
-  let best = null;
+  // t2764: the live lease hook PPC caps the escalation (a host above PPC would be refused on chain anyway)
+  let ppc = null; try { if (chain.hookParams) { const hp = await chain.hookParams(); if (Number(hp && hp.PPC) > 0) ppc = Number(hp.PPC); } } catch {}
+  const leased = leasedHosts.map((a, i) => ({ address: a, country: leasedCountries[i] }));
+  // t2055u: every candidate is re-checked ON THE LEDGER (registry reputation >= MRP 200, heartbeat, version, slot, price <= hook PPC);
+  // the API's hostReputation is only a pre-filter. t2764: of the hosts that pass, the CHEAPEST wins (ties: higher on-ledger reputation, then picker order).
+  // If none passes at this ceiling, the next escalation step is tried (up to min(2 x hardCap, 0.022, PPC)).
+  let best = null, r = null, step = 0;
   const checkFail = [];
-  for (const h of r.picks) {
-    const c = await chain.hostCheck(h.address);
-    if (c.why) { picker.record(h, { ok: false, reason: c.why }); checkFail.push((h.domain || h.address) + ': ' + c.why); continue; }
-    if (typeof c.rep === 'number' && c.rep < minRep) { picker.record(h, { ok: false, reason: 'host reputation too low' }); checkFail.push((h.domain || h.address) + ': host reputation too low'); continue; }
-    const sc = (c.rep ?? 0) + hist(raw.find(x => x.address === h.address) || {});   // on-ledger reputation + history bonus (<= 20)
-    if (!best || sc > best.score) best = { score: sc, host: h.address, hostKey: c.messageKey, ltk: c.ltk, country: c.country, verified: !!h.verified, domain: h.domain || null, rep: c.rep ?? null };
+  for (let guard = 0; guard < 8 && !best; guard++) {
+    r = picker.pick(raw, { want: tries, leased, ppc, minStep: step });
+    picker.lastPick = { stopped: !!r.stopped, picks: (r.picks || []).length, eligible: r.eligible, reasons: r.reasons, source: (got && got.source) || null, filtered: all.length, raw: raw.length,
+      ceiling: r.ceiling ?? null, step: r.step ?? 0, escalated: !!r.escalated, ceilings: r.ceilings || null, ppc };
+    for (const h of r.picks || []) {
+      const c = await chain.hostCheck(h.address);
+      if (c.why) { picker.record(h, { ok: false, reason: c.why }); checkFail.push((h.domain || h.address) + ': ' + c.why); continue; }
+      if (typeof c.rep === 'number' && c.rep < minRep) { picker.record(h, { ok: false, reason: 'host reputation too low' }); checkFail.push((h.domain || h.address) + ': host reputation too low'); continue; }
+      const sc = (c.rep ?? 0) + hist(raw.find(x => x.address === h.address) || {});   // on-ledger reputation + history bonus (<= 20)
+      const pr = Number.isFinite(h.price) ? h.price : Infinity, dp = best ? (pr === best.price ? 0 : pr - best.price) : -1;   // unknown price = last; equal price -> higher score
+      if (!best || dp < -1e-12 || (Math.abs(dp) <= 1e-12 && sc > best.score))
+        best = { score: sc, price: pr, ceiling: r.ceiling ?? null, escalated: !!r.escalated, host: h.address, hostKey: c.messageKey, ltk: c.ltk, country: c.country, verified: !!h.verified, domain: h.domain || null, rep: c.rep ?? null };
+    }
+    if (best || r.stopped || !Array.isArray(r.ceilings) || (r.step ?? 0) >= r.ceilings.length - 1) break;
+    step = (r.step ?? 0) + 1;
   }
   if (checkFail.length) picker.lastPick.checkFail = checkFail;
   return best;

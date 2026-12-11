@@ -16,7 +16,8 @@ import * as BL from './bootstrap-lease.mjs';
 import { proposeAcquire, verifyAcquire } from './lease-crypto.mjs';
 import { accountIdOf } from './xahau.mjs';
 import { settingsDigest, withNewPeer, verifyEnvelope, settingsWhy, peerDropWhy, sGuardWhy } from './cluster-settings.mjs';
-import { replyInfo, uploadBundle, newRequirement, EVT_KEY } from './autolease.mjs';
+import { replyInfo, uploadBundle, newRequirement, EVT_KEY, hostExcluded, EXCLUDE_HOSTS } from './autolease.mjs';
+import { HARD_MAX_EVR } from '../picker/host-picker.mjs';   // t2764
 import { addressOfId, addressOfPub } from './xahau.mjs';
 import { LinkWatch } from './link-watch.mjs';   // t2247 link-stability rule
 import { brandOf, extendPlan, extendVerdict, AcqBudget, HostPenalty, hostFilter, degradedState, pendingTarget, standbyVerdict } from './autonomy-policy.mjs';   // t2147 autonomy
@@ -370,7 +371,8 @@ export class LeaseOps {
       if (this.penalty.blocked(hexU(accountIdOf(b.host)))) return { why: 'host penalised (burned a lease early)' };
       if (ch.hostDomain) { const nb = brandOf(await ch.hostDomain(hexU(accountIdOf(b.host))));   // t2147: one lease per host brand
         if (nb) for (const r of t) if (brandOf(await ch.hostDomain(r.host20)) === nb) return { why: 'host brand already leased (' + nb + ')' }; }
-      { const hp = await ch.hookParams(); if (!(hp.PPC <= (pol.hardCap ?? 0.011) + 1e-12)) return { why: 'hook PPC above the host-picker ceiling' }; }
+      { const hp = await ch.hookParams(); if (!(hp.PPC <= Math.min(HARD_MAX_EVR, 2 * (pol.hardCap ?? 0.011)) + 1e-12)) return { why: 'hook PPC above the host-picker ceiling' }; }   // t2764: escalation max = min(2 x hardCap, 0.022)
+      if (hostExcluded({ address: b.host }, [...EXCLUDE_HOSTS, ...(Array.isArray(pol.excludeHosts) ? pol.excludeHosts : [])])) return { why: 'host excluded (blacklist)' };   // t2764
       if (t.some(r => r.host20 === hexU(accountIdOf(b.host)))) return { why: 'host already leased' };
       const hc = await ch.hostCheck(b.host); if (hc.why) return { why: hc.why };
       if (!(hc.offers || [hc.ltk]).map(x => String(x).toUpperCase()).includes(String(b.p.ltk).toUpperCase())) return { why: 'LTK is not a current lease offer of that host' };
@@ -756,6 +758,7 @@ export class LeaseOps {
         const h0 = await this.pickHost({ leasedBrands, penalty: this.pickPenalty() });   // t2147: brand diversity + penalised hosts out; t2228: + rejected hosts
         const h = h0 && this.skipped(h0.host) ? null : h0; if (h0 && !h) this.ev('A skip', 'picked host is in the reject skip', h0.host);
         if (h) {
+          this.ev('A pick', h.host, 'price ' + h.price + ' EVR/h', 'ceiling ' + h.ceiling, h.escalated ? 'ESCALATED (t2764)' : 'base');
           const { proposal } = await proposeAcquire({ hostKey: h.hostKey, requirement: newRequirement(this.owner, pol.image), pool: this.pool20, host20: accountIdOf(h.host), ltk: Buffer.from(h.ltk, 'hex'), lxp });
           const x = await this.propose('A', { host: h.host, lxp, p: proposal }, kind);
           if (x) out.push(x);

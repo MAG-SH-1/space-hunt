@@ -104,7 +104,8 @@ const bA = { host: 'rattiE73Lp7eCmJkNe5DLVf22xLkeJmNkM', lxp: NOW + 300, p: { lt
   s.nodes[1].acqLog = [Date.now(), Date.now()]; r = await s.nodes[1].check('A', { ...bA, lxp: NOW + 301, p: { ...bA.p, lxp: NOW + 301 } }); ok('signer: 2 acquires per 24h already -> refused', /per 24h/.test(r.why || ''), r.why); }
 { const s = setup({ rows: 5 }); s.net.down.add(4); await sleep(80); const r = await s.nodes[1].check('A', bA); ok('signer: 5 leases -> refused (max 5)', /max nodes/.test(r.why || ''), r.why); }
 { const s = setup({ rows: 4 }); await sleep(80); const r = await s.nodes[1].check('A', bA); ok('signer: no dead node in my view -> refused', /no dead roster node/.test(r.why || ''), r.why); }
-{ const s = setup({ rows: 4, ppc: 0.012 }); s.net.down.add(4); await sleep(80); const r = await s.nodes[1].check('A', bA); ok('signer: hook PPC above the picker ceiling 0.011 -> refused', /ceiling/.test(r.why || ''), r.why); }
+{ const s = setup({ rows: 4, ppc: 0.023 }); s.net.down.add(4); await sleep(80); const r = await s.nodes[1].check('A', bA); ok('signer: hook PPC above the escalation max 0.022 -> refused (t2764; was 0.011)', /ceiling/.test(r.why || ''), r.why); }
+{ const s = setup({ rows: 4, ppc: 0.012 }); s.net.down.add(4); await sleep(80); const r = await s.nodes[1].check('A', bA); ok('signer: hook PPC 0.012 <= 0.022 -> goes on to the host checks (t2764)', r.why === 'mock: host check reached', r.why); }
 { const s = setup({ rows: 4, auto: false }); s.net.down.add(4); await sleep(80); const r = await s.nodes[1].check('A', bA); ok('signer: autoReplace off -> refused', /autoReplace off/.test(r.why || ''), r.why); }
 { const s = setup({ rows: 4 }); s.nodes[1].policy.maxNodes = 9; s.nodes[1].policy.target = 9; ok('max nodes is hard-capped at 7 whatever the config says (t2651: HARD_MAX_NODES 7 = 7 + 2 standby = 9 seats)', s.nodes[1].maxNodes() === 7); }
 // activation: new key in roster slot 4 (node 5 = the replacement), its wallet missing
