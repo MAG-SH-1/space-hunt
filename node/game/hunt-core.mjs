@@ -53,6 +53,28 @@ export function createHunt(o) {
   // t2283 (settings-gated): o.volleyPlanOnJoin === true -> the volley plan is drawn once when the seat's welcome is built (inside the
   // journal step, deterministic) and fire-rejected carries the plan. Absent/false -> byte-identical t2249 behaviour and state hash.
   const VPJ = o.volleyPlanOnJoin === true;
+  // t2758 (settings-gated, game.nftHulls): o.hulls = { address: [owned catalog hull ids] } frozen at the K ledger by every node (tickets.huntConfig,
+  // part of cfgHash) -> the ownership check is a pure Set lookup inside the journal step (deterministic on every node). Port of droplet hunt-room
+  // applyHull/verifyHull (300-314 / 288-295): the client only ASKS for a hull (_join.nft or state.nft); not owned / unknown -> base hull 86.
+  // Absent o.hulls -> byte-identical t2249 behaviour and state hash (nft stays 0, no 'hull' events from the core).
+  const HULLS = o.hulls && typeof o.hulls === 'object' ? o.hulls : null;
+  const wantOf = v => Math.max(0, Math.min(20, Math.floor(Number(v) || 0)));
+  function verifyHull(address, want) {   // -> { nft, denied, why } (droplet verifyHull shape, owned list from cfg)
+    if (!want) return { nft: 0, denied: 0, why: null };
+    if (!nftShipHp(want)) return { nft: 0, denied: want, why: 'unknown-hull' };
+    const owned = Array.isArray(HULLS[address]) ? HULLS[address] : [];
+    return owned.includes(want) ? { nft: want, denied: 0, why: null } : { nft: 0, denied: want, why: 'not-owned' };
+  }
+  const hullDeniedEn = v => v.why === 'not-owned' ? `Hull NFT #${v.denied} is not in this wallet (official mint issuer) - base ship` : `Hull #${v.denied} is unknown - base ship`;
+  function applyHull(p, want) {   // droplet applyHull: in combat the hull never heals (hp <= new max); outside combat hp = max
+    p.nftWant = want; const v = verifyHull(p.address, want), changed = v.nft !== (p.nft || 0);
+    p.nft = v.nft; const max = hullMaxFor(p.address, p.nft), combatNow = p.alive && (room.phase === 'hunt' || room.phase === 'extract');
+    p.hp = combatNow ? Math.min(p.hp, max) : max; p.max = max;
+    if (v.denied) send(p, { t: 'hull', nft: p.nft, max: p.max, hp: p.hp, denied: v.denied, why: v.why, reason: hullDeniedEn(v) });
+    else if (changed) send(p, { t: 'hull', nft: p.nft, max: p.max, hp: p.hp, denied: 0 });
+    if (changed) all({ t: 'peer', ...pub(p) }, p);
+    return v;
+  }
   // t2632 (settings-gated, game.lateWaitMs > 0): a paid seat that never entered keeps an EMPTY hunt open only for lateWaitMs of hunt time
   // after the start (it may still enter while others play). Absent -> byte-identical behaviour and state hash (t1331u H2: waits to the end).
   const LATE_WAIT = Number.isFinite(o.lateWaitMs) && o.lateWaitMs > 0 ? o.lateWaitMs : 0, T0 = room.tick * TICK_MS;
@@ -159,13 +181,14 @@ export function createHunt(o) {
   }
 
   // a fresh hunter at its own dock (= live beginHunt / t1328 late admit): full hull, empty hold. Authority ids are derived from the seed.
-  function makePeer(address) {
+  function makePeer(address, want = 0) {
     const node = room.world.byAddr[address], seat = room.seats.get(address);
-    const nft = 0, max = hullMaxFor(address, nft);
+    const nft = HULLS ? verifyHull(address, want).nft : 0, max = hullMaxFor(address, nft);
     const p = { address, nft, cid: seat.i + 1, ...spawnPosition(C, node), yaw: 0, pitch: 0, hp: max, max, cargo: 0, held: 0, balance: 0, looted: 0, repairUsed: false,
       role: 'hunter', alive: true, banked: false, sessionDead: false, dead: false, joined: true, firePlat: 'mouse',
       hits: bucket(HITS_PER_SEC, now()), fires: bucket(FIRES_PER_SEC, now()), gfires: bucket(GUARD_FIRES_PER_SEC, now()),
       conn: null, lastIn: now(), blip: 0 };
+    if (HULLS) p.nftWant = want;
     const a = newAuthority(p, now());
     const id = createHash('sha256').update('auth|' + seed + '|' + address + (seat.n ? '|' + seat.n : '')).digest('hex');
     a.epoch = id.slice(0, 24); a.ref = id.slice(24, 36); resetVelocity(a, p, now());
@@ -205,6 +228,9 @@ export function createHunt(o) {
   // that seat, so a faulty leader cannot park a player who is still sending input (it can only withhold inputs, which it can anyway).
   const inHunt = () => room.phase === 'hunt' || room.phase === 'extract';
   function welcomeTo(p, extra) { if (VPJ && p && p.authority) combat.plan(p); send(p, { ...welcome(p.address), ...extra }); all({ t: 'peer', ...pub(p), joined: true }, p); }
+  // t2758: right after the welcome of a NEW ship (gated): {t:'hull'} with the verified hull; a refused request also carries denied/why/reason
+  function hullHello(p) { if (!HULLS) return; const v = verifyHull(p.address, p.nftWant || 0);
+    send(p, v.denied ? { t: 'hull', nft: p.nft, max: p.max, hp: p.hp, denied: v.denied, why: v.why, reason: hullDeniedEn(v) } : { t: 'hull', nft: p.nft, max: p.max, hp: p.hp, denied: 0 }); }
   function join(address, m) {
     const seat = room.seats.get(address); if (!seat) return;                         // not a paid seat of this hunt: viewers use the view feed
     const conn = m.c == null ? null : String(m.c).slice(0, 64);
@@ -221,16 +247,16 @@ export function createHunt(o) {
     if (pk && pk.until === 0)   // t2350: a FINAL leave (dock exit / "finish hunt") is final: never resumed, reward is settled at the session end (owed stays)
       return fold(address, { t: 'reject', code: 'session-finished', session: room.session, reason: 'You already finished this hunt. Your reward is paid when the session closes.' });
     if (pk) {                                                                         // t833u: back as the same hunter until the end of the session
-      const p = makePeer(address); p.conn = conn;
+      const p = makePeer(address, HULLS ? wantOf(m.nft) : 0); p.conn = conn;
       p.balance = Math.max(0, Math.floor(room.owed.get(address) || 0)); room.owed.delete(address);
       p.hp = pk.hp > 0 ? Math.min(p.max, pk.hp) : p.max; p.repairUsed = !!pk.repairUsed; p.looted = pk.looted || 0;
       if (p.repairUsed) room.repairsGone -= REPAIR_COST;
       room.parked.delete(address); room.peers.set(address, p);
-      return welcomeTo(p, { resumed: { cargoBanked: pk.cargoBanked || 0, balance: p.balance, hp: p.hp } });
+      welcomeTo(p, { resumed: { cargoBanked: pk.cargoBanked || 0, balance: p.balance, hp: p.hp } }); return hullHello(p);
     }
     if (room.latePaid.has(address)) {                                                 // t1378 / t1328: paid seat enters straight from the hub as a hunter
-      const p = makePeer(address); p.conn = conn; room.latePaid.delete(address); room.peers.set(address, p);
-      return welcomeTo(p, { lateAdmit: true });
+      const p = makePeer(address, HULLS ? wantOf(m.nft) : 0); p.conn = conn; room.latePaid.delete(address); room.peers.set(address, p);
+      welcomeTo(p, { lateAdmit: true }); return hullHello(p);
     }
   }
   function leave(p, opts = {}) {
@@ -276,6 +302,7 @@ export function createHunt(o) {
       case 'state': {
         const px = p.x, py = p.y, pz = p.z; const mv = {}; if (!movement(p, m, { C, stats: weaponStats(p.nft), now: now(), pinned: C.flightMode({ ...p, started: true, phase: room.phase }) === 'pinned', out: mv })) { if (!(now() - (p.corrAt ?? -1e9) < CORR_MIN_MS)) { p.corrAt = now(); send(p, { t: 'correction', x: p.x, y: p.y, z: p.z, reason: 'movement', d: mv.d, allowed: mv.allowed }); } if (o.onNote) { const ev = p.authority && p.authority.evidence, last = ev && ev[ev.length - 1]; note('state-rej', { a: address, why: last ? last.code : '?', node: [p.x, p.y, p.z], client: [m.x, m.y, m.z], seq: m.seq }); } return; }   // t2370: one correction per 200 ms (not one per bunched state) + distance/allowance
         if (o.onNote) note('state-ok', { a: address, node: [px, py, pz], client: [m.x, m.y, m.z], seq: m.seq });
+        if (HULLS && m.nft !== undefined) { const want = wantOf(m.nft); if (want !== (p.nftWant != null ? p.nftWant : p.nft || 0)) applyHull(p, want); }   // t2758: droplet 1973-1975 (change only via the ownership check)
         p.max = hullMaxFor(p.address, p.nft); p.cargo = capCargo(p, p.held);
         all({ t: 'peer', ...pub(p) }, p); return;
       }

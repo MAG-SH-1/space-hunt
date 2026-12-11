@@ -54,3 +54,9 @@
 
 /* t2560 bug5: no separate 'Next hunt pool' row */
 #bankBadge .bbResLab,#bankBadge .bbResAmt,#bankBadge .bbResCap{display:none !important}
+/* t2800: lobby autonomy panel (autonomy-panel.mjs) under the bank badge */
+#autoPanel{flex:none;box-sizing:border-box;width:min(520px,96vw);margin:0 auto 12px;padding:8px 12px;border:1px solid rgba(0,196,232,.45);border-radius:10px;background:rgba(6,16,22,.72);color:#e1f0f5;font:500 13px/1.35 var(--font-body,sans-serif);text-align:left;text-decoration:none;display:block}
+#autoPanel[hidden]{display:none}
+#autoPanel .apTitle{font:700 12px/1.2 var(--font-display,sans-serif);letter-spacing:.08em;text-transform:uppercase;color:#00c4e8;margin:0 0 4px}
+#autoPanel .apLine{color:#c8dce4}
+#autoPanel .apOpen{margin-top:4px;color:#8aa0a8;font-size:12px}

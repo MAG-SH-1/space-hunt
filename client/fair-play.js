@@ -84,7 +84,8 @@ function fillWallets(j) {
 function fillBank(j) {
   const origin = (j && j.explorerOrigin) || explorerOriginFor(j && j.network);
   const b = (j && j.bank) || {};
-  setText($('fpBal'), fmtXah(b.balanceXah));
+  setText($('fpBal'), fmtXah(b.accountXah));   // t2800: the rshunt WALLET balance (account_info); no fallback to the hook pool
+  setText(poolCard(), fmtXah(b.balanceXah));    // t2800: hook game pool G (+ session bank) — its own card, never labelled as the bank balance
   const addrOk = R_ADDR.test(String(b.address || ''));
   setText($('fpBankAddr'), addrOk ? shortOf(b.address) : DASH);
   setLink($('fpBankExpl'), addrOk ? explorerAccountUrl(origin, b.address) : null, t('fair.openExplorer'));
@@ -101,14 +102,47 @@ function fillBank(j) {
   setText($('fpRefundCount'), t('fair.refundCount30', { p0: c == null ? DASH : String(c) }));
 }
 
+// t2800: the bank card is the wallet; the game pool card is created here (index.html keeps only cache tags). Returns the pool value element.
+function poolCard() {
+  const bal = $('fpBal'); const card = bal && bal.parentNode; if (!card) return null;
+  const k = card.querySelector && card.querySelector('.k');
+  if (k && k.getAttribute('data-i18n') !== 'fair.walletBalance') { k.setAttribute('data-i18n', 'fair.walletBalance'); k.textContent = t('fair.walletBalance'); }
+  const have = $('fpPool'); if (have) return have;
+  const doc = bal.ownerDocument || document;
+  const c = doc.createElement('div'); c.className = 'fpCard'; c.id = 'fpPoolCard';
+  const kk = doc.createElement('span'); kk.className = 'k'; kk.setAttribute('data-i18n', 'fair.gamePool'); kk.textContent = t('fair.gamePool');
+  const v = doc.createElement('span'); v.className = 'v'; v.id = 'fpPool'; v.setAttribute('data-user-content', ''); v.textContent = DASH;
+  c.appendChild(kk); c.appendChild(v);
+  card.parentNode.insertBefore(c, card.nextSibling);
+  return v;
+}
+
 function shortOf(a) { return a && a.length > 12 ? a.slice(0, 6) + '…' + a.slice(-4) : (a || DASH); }
 
-function fillPayouts(j) {
+function fillPayouts(j, onRetry) {
   const body = $('fpPayoutBody');
   if (!body) return;
   body.textContent = '';
-  const origin = (j && j.explorerOrigin) || explorerOriginFor(j && j.network);
-  const rows = (j && Array.isArray(j.recentPayouts)) ? j.recentPayouts : [];
+  if (!j) {   // t2800: a failed load is 'Could not load' (+ Retry), never the 'No payouts' text
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 4;
+    td.className = 'fpLoadErr';
+    td.textContent = t('fair.payoutsLoadError');
+    if (typeof onRetry === 'function') {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'fpRetry'; b.id = 'fpRetry';
+      b.textContent = t('fair.retry');
+      b.addEventListener('click', () => onRetry());
+      td.appendChild(document.createTextNode(' '));
+      td.appendChild(b);
+    }
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  const origin = j.explorerOrigin || explorerOriginFor(j.network);
+  const rows = Array.isArray(j.recentPayouts) ? j.recentPayouts : [];
   if (!rows.length) {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
@@ -149,14 +183,14 @@ function fillPayouts(j) {
   }
 }
 
-function clearDynamic() {
+function clearDynamic(onRetry) {
   fillBank(null);
-  fillPayouts(null);
+  fillPayouts(null, onRetry);
   fillRules(null);
   fillWallets(null);
 }
 
-export function createFairPlayUI({ document: doc = globalThis.document, fetchImpl = globalThis.fetch.bind(globalThis), beforeOpen = () => {} } = {}) {
+export function createFairPlayUI({ document: doc = globalThis.document, fetchImpl = globalThis.fetch.bind(globalThis), beforeOpen = () => {}, retryMs = 2000 } = {}) {
   const win = doc.defaultView;
   const box = $('fairPlayBox', doc);
   const close = $('fpClose', doc);
@@ -173,17 +207,26 @@ export function createFairPlayUI({ document: doc = globalThis.document, fetchImp
     if (lastFocus && lastFocus.focus) try { lastFocus.focus(); } catch (_) {}
   }
 
+  async function fetchOnce() {
+    try {
+      const r = await fetchImpl('/api/fair-play', { cache: 'no-store' });
+      const j = await r.json();
+      return j && j.ok === true ? j : null;
+    } catch (_) { return null; }
+  }
+
   async function load() {
     const n = ++gen;
     setStatus(t('fair.loading'));
-    let j = null;
-    try {
-      const r = await fetchImpl('/api/fair-play', { cache: 'no-store' });
-      j = await r.json();
-    } catch (_) { j = null; }
+    let j = await fetchOnce();
+    if (!j && n === gen && open) {   // t2800: one automatic retry before showing the error
+      await new Promise(r => setTimeout(r, retryMs));
+      if (n !== gen || !open) return;
+      j = await fetchOnce();
+    }
     if (n !== gen || !open) return;
-    if (!j || j.ok !== true) {
-      clearDynamic();
+    if (!j) {
+      clearDynamic(() => load());
       setStatus(t('fair.loadError'));
       return;
     }

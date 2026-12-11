@@ -22,12 +22,17 @@ export function submitGuard(url, tx) {
 export const MAINNET_URLS = new Set(['https://xahau.network', 'https://xahau.org']);
 const pname = q => Buffer.from(q.HookParameter.HookParameterName, 'hex').toString('latin1');
 export const ACTIVATE_DROPS = '2000000';   // captain t2021u: exactly 2 XAH (1 base reserve + 1 fee margin)
+// t2758 (captain 14:48/14:54 via Lexx, option c): non-roster top-up toward ops.topUpToDrops; a Payment above 2 XAH is only valid for the exact
+// amount the ops loop registered for that destination (activateAmt), and never above this HARD cap (settings cannot raise it).
+export const TOPUP_MAX_DROPS = 20_000_000;
+export function topUpDropsOk(d) { const s = String(d); return /^[1-9][0-9]{0,9}$/.test(s) && BigInt(s) >= BigInt(ACTIVATE_DROPS) && BigInt(s) <= BigInt(TOPUP_MAX_DROPS); }
 export function mainnetKind(tx, pol) {
   if (!pol || !MAINNET_URLS.has(pol.url) || !pol.pool) return null;
   // t2017u (only with pol.autoReplace): P = activation Payment of EXACTLY 2 XAH to a destination the ops loop registered (new roster node wallet)
   if (tx.TransactionType === 'Payment') {
     const keys = Object.keys(tx).filter(k => !['TransactionType', 'Account', 'Destination', 'Amount', 'Fee', 'Sequence', 'LastLedgerSequence', 'SigningPubKey', 'TxnSignature', 'NetworkID', 'Flags'].includes(k));
-    if (!pol.autoReplace || keys.length || tx.Amount !== ACTIVATE_DROPS || Number(tx.NetworkID) !== MAINNET_ID || tx.Destination === pol.pool || tx.Destination === tx.Account) return null;
+    const amtOk = tx.Amount === ACTIVATE_DROPS || (typeof tx.Amount === 'string' && topUpDropsOk(tx.Amount) && pol.activateAmt instanceof Map && pol.activateAmt.get(tx.Destination) === tx.Amount);
+    if (!pol.autoReplace || keys.length || !amtOk || Number(tx.NetworkID) !== MAINNET_ID || tx.Destination === pol.pool || tx.Destination === tx.Account) return null;
     if (tx.Flags !== undefined && Number(tx.Flags) !== 0) return null;
     if (!(pol.activateTo instanceof Set) || !pol.activateTo.has(tx.Destination)) return null;
     if (!(BigInt(tx.Fee || 0) > 0n && BigInt(tx.Fee) <= BigInt(pol.maxPayFeeDrops || 20000))) return null;
@@ -97,11 +102,14 @@ export class Relayer {
     return tx;
   }
   // t2021u: activation Payment, EXACTLY 2 XAH from this node's own wallet; only when mainnet autoReplace is on; fee = open ledger fee (cap 20000)
-  async activate(dest) {
+  // t2758: optional drops (string/number) for the non-roster top-up: 2..20 XAH (TOPUP_MAX_DROPS hard cap); default = the 2 XAH activation
+  async activate(dest, drops) {
     if (!this.mainnet || !this.mainnet.autoReplace) return { submitted: false, refused: 'activation off' };
-    (this.mainnet.activateTo ||= new Set()).add(dest);
-    try { const s = await this.prepare({ TransactionType: 'Payment', Destination: dest, Amount: ACTIVATE_DROPS, NetworkID: MAINNET_ID }); return await this.submit(s); }
-    finally { this.mainnet.activateTo.delete(dest); }
+    const amt = drops === undefined || drops === null ? ACTIVATE_DROPS : String(drops);
+    if (amt !== ACTIVATE_DROPS && !topUpDropsOk(amt)) return { submitted: false, refused: 'top-up amount out of range (2..' + TOPUP_MAX_DROPS / 1e6 + ' XAH): ' + amt };
+    (this.mainnet.activateTo ||= new Set()).add(dest); if (amt !== ACTIVATE_DROPS) (this.mainnet.activateAmt ||= new Map()).set(dest, amt);
+    try { const s = await this.prepare({ TransactionType: 'Payment', Destination: dest, Amount: amt, NetworkID: MAINNET_ID }); return await this.submit(s); }
+    finally { this.mainnet.activateTo.delete(dest); if (this.mainnet.activateAmt) this.mainnet.activateAmt.delete(dest); }
   }
   sign(tx) {
     if (tx.Account !== this.address || tx.SigningPubKey !== this.key.pubHex) throw new Error('tx not for this relayer');

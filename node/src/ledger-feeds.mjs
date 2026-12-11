@@ -149,7 +149,7 @@ export function summarizePoolFairPlay(rows, { pool, now = Date.now() } = {}) {
 function packAmount(list, pred) { let drops = 0n, count = 0, dated = 0; for (const r of list) { if (!pred(r)) continue; drops += r.drops; count++; if (r.at) dated++; } return { drops: drops.toString(), xah: xahOf(drops), count, dated }; }
 const windowComplete = (complete, oldest, since) => complete ? true : oldest == null ? false : oldest < since;
 // rules() -> the values the cluster really runs with (ticket price, lobby/verify from settings, hunt/extract from the rules module)
-export function createFairPlay({ rpc, pool, network = 'mainnet', networkId = 21337, mint = 'rMintN287Tm38htZAV9Xn1Hkzqu1no1g49', rules = () => ({}), ttlMs = 60_000, pageSize = 200, maxPages = 15, recentLimit = 20, now = () => Date.now(), gameBank = null }) {
+export function createFairPlay({ rpc, pool, network = 'mainnet', networkId = 21337, mint = 'rMintN287Tm38htZAV9Xn1Hkzqu1no1g49', rules = () => ({}), ttlMs = 60_000, pageSize = 200, maxPages = 15, recentLimit = 20, now = () => Date.now(), gameBank = null, autonomousSince = () => null }) {
   // t2560 bug4: 'Bank balance' = the GAME bank only (hook state: game pool G + the current session bank), never the whole rshunt account
   //   (node funding / technical reserve). gameBank() -> { xah } from the session manager's ledger view; unknown -> null ('—'). accountXah keeps the raw balance.
   let cache = null, inflight = null;
@@ -161,13 +161,46 @@ export function createFairPlay({ rpc, pool, network = 'mainnet', networkId = 213
     try { const r = await rpc('account_info', { account: pool, ledger_index: 'validated' }); const d = String((r && r.account_data && r.account_data.Balance) || '0'); return /^\d+$/.test(d) ? { drops: BigInt(d), ledger: r.ledger_current_index || r.ledger_index || null } : null; }
     catch { return null; }
   }
+  // t2758 (Игра 11.12): paid.allTimeXah was null on every node: the backward scan stopped at maxPages (15 x 200) while rshunt history is ~3900 rows
+  //   (lease E/A invokes, extends, node top-ups, tickets) and grows ~150/day -> complete:false forever. Now ONE incremental scan (same single inflight):
+  //   - backfill: backward pages from the newest ledger to the end of the marker, at most maxPages per build, the marker is KEPT between builds
+  //     (resumes where it stopped; never restarts from the top, never a second parallel scan); complete once the marker runs out.
+  //   - head: every later build reads only ledgers > the newest one already seen (forward, usually 1 page).
+  //   Rows are reduced at once to pool payout/refund records (dedup by hash) -> memory = payouts/refunds only, not the whole history.
+  const acc = { recs: new Map(), top: null, back: undefined, backFrom: null, complete: false, scanned: 0 };
+  // t2758 (lobby panel, Игра 11.12 item 3): cluster counters from the SAME scan (no second scan): validated tesSUCCESS Invokes to the pool
+  //   renewed = lease hook LOP 'E' (extend), hunts = bank OP 'R' (hunt settled by the cluster result), selfHeal = LOP 'A' (replacement lease) / OP 'N' (roster rotation)
+  const ops = { seen: new Set(), E: [], R: [], heal: null };
+  const opOf = row => { const tx = body(row), meta = metaOf(row); if (tx.TransactionType !== 'Invoke' || tx.Destination !== pool || (meta.TransactionResult && meta.TransactionResult !== 'tesSUCCESS') || row.validated === false) return null;
+    const p = {}; for (const x of tx.HookParameters || []) { const h = x && x.HookParameter; if (h) p[utf8(h.HookParameterName)] = utf8(h.HookParameterValue); }
+    const k = p.LOP ? 'L' + p.LOP : p.OP ? p.OP : null; return k ? { k, hash: String(tx.hash || row.hash || ''), at: txDate(tx, row) } : null; };
+  const countOp = row => { const o = opOf(row); if (!o || !o.hash || ops.seen.has(o.hash)) return; ops.seen.add(o.hash); const t = o.at ? o.at.getTime() : null;
+    if (o.k === 'LE') ops.E.push(t); else if (o.k === 'R') ops.R.push(t);
+    else if ((o.k === 'LA' || o.k === 'N') && t != null && (!ops.heal || t > ops.heal.t)) ops.heal = { t, kind: o.k === 'LA' ? 'lease-replace' : 'roster-rotate' }; };
+  const take = rows => { for (const row of rows || []) { acc.scanned++; const rec = classifyPoolPayment(row, pool); if (rec && !acc.recs.has(rec.hash)) acc.recs.set(rec.hash, row); try { countOp(row); } catch {} const L = Number((row.tx || row.tx_json || row).ledger_index ?? row.ledger_index); if (Number.isFinite(L) && (acc.top == null || L > acc.top)) acc.top = L; } };
   async function txs() {
-    const rows = []; let marker, pages = 0;
+    let pages = 0;
     try {
-      while (pages < maxPages) { const r = await rpc('account_tx', { account: pool, ledger_index_min: -1, ledger_index_max: -1, limit: pageSize, forward: false, ...(marker ? { marker } : {}) });
-        rows.push(...(r.transactions || [])); pages++; marker = r.marker; if (!marker) return { rows, complete: true }; }
-      return { rows, complete: false };
-    } catch (e) { if (e && e.rpc === 'actNotFound') return { rows, complete: true, notFound: true }; return rows.length ? { rows, complete: false } : null; }   // t2560 bug4: a failed later page keeps the newest payouts (was: whole table empty)
+      if (acc.backFrom != null && acc.top != null) {   // head: new ledgers since the last build
+        let marker; const min = acc.top;   // same ledger again on purpose (a page cut inside a ledger); dedup by hash
+        do { const r = await rpc('account_tx', { account: pool, ledger_index_min: min, ledger_index_max: -1, limit: pageSize, forward: true, ...(marker ? { marker } : {}) });
+          take(r.transactions || []); pages++; marker = r.marker; } while (marker && pages < maxPages);
+      }
+      if (!acc.complete) {   // backfill (resumable)
+        let p = 0;
+        while (p < maxPages) { const r = await rpc('account_tx', { account: pool, ledger_index_min: -1, ledger_index_max: acc.backFrom != null ? acc.backFrom : -1, limit: pageSize, forward: false, ...(acc.back ? { marker: acc.back } : {}) });
+          if (acc.backFrom == null) acc.backFrom = Number(r.ledger_index_max) || -1;   // pin the backfill window: head scans cover everything newer
+          take(r.transactions || []); p++; acc.back = r.marker; if (!acc.back) { acc.complete = true; break; } }
+      }
+      return { rows: [...acc.recs.values()], complete: acc.complete };
+    } catch (e) { if (e && e.rpc === 'actNotFound') return { rows: [], complete: true, notFound: true }; return acc.recs.size || acc.scanned ? { rows: [...acc.recs.values()], complete: acc.complete } : null; }
+  }
+  function clusterStats(complete, paidXah) {   // t2758: null until the scan reached the start of the history (never a partial total)
+    let since = null; try { const v = autonomousSince(); since = typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(v) && Number.isFinite(Date.parse(v)) ? v : null; } catch {}
+    if (!complete) return { complete: false, autonomousSince: since, renewed: null, hunts: null, paidXah: null, lastSelfHeal: null };
+    const t7 = now() - 7 * 24 * 3600 * 1000, s0 = since ? Date.parse(since) : null;
+    return { complete: true, autonomousSince: since, renewed: { total: ops.E.length, d7: ops.E.filter(t => t != null && t >= t7).length }, hunts: ops.R.length, huntsSince: s0 == null ? null : ops.R.filter(t => t != null && t >= s0).length, paidXah,
+      lastSelfHeal: ops.heal ? { at: new Date(ops.heal.t).toISOString(), kind: ops.heal.kind } : null };
   }
   async function build() {
     if (!isAddr(pool)) return { ...base(), updatedAt: null, bank: bankOf(null), paid: { allTimeXah: null, hours24Xah: null, allTimeComplete: false, hours24Complete: false }, refunds30d: { count: null, complete: false }, recentPayouts: [], scanned: 0, complete: false };
@@ -178,7 +211,8 @@ export function createFairPlay({ rpc, pool, network = 'mainnet', networkId = 213
     const all = packAmount(sum.payouts, () => true), h24 = packAmount(sum.payouts, r => r.at && r.at.getTime() >= sum.since24), r30 = packAmount(sum.refunds, r => r.at && r.at.getTime() >= sum.since30);
     const recent = sum.payouts.slice(0, recentLimit).map(r => ({ at: r.at ? r.at.toISOString() : null, address: r.address, short: shortAddr(r.address), xah: xahOf(r.drops), drops: r.drops.toString(), hash: r.hash }));
     return { ...base(), updatedAt: at, bank: bankOf(bal), paid: { allTimeXah: complete ? all.xah : null, hours24Xah: h24ok ? h24.xah : null, allTimeComplete: complete, hours24Complete: h24ok },
-      refunds30d: { count: d30ok ? r30.count : null, complete: d30ok }, recentPayouts: recent, scanned: (t.rows || []).length, complete };
+      refunds30d: { count: d30ok ? r30.count : null, complete: d30ok }, recentPayouts: recent, scanned: acc.scanned, complete,
+      cluster: clusterStats(complete, all.xah) };
   }
   return async function snapshot() {
     const t = now(); if (cache && t - cache.t < ttlMs) return cache.v;

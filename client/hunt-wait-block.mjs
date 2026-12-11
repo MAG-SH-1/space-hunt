@@ -20,6 +20,7 @@ const CSS = `
 #huntWait .hwChip.warn{border-color:rgba(255,215,90,.5);background:rgba(255,215,90,.10);color:#ffd75a}
 #huntWait .hwChip[hidden]{display:none}
 #huntWait .hwClock .tm{margin:8px auto 0;display:block;box-sizing:content-box;width:5.4ch;min-width:5.4ch;white-space:nowrap;overflow:visible;text-align:center;font:800 52px/1 var(--font-mono,monospace);font-variant-numeric:tabular-nums lining-nums;letter-spacing:.04em;color:#eafcff;text-shadow:0 0 14px rgba(0,196,232,.55)}
+#huntWait .hwClock .tm[hidden]{display:none}
 #huntWait .hwClock.red .tm{color:#ffb4bc;text-shadow:0 0 14px rgba(255,90,106,.6)}
 #huntWait .hwBar{height:3px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;margin:12px 0 14px}
 #huntWait .hwBar i{display:block;height:100%;width:0;background:#00c4e8;box-shadow:0 0 6px #00c4e8;transition:width .5s linear}
@@ -104,11 +105,13 @@ export function createHuntWaitBlock({ getInfo, t, doc = document, every = 100, o
     if (!doc.body.classList.contains('huntwait')) doc.body.classList.add('huntwait');
     set('hwTitle', i.n ? t('hunt.wait.title', { p0: i.n }) : t('hunt.wait.titleNoN'));
     // t2625: «Hunt starts in» + a separate state chip on one line (the chip text changes, the label and the clock do not jump)
+    const held = i.phase === 'held';   // t2800 v3: the node holds K (kHeld): no countdown, no chip — only the state and its reason (the note)
     const chipKey = i.phase === 'lobby' ? 'hunt.wait.chipOpen' : i.phase === 'verify' ? 'hunt.wait.chipVerify' : '';
-    set('hwLb', t(chipKey ? 'hunt.wait.startsIn' : 'hunt.wait.launch'));
+    set('hwLb', held ? t(i.stalled ? 'hunt.wait.heldLbStalled' : 'hunt.wait.heldLb') : t(chipKey ? 'hunt.wait.startsIn' : 'hunt.wait.launch'));
     { const ch = $('hwChip'); if (ch) { set('hwChip', chipKey ? t(chipKey) : ''); ch.hidden = !chipKey; ch.classList.toggle('warn', i.phase === 'verify'); } }
+    { const tm = $('hwTm'); if (tm) tm.hidden = held; }
     set('hwTm', i.ms == null ? TM_PLACE : fmt(i.ms));
-    $('hwClock').classList.toggle('red', i.phase === 'verify' || i.phase === 'launch' || i.phase === 'hunt');   // t2721u: 'launch' = verify over, hunt not yet (label «Starting hunt…», no verify chip)
+    $('hwClock').classList.toggle('red', held || i.phase === 'verify' || i.phase === 'launch' || i.phase === 'hunt');   // t2721u: 'launch' = verify over, hunt not yet (label «Starting hunt…», no verify chip)
     const bar = $('hwBar'); const w = (Math.max(0, Math.min(1, i.frac || 0)) * 100).toFixed(1) + '%'; if (bar.style.width !== w) bar.style.width = w;
     const sts = [['hwS1', i.steps && i.steps.map, 'hunt.wait.stepMap'], ['hwS2', i.steps && i.steps.treasure, 'hunt.wait.stepTreasure'], ['hwS3', i.steps && i.steps.sync, 'hunt.wait.stepSync']];
     let cur = false;

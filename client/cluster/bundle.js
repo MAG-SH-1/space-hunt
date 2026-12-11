@@ -5,6 +5,7 @@
   const NSB = '2275C97536C097703093D1C36D13522A684140B56FFD46D8BB2868D4806FF149';
   const NSL = '8EF8A36C4E47E59C631239FBDE16BAB2FD892B0D7BFAC7D84754586301D4C169';
   const P = 946684800, W = 86400;
+  const HOOK_TOPUP_DAY_CAP = 150, HOOK_TOPUP_NODE_CAP = 35;   // t2800: roster hook v8 (39598FA5) FGD / FND, XAH; update with the hook
   const $ = id => document.getElementById(id);
   const Z = d => new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(d instanceof Date ? d : new Date(d));
   const F = t => Z(new Date((t + P) * 1e3));
@@ -121,8 +122,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:3px 0}td:las
       const top = (kd === (now / W | 0) ? X(kg) + ' XAH today' : 'no top-up today');
       let bks = 'no BK';
       if (bk && bk.length > 75) { const sh = hx(bk.subarray(8, 40)), c = cid(bk.subarray(40, 76)); bks = 'BC ' + BC + ' · ' + F(be(bk, 0, 8)) + ' · ' + c + ' · sha ' + sh.slice(0, 8) + '…' + sh.slice(-4); }
-      const extra = (st && st.processes) ? st.processes.filter(p => p.id !== 'dailyV' && p.id !== 'backup').map(p => '<p><b>' + (p.label || p.id) + '</b><br>' + (fmtP(p) || p.state || '') + '</p>').join('') : '';
-      $('pr').innerHTML = '<p><b>Daily V</b><br>' + vt + '<br>RVN ' + rvn.toFixed(2) + ' · need ≥2 for follow-up</p><p><b>Filecoin BK</b><br>' + bks + '</p><p><b>Node top-ups</b><br>' + top + ' of 50 cap, auto from T</p>' + extra;
+      const extra = (st && st.processes) ? st.processes.filter(p => p.id !== 'dailyV' && p.id !== 'backup' && p.id !== 'topup').map(p => '<p><b>' + (p.label || p.id) + '</b><br>' + (fmtP(p) || p.state || '') + '</p>').join('') : '';
+      $('pr').innerHTML = '<p><b>Daily V</b><br>' + vt + '<br>RVN ' + rvn.toFixed(2) + ' · need ≥2 for follow-up</p><p><b>Filecoin BK</b><br>' + bks + '</p><p><b>Node top-ups</b><br>' + top + ' of ' + HOOK_TOPUP_DAY_CAP + '/day cap, ' + HOOK_TOPUP_NODE_CAP + '/node, auto from T</p>' + extra;
       lh.sort((a, b) => a[1] - b[1]);
       $('ls').innerHTML = lh.filter(([, t]) => t >= now - 21600).slice(0, 10).map(([id, t]) => { const exp = t < now, name = lab[id] ? id + '  ' + lab[id] : id; return '<tr><td>' + name + '</td><td class=' + (exp ? 'r' : 'g') + '>' + (exp ? 'expired' : 'until') + '  ' + F(t) + '</td></tr>'; }).join('') || '<tr><td class=m>none in window</td></tr>';
       $('sub').textContent = 'rshunt · variant B · ' + Z(new Date()) + (st && st.updated ? ' · status ' + Z(st.updated) : '');

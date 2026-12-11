@@ -185,3 +185,15 @@ export async function fetchHuntSettlement({ sid, address, fetchImpl = fetch, pag
     ...pay
   };
 }
+
+// t2800 v3 (node cwqehrzi): session-end payouts[i] {address, amount (XAH decimal), status:'pending'} and a later {t:'payout', sid:'S125', address, amount (XAH), status:'paid'|'failed', tx (player Payment hash|null), rTx (R/F hash), op:'R'|'F'}.
+// Returns null when the node gives no status (old node) -> the ledger scan stays. 'paid' is shown only with a ledger hash to verify (tx, else rTx); without one it stays 'pending'.
+const PAY_STATUS = new Set(['pending', 'paid', 'failed']);
+const TX64 = /^[A-F0-9]{64}$/i;
+const hash64 = v => TX64.test(String(v || '')) ? String(v).toUpperCase() : '';
+export function nodePayoutState(row) {
+  if (!row || typeof row !== 'object' || !PAY_STATUS.has(row.status)) return null;
+  const a = Number(row.amount != null && row.amount !== '' ? row.amount : row.balance);
+  const tx = hash64(row.tx), rTx = hash64(row.rTx), link = tx || rTx;
+  return { status: row.status === 'paid' && !link ? 'pending' : row.status, amount: Number.isFinite(a) && a >= 0 ? a : null, tx, rTx, link };
+}

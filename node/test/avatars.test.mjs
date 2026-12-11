@@ -15,7 +15,7 @@ import { generateKeyPairSync } from 'node:crypto';
 let n = 0, fail = 0; const results = [];
 const ok = (name, cond, info = '') => { n++; if (!cond) fail++; results.push({ name, ok: !!cond, info }); console.log((cond ? 'OK   ' : 'FAIL ') + name + (info ? '  ' + info : '')); };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const CAP = 'rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN', LEXX = 'rLexxQpbcPBoweabZvyXcYgYBgTJ4ukbto', P1 = 'rHb9CJAWyB4rj91VRWn96DbukG4bwdtyTh', P2 = 'rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY', NORAV = 'rTESTNORAVENAAAAAAAAAAAAAAAAA';
+const CAP = 'rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN', LEXX = 'rLexxQpbcPBoweabZvyXcYgYBgTJ4ukbto', P1 = 'rHb9CJAWyB4rj91VRWn96DbukG4bwdtyTh', P2 = 'rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY', NORAV = 'rDsbeomae4FXwgQTJp9Rs64Qg9vDiTCdBv';
 const SEEDDIR = fileURLToPath(new URL('../src/avatars-seed/', import.meta.url)), SEED = JSON.parse(readFileSync(join(SEEDDIR, 'avatars-map.json'), 'utf8')), SH = '0612db1738383377fda2924c84e345a2';
 const sha = b => createHash('sha256').update(b).digest('hex');
 // ---------- seed ----------

@@ -376,6 +376,8 @@ var BANK_NS = "2275C97536C097703093D1C36D13522A684140B56FFD46D8BB2868D4806FF149"
 var LEASE_NS = "8EF8A36C4E47E59C631239FBDE16BAB2FD892B0D7BFAC7D84754586301D4C169";
 var EPOCH = 946684800;
 var WINDOW = 86400;
+var HOOK_TOPUP_DAY_CAP = 150;
+var HOOK_TOPUP_NODE_CAP = 35;
 var LIV = 21600;
 var FORBIDDEN = /\b(ip|port|pubkey|seed|key|url|host|address|wallet|secret)\b/i;
 var NAMES = {
@@ -494,9 +496,10 @@ async function buildClusterStatus(fetchImpl = fetch) {
     };
     const region = r.region || meta.region;
     if (region) row.region = region;
-    const tokenAlive = true;
+    const until = leaseUntil[r.lease];   // t2800 v4: LH ('L''H'+LID, the lease hook's prepaid-until, ripple secs) is the ledger lease data this worker reads itself.
+    // EXPIRED lease -> down; ACTIVE lease -> up if fresh; NO LH row for the lease -> up = null = 'unknown' (grey on the status page), never up or down.
     const fresh = typeof meta.roster === "number" ? !!(lv[meta.roster] && lv[meta.roster] + LIV >= now) : true;
-    row.up = tokenAlive && fresh;
+    row.up = until == null ? null : until > now && fresh;
     return row;
   });
   let vAt = null, vDetail = "no daily V recorded";
@@ -519,7 +522,7 @@ async function buildClusterStatus(fetchImpl = fetch) {
   }
   const today = now / WINDOW | 0;
   const topState = kd === today && kg ? "ok" : "wait";
-  const topDetail = kd === today ? (kg / 1e6).toFixed(2) + " XAH today of 50 cap" : "no top-up today";
+  const topDetail = kd === today ? (kg / 1e6).toFixed(2) + " XAH today of " + HOOK_TOPUP_DAY_CAP + "/day cap, " + HOOK_TOPUP_NODE_CAP + "/node" : "no top-up today";
   const recent = lh.filter(([, t]) => t >= now - 24 * 3600 && t < now + 12 * 3600).sort((a, b) => a[1] - b[1]);
   const expired = recent.filter(([, t]) => t < now);
   const soon = recent.filter(([, t]) => t >= now);

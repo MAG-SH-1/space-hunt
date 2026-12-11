@@ -2,6 +2,7 @@
 // env: SHEVR_KEY_DIR (node key, created by the contract on this host, 0600), SHEVR_CLUSTER (cluster.json from the owner),
 //      PORT/HOST (lease gp_tcp_port). One port serves both the node mesh (wss, node-key auth) and GET /health (public facts only).
 // Without a cluster.json that lists this node's public key the node stays in standby (health only) — it never joins blind.
+import { settingsBrief, settingsView, readEnvelope } from '../src/settings-view.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -58,6 +59,8 @@ const adoptWhenIdle = (env, chain) => (idleAdopt ||= idleAdopter({ idle: () => s
   check: async e => { const v = verifyEnvelope(e, await chain.roster()); if (!v.ok) return { why: v.why }; if (cluster && (v.settings.v || 0) <= (cluster.v || 0)) return { why: 'not newer than v' + (cluster.v || 0) }; return { v: v.settings.v }; } })).offer(env);
 const me = cluster && cluster.peers.find(p => String(p.pub).toUpperCase() === key.pubHex);
 const health = { pub: key.pubHex, state: me ? 'mesh' : 'standby', id: me ? me.id : null, v: cluster ? cluster.v || 0 : null, settings: settingsFrom, startedAt: new Date().toISOString() };
+const settingsEnv = settingsFrom === 'signed' ? readEnvelope(sf) : null, settingsInfo = settingsBrief(cluster, { from: settingsFrom, envelope: settingsEnv });   // t2758: read-only, no secrets
+health.settingsInfo = settingsInfo;
 let net = null, node = null;
 if (!me) {
   const http = await import('node:http');
@@ -110,7 +113,7 @@ if (!me) {
   const txFeed = cluster.web && cluster.web.txFeed === false ? { since: () => [], status: () => ({ ok: false, off: true }) } : createTxFeed({ rpc: prpc, addrs: () => mapAddrs, log: (...a) => log('tx-feed', ...a) });
   let pMgr = null; const pIdle = () => { try { return !pMgr || pMgr.summary().phase !== 'hunt'; } catch { return true; } };
   settingsIdle = () => { try { return !pMgr || sessionIdle(pMgr.summary()); } catch { return false; } };   // t2380: strict idle for settings adoption (fail closed on error)
-  const fairPlay = createFairPlay({ rpc: prpc, pool: POOL, network: pNet === 21337 ? 'mainnet' : 'testnet', networkId: pNet,
+  const fairPlay = createFairPlay({ rpc: prpc, pool: POOL, network: pNet === 21337 ? 'mainnet' : 'testnet', networkId: pNet, autonomousSince: () => cluster.autonomousSince || null,   // t2758: signed settings cluster.autonomousSince (ISO UTC)
     gameBank: () => { const q = pMgr && pMgr.summary(); if (!q || q.gameXah == null || !Number.isFinite(Number(q.gameXah))) return null; return { xah: Number(q.gameXah) + (q.phase !== 'idle' && Number.isFinite(Number(q.bankXah)) ? Number(q.bankXah) : 0) }; },   // t2560 bug4: game bank = G + session bank (ledger view)
     rules: () => ({ ticketPriceXah: TICKET_PRICE, lobbyMs: pMgr ? pMgr.lobbyMs : (pcs.lobbyMs || 60000), verifyMs: pMgr ? pMgr.verifyMs : (pcs.verifyMs || 0), huntMs: CZ.HUNT_MS || 1500000, extractMs: CZ.EXTRACT_MS || 60000, jackpotShare: 0.2, jackpotMinPoolXah: 100, reserveXah: 10 }) });
   const dockWatch = createDockWatch({ mapDocks: () => mapDocks, idle: pIdle, log: (...a) => log('docks', ...a) });
@@ -147,10 +150,11 @@ if (!me) {
   net.https.on('request', (q, s) => {
     if (applyCors(q, s, origins)) return;
     const path = (q.url || '/').split('?')[0]; s.setHeader('content-type', 'application/json'); s.setHeader('cache-control', 'no-store');
+    if (path === '/api/settings') return s.end(JSON.stringify(settingsView(cluster, { from: settingsFrom, envelope: settingsEnv })));   // t2758: running settings, redacted
     if (path === '/peers') { if (!peersBook) { s.writeHead(503); return s.end('{"error":"peers not ready"}'); } return s.end(JSON.stringify(peersBook.envelope())); }
     if (path.startsWith('/api/')) return void (path.startsWith('/api/comms/') ? commsApi.handle(q, s) : parityApi.handle(q, s).then(d => d || playerApi.handle(q, s))).then(done => { if (!done) handlePublicApi(q, s, { web: cluster.web, hunt: huntView, ravenStats, leaders }); },
       e => { log('api error', e.message); try { if (!s.headersSent) s.writeHead(500); s.end('{"error":"internal"}'); } catch {} });   // t2120 stage 2 first, then stage 1 public reads
-    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzh', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats } }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
+    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzi', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats } }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
   { const { attachSettingsCatchup } = await import('../src/settings-catchup.mjs');   // t2123: a member that missed a settings broadcast gets the envelope
     health.settingsCatchup = attachSettingsCatchup({ net, myId: me.id, v: cluster.v || 0, readEnv: () => existsSync(sf) ? JSON.parse(readFileSync(sf, 'utf8')) : null, log: (...a) => log(...a) }).stats; }
   leadersSync.attach().start();   // t2300

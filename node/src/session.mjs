@@ -13,6 +13,7 @@ import { createHuntLog } from './hunt-log.mjs';   // t2715: hash-neutral hunt lo
 import { opDigest, signResult, verifySig, buildOpInvoke } from './result.mjs';
 import { ST } from './tickets.mjs';
 import { leadCfg, LeadView, leadOrder, pickCoordinator, startReady, needJoin, salesGate, gateOf, spreadMsFor } from './lead-policy.mjs';   // t2656
+import { kGate, heldView, presFresh } from './verify-guard.mjs';   // t2758 S124 verify loop
 import { DEFAULT_OPS, proposeOpen, proposeBonus, checkOpen, checkBonus, checkClose, needsRefund, opParams, bonusAmount, windowInfo, lapsedEmpty } from './ops-policy.mjs';
 export const LATE_WAIT_DEFAULT_MS = 120000;   // t2639: hunt time
 export class LiveClients {   // the leader's input queue: ops arrive from player sockets, leaderTick drains them into the next tick
@@ -135,7 +136,7 @@ export class SessionManager {
     return pickCoordinator({ ids, funded, eligible: i => this.LV().ok(i), legacy, publicOnly: this.L().publicOnly }); }
   eligible(i) { return !this.L().publicOnly || this.LV().ok(i); }
   leadOrder() { return leadOrder(this.ids || [this.id, ...this.net.connected()], i => this.eligible(i)); }
-  presentCount(sid) { const m = (this.pres ||= new Map()).get(sid); if (!m) return 0; const t = Date.now(); let n = 0; for (const r of m.values()) if (t - r.at <= this.L().presFreshMs) n++; return n; }
+  presentCount(sid) { const m = (this.pres ||= new Map()).get(sid); if (!m) return 0; const t = Date.now(); let n = 0; for (const r of m.values()) if (t - r.at <= presFresh(this.L())) n++; return n; }   // t2758: fresh > 2 gossip cycles (was == gossipMs)
   gossip() {   // t2656: publicOk + live player sockets per sid, every gossipMs (cheap: a few bytes per node)
     const t = Date.now(); if (this.gossipAt && t - this.gossipAt < this.L().gossipMs) return; this.gossipAt = t;
     const ok = typeof this.pubOk === 'function' ? this.pubOk() === true : false;
@@ -181,7 +182,8 @@ export class SessionManager {
     const b = this.lobbyBase(s), vl = this.verifyLeft(s), kl = this.kLandMs();
     if (b != null) out.lobbyEndsAt = b + this.lobbyMs;
     if (vl > 0) out.verifyEndsAt = s.closedAt + this.verifyMs;
-    if (vl > 0) out.startAt = out.verifyEndsAt; else if (s.closedAt) out.startAt = s.closedAt; else if (b != null) { out.kLandMs = kl; out.startAt = Math.max(b + this.lobbyMs + kl, now) + (this.verifyMs > 0 ? this.verifyMs : 0); }
+    if (vl > 0) out.startAt = out.verifyEndsAt; else if (s.closedAt) out.startAt = s.closedAt; else if (b != null && s.kHeld && now >= b + this.lobbyMs) { Object.assign(out, heldView({ held: s.kHeld, lobbyEndAt: b + this.lobbyMs, now, deadline: s.view && s.view.deadline, stallMs: Number.isInteger(this.L().stallMs) ? this.L().stallMs : undefined })); }   // t2758: K held -> fixed state, no countdown
+    else if (b != null) { out.kLandMs = kl; out.startAt = Math.max(b + this.lobbyMs + kl, now) + (this.verifyMs > 0 ? this.verifyMs : 0); }
     return out;
   }
   verifyLeft(s) { return this.verifyMs > 0 && s.closedAt ? Math.max(0, this.verifyMs - (Date.now() - s.closedAt)) : 0; }
@@ -280,10 +282,10 @@ export class SessionManager {
       else if (this.isCoord() && cur.seats > 0 && this.lobbyOver(s, cur) && !checkClose(cur, true, v, this.ops)) {
         // t2656: no K without a public leader, and (presenceGate) not before min(minJoin, seats) paid seats hold a live socket somewhere in the mesh.
         // A lobby whose players never connect stays open; at its deadline F refunds every ticket (hook, no leader needed).
-        const c = this.coord(), present = this.presentCount(s.sid), need = needJoin(this.L(), cur.seats);
-        if (this.L().publicOnly && !c.leaderOk) { if (!s.kHeldWhy) { s.kHeldWhy = c.why; this.LS().kHeld++; this.ev('K held', s.sid, c.why); } }
-        else if (this.L().presenceGate && present < need) { if (s.kHeldWhy !== 'presence') { s.kHeldWhy = 'presence'; this.LS().kHeld++; this.ev('K held', s.sid, 'players connected', present + '/' + need); } }
-        else await this.propose('K', s.sid, Buffer.alloc(0)); }   // t2120i: no K near DLN
+        const c = this.coord(), present = this.presentCount(s.sid), b = this.lobbyBase(s), lobbyEndAt = b != null ? b + this.lobbyMs : null;
+        const g = kGate({ cfg: this.L(), leaderOk: c.leaderOk, leaderWhy: c.why, present, seats: cur.seats, lobbyEndAt, now: Date.now(), requireJoin: this.gameFor(s.sid).requireJoin === true });   // t2758: bounded presence wait
+        if (!g.go) { if (!s.kHeld || s.kHeld.code !== g.code) { s.kHeld = { code: g.code, reason: g.reason, since: Date.now() }; s.kHeldWhy = g.code; this.LS().kHeld++; this.ev('K held', s.sid, g.reason); } else s.kHeld.reason = g.reason; }
+        else { if (g.code) this.ev('K', s.sid, g.reason); s.kHeld = null; await this.propose('K', s.sid, Buffer.alloc(0)); } }   // t2120i: no K near DLN
     }
     if (s.phase === 'bonus') {
       const p = proposeBonus(v, s.sid, cur);

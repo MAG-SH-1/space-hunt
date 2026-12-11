@@ -273,7 +273,8 @@ async function refresh() {
     const j = r.ok ? await r.json() : null;
     prof = j && j.profile;
   } catch (_) { prof = null; }
-  state.canPost = !!(me && (me.canPost || me.staff));
+  const m = me && me.me;   // t2800: GET /api/comms/me answers {ok, me:{canPost, staff, ...}} (node comms-api.mjs /me, DO comms-server.mjs) — read the wrapped record
+  state.canPost = !!(m && (m.canPost || m.staff));
   const avInfo = info && info.avatar && typeof info.avatar === 'object' ? info.avatar : null;
   state.enabled = !avInfo || avInfo.enabled !== false;
   const per = avInfo && Number(avInfo.perDay);

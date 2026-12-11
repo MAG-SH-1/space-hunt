@@ -9,7 +9,7 @@ export const LEAD_DEFAULTS = Object.freeze({ publicOnly: false, presenceGate: fa
 export function leadCfg(o) {
   const c = { ...LEAD_DEFAULTS }; if (!o || typeof o !== 'object') return c;
   for (const k of ['publicOnly', 'presenceGate', 'salesGate']) if (typeof o[k] === 'boolean') c[k] = o[k];
-  for (const k of ['minJoin', 'joinWaitMs', 'freshMs', 'gossipMs', 'presFreshMs', 'stepDownMs']) if (Number.isInteger(o[k]) && o[k] >= 0 && o[k] <= 3_600_000) c[k] = o[k];
+  for (const k of ['minJoin', 'joinWaitMs', 'freshMs', 'gossipMs', 'presFreshMs', 'stepDownMs', 'kJoinWaitMs', 'stallMs']) if (Number.isInteger(o[k]) && o[k] >= 0 && o[k] <= 3_600_000) c[k] = o[k];
   if (c.minJoin < 1) c.minJoin = 1; if (c.minJoin > 16) c.minJoin = 16;
   return c;
 }

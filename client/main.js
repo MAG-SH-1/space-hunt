@@ -1,9 +1,11 @@
 import { createFaqUI } from './faq-ui.js';
-import { fetchHuntSettlement, sidFromSession } from './hunt-settle.mjs?v=t2640-audit-v1';   // t2640: public ledger settlement
+import { fetchHuntSettlement, sidFromSession, nodePayoutState } from './hunt-settle.mjs?v=t2640-audit-v1-t2800-v4';   // t2640: public ledger settlement
 import { inferScreen, applyScreenDom, touchAllowedFor, inHuntClass, HUB_SCREENS } from './screen-state.js?v=t1874-screens-v2-t1875-nodelay-v1-t1876-specfly-v1-t1887-mint-v1';   // t1869u: one screen at a time
-import { createFairPlayUI, explorerOriginFor, explorerTxUrl } from './fair-play.js?v=t1572-fairplay-v1-t1578-palette-v1-t1580-gyrohide-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t1807-notestnet-v1';   // t1572u
+import { hullReply } from './hull-sync.mjs?v=t2800-v4';   // t2800 v3: node 'hull' reply -> client actions (one owner)
+import { createFairPlayUI, explorerOriginFor, explorerTxUrl } from './fair-play.js?v=t1572-fairplay-v1-t1578-palette-v1-t1580-gyrohide-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t1807-notestnet-v1-t2800-v1';   // t1572u
 import { initVersionBadge, refreshVersionBadge } from './version-ui.js?v=t1287-ver-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2615-beta-v1';
 import { initBankBadge, setBankBadge } from './bank-badge.js?v=t2700u-carry-v1-t2655-pot-v1-t1351-bank-v1-t1362-bankcount-v1-t1403-bankcount-v1-t1414-banksplit-v1-t1416-bankcenter-v1-t1418-reserve-v1-t1420-bankwide-v1-t1432-nonext-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t1813-v05-v1-t1921-zerohint-v1-t1922-framefit-v1-t1925-baywiden-v1-t1926b-frameh-v1-t1927-vaultmid-v1-t1928-rowsdown-v1-t2560-hunt108-v1';   // t1351u: lobby «Космический банк» badge (variant A); t1414u bank split
+import { initAutonomyPanel } from './autonomy-panel.mjs?v=t2800-v4';   // t2800: lobby 'lives on its own on Evernode' panel under the bank badge
 // Космическая охота · 3D-космос воронов. Мир = starmap Odin's Eye (через прокси serve.mjs) → звёзды-аккаунты на плоском торе.
 // Оси: логика (x, y — плоскость тора, z — высота) → Three.js (X = x, Z = y, Y = z). Рендер 3×3 копии сектора, шва нет.
 import * as THREE from 'three';
@@ -23,8 +25,8 @@ import * as NFT from './nft-ships.js?v=t1319-trireme-nozzle-v1-t1324-chrysalis-v
 import { getOwnedShipIds, getOwnedShipCounts, ownershipNote, NFT_SHIP_OWNERSHIP_STUB, clearOwnedCache, shipIdFromMintUri } from './nft-ownership.js?v=t1889-reveal-v1';   // владение корпусами: только mainnet rMint
 import { shipCardState, shipPickerBanner, canSelectShip } from './ship-picker-logic.mjs';   // t1117u: база всегда доступна; NFT — по владению
 import { fetchPlayerDock, dockView, watchDock } from './dock-wait-ui.mjs';
-import { createHuntWaitBlock } from './hunt-wait-block.mjs?v=t2497-wait-v7-t2625-hud-v1-t2627-timer-v1-t2721u-s121-v3';
-import { flow as FLOW, PH as FPH, sidNum as fSid } from './session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3';   // t2714u: ONE session flow (phase, deadline, clock, pot, finished sids)
+import { createHuntWaitBlock } from './hunt-wait-block.mjs?v=t2497-wait-v7-t2625-hud-v1-t2627-timer-v1-t2721u-s121-v3-t2800-v4';
+import { flow as FLOW, PH as FPH, sidNum as fSid } from './session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3-t2800-v4';   // t2714u: ONE session flow (phase, deadline, clock, pot, finished sids)
 import { createIdleCountdown, createIdleUI } from './idle-countdown.mjs?v=t2638-idle-v1';   // t2638: node-owned idle countdown (pause menu + HUD banner <= 30 s)   // t2497: post-payment waiting block, sector not rendered behind it
 const HW = { snaps: 0, lastSnap: 0, firstSnap: 0, since: 0, readyFor: null, huntSess: null };   // t2497
 import { applyMintSupplyDom } from './mint-supply-ui.mjs';   // t1119u: MINT badge — numbers only, label preserved
@@ -2426,6 +2428,7 @@ if (qs.has('nftShip')) try { nftDef ? localStorage.setItem(NFT_KEY, String(nftDe
 let nftMesh = null, nftShot = nftDef && NFT.shotProfile(nftDef.id), nftStats = nftDef && NFT.statsOf(nftDef.id);
 const shipNft = new THREE.Group(); shipNft.visible = false; ship.add(shipNft);
 const nftActive = () => !!nftDef;
+globalThis.SH_NFT_ID = () => nftDef ? nftDef.id : 0;   // t2800 v3: the cluster socket's signed _join carries the selected NFT ship id (0/absent = base ship)
 // Без NFT корабля — базовый Needlefly (эскиз C, капитан 2026-10-31): броня 86 → HP 86 · мощь 88 · скорость 88, двойные бледные струи.
 // ?baseShip=legacy (lexx|bio) — прежний вид (Lexx / био капитана) только для теста; статы и HP — всё равно базы (сервер считает nft 0 = база).
 const LEGACY_BASE = /^(legacy|lexx|bio)$/i.test(qs.get('baseShip') || '');
@@ -5333,6 +5336,26 @@ function applyLedgerSettlement(r) {
   const tx = (r && (r.payoutTxid || r.rTxid)) || '';
   try { applyPayoutVerifyLink(tx, { pending: false }); } catch (_) {}
 }
+// t2800: the ONE renderer of a node-reported payout status (session-end payouts[] row or a later {t:'payout'}): pending -> 'Payout pending', paid -> 'Paid {x} XAH' + verify link
+function applyPayoutStatus(p) {
+  const I = globalThis.SpaceHuntI18n;
+  const hero = document.querySelector('#summary .sumAmt');
+  const ps = $('sumPayState'), pt = $('sumPayTxt');
+  const amtStr = p.amount != null ? String(p.amount) : '';
+  if (hero && amtStr) hero.textContent = amtStr;
+  if (ps) { ps.dataset.state = p.status === 'paid' ? 'done' : p.status; if (amtStr) ps.dataset.amt = amtStr; }
+  if (pt) pt.textContent = p.status === 'paid' ? I.t('results.settlePaid', { p0: amtStr || '?' }) : p.status === 'failed' ? I.t('results.payFailed') : I.t('results.payPending');
+  try { applyPayoutVerifyLink(p.link, { pending: p.status === 'pending' }); } catch (_) {}
+}
+function onNodePayout(m) {   // t2800: {t:'payout', sid, address, amount, status, tx} after session-end
+  const box = $('summary');
+  if (!m || m.address !== MY() || !box || box.style.display === 'none') return;
+  const want = sidFromSession(net.session) || FLOW.endSid || 0, got = sidFromSession(m.sid != null ? m.sid : m.session) || 0;
+  if (want && got && want !== got) return;
+  const p = nodePayoutState(m); if (!p) return;
+  stopLedgerSettleWatch(); applyPayoutStatus(p);
+  if (p.status !== 'pending') { clearTimeout(sessionEndSockT); try { net.ws && net.ws.close(); } catch (_) {} }
+}
 function startLedgerSettleWatch({ sid, address }) {
   stopLedgerSettleWatch();
   const nSid = sidFromSession(sid) || Number(sid) || 0;
@@ -5409,23 +5432,32 @@ function onSessionEnd(m) {
   $('summary').style.display = 'flex'; bindSessionResultsBtns(); releaseLookForMenu(); startResultsHuntWatch();
   try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}   // t1650u: lobby bg at once, do not wait for the 150 ms poll
   try { syncScreen(); } catch (_) {}   // t1869u: drop inhunt/touch immediately — hubbg would skip the 3D frame that used to do it
-  const endTx = payoutTxidOf(minePay);
-  const needLedger = !endTx;   // t2640 hole 8: synthetic expired end and pending payouts — read the public ledger
-  if (needLedger) {
-    try {
-      const I = globalThis.SpaceHuntI18n;
-      const pt = $('sumPayTxt'), ps = $('sumPayState'), hero = document.querySelector('#summary .sumAmt');
-      if (pt) pt.textContent = I.t('results.settlePending');
-      if (ps) ps.dataset.state = 'pending';
-      if (hero && !minePay) hero.textContent = '…';
-    } catch (_) {}
-    applyPayoutVerifyLink('', { pending: true });
-    try { startLedgerSettleWatch({ sid: m.session || net.session, address: MY() }); } catch (_) {}
+  const nodePay = nodePayoutState(minePay);   // t2800: the node's payout status (pending/paid/failed + tx/rTx) is the source when present — no ledger scan
+  const endTx = nodePay ? nodePay.link : payoutTxidOf(minePay);
+  const needLedger = !nodePay && !endTx;   // t2640 hole 8: synthetic expired end and pending payouts — read the public ledger (old node: no status)
+  if (nodePay) {
+    applyPayoutStatus(nodePay);
+    if (nodePay.status === 'pending') releaseSessionEndSocket(PAYOUT_WAIT_MS, () => settleByLedger(m, minePay)); else { try { net.ws && net.ws.close(); } catch (_) {} }   // pending: keep the socket until the node's {t:'payout'} (cleared by onNodePayout) or PAYOUT_WAIT_MS, then read the public ledger
+  } else if (needLedger) {
+    settleByLedger(m, minePay);
     releaseSessionEndSocket(120000);
   } else {
     applyPayoutVerifyLink(endTx, { pending: false });
     try { net.ws && net.ws.close(); } catch (_) {}
   }
+}
+
+const PAYOUT_WAIT_MS = 90000;   // t2800 v3: node: R 5-8 s after the session end + payment +1-9 s, the {t:'payout'} retried every 5 s x12 -> < 80 s
+function settleByLedger(m, minePay) {   // t2640 hole 8 (old node without payout status / a node status that never completed): the public account_tx scan — the ONLY caller of startLedgerSettleWatch
+  try {
+    const I = globalThis.SpaceHuntI18n;
+    const pt = $('sumPayTxt'), ps = $('sumPayState'), hero = document.querySelector('#summary .sumAmt');
+    if (pt) pt.textContent = I.t('results.settlePending');
+    if (ps) ps.dataset.state = 'pending';
+    if (hero && !minePay) hero.textContent = '…';
+  } catch (_) {}
+  applyPayoutVerifyLink('', { pending: true });
+  try { startLedgerSettleWatch({ sid: m.session || net.session, address: MY() }); } catch (_) {}
 }
 
 let dockKey = '', curDock = null, dockSfxAddr = '';
@@ -5675,9 +5707,9 @@ function applyPayoutVerifyLink(txid, { pending = false } = {}) {
     a.textContent = '';
   }
 }
-function releaseSessionEndSocket(ms) {
+function releaseSessionEndSocket(ms, onTimeout) {   // t2800 v3: onTimeout = what to do when no payout message came (node status 'pending' forever -> ledger read)
   clearTimeout(sessionEndSockT);
-  sessionEndSockT = setTimeout(() => { try { net.ws && net.ws.close(); } catch (_) {} }, ms);
+  sessionEndSockT = setTimeout(() => { try { net.ws && net.ws.close(); } catch (_) {} if (onTimeout) try { onTimeout(); } catch (_) {} }, ms);
 }
 
 let resultsWatchT = 0, resultsShownAt = 0;
@@ -6404,11 +6436,16 @@ function onNet(m) {
   try { huntSnapCount(m); } catch (_) {}   // sync-screen snapshot counter (3/3 release)
   try { if (m.t === 'idle') idleFeed(m); else if (m.t === 'welcome' && m.idle) idleFeed(m.idle); } catch (_) {}   // t2638: the node's idle deadline (old node: field absent -> nothing is ever shown)
   switch (m.t) {
-    case 'hull': {
+    case 'hull': {   // t2800 v3: hull-sync.mjs owns the decision (node max/hp applied as sent; a refused / unapplied hull falls back to the base ship with a note)
       if(net.rules?.authority>=2&&m.nft!=null)net.authoritativeNft=m.nft;   // сервер проверил NFT-корпус в леджере (Issuer хука минта): чужой / нет в кошельке → обычный корабль
-      if (m.denied && nftDef && nftDef.id === m.denied) { log('🛡 ' + (m.reason ? globalThis.SpaceHuntI18n.localizeText(m.reason).replace('#' + m.denied, nftDef.name) : globalThis.SpaceHuntI18n.t("m0369")), 'dim'); applyNftShipSkin(0); }
+      const hr = hullReply(m, { nftId: nftActive() ? nftDef.id : 0, hp: S.hp });
+      if (hr.skin != null) {
+        const I = globalThis.SpaceHuntI18n, was = nftDef;
+        if (hr.note) log('🛡 ' + (hr.note === 'reason' ? I.localizeText(hr.noteArgs.reason).replace('#' + hr.noteArgs.id, was ? was.name : '') : I.t(hr.note)), 'dim');
+        applyNftShipSkin(hr.skin, hr.save);
+      }
       if (Array.isArray(m.owned)) owned = m.owned.slice();
-      if (m.max) { S.hp = Math.min(S.hp, m.max); if (m.hp != null) S.hp = Math.min(S.hp, m.hp); }
+      if (hr.hp != null) S.hp = hr.hp; else if (hr.clampToHull) S.hp = Math.min(S.hp, hull().hp);
       return;
     }
     case 'welcome': {
@@ -6640,6 +6677,7 @@ function onNet(m) {
     case 'locked': S.role = 'spectator'; if (!S.dead) dieOnline(null, null); else net.locked = true; return;
     case 'session-recycle': onSessionRecycle(m); return;
     case 'session-end': onSessionEnd(m); return;
+    case 'payout': onNodePayout(m); return;   // t2800: node payout status after the hunt
     case 'phase':
     case 'clock': adoptNetSession(m); applyNetClock(m); return;
     case 'repaired':
@@ -7163,6 +7201,7 @@ function sessTiming() {
   if (flowOn()) {   // t2714u: «sector waits for hunters» (m0461) only in SALE (no seat, no deadline); a lobby that ran out with seats is 'payments closed'
     const v = FLOW.clockView();
     if (v.kind === 'start') return { kind: 'start', ms: v.ms };
+    if (v.kind === 'held') return { kind: 'held', ms: 0, stalled: v.stalled };   // t2800 v3: node kHeld, no timer
     if (v.kind === 'closed' || v.kind === 'launch') return { kind: 'closed', ms: v.kind === 'launch' ? 0 : v.ms };   // t2721u
     if (v.kind === 'end') return { kind: 'end', ms: v.sub === 'extract' ? v.ms : huntShownMs(v.ms) };
     return { kind: 'idle', ms: 0 };
@@ -7180,8 +7219,9 @@ function renderTicketTimer() {
   if (!box || box.style.display === 'none') { clearInterval(renderTicketTimer._t); renderTicketTimer._t = null; return; }
   const t = sessTiming();
   if (!t) { el.className = 'ticketTimer dim'; el.textContent = globalThis.SpaceHuntI18n.t("m0455"); return; }
-  el.className = 'ticketTimer ' + (t.kind === 'end' || t.kind === 'closed' ? 'red' : 'gold');
-  if (t.kind === 'closed') el.innerHTML = t.ms <= 0
+  el.className = 'ticketTimer ' + (t.kind === 'end' || t.kind === 'closed' || t.kind === 'held' ? 'red' : 'gold');
+  if (t.kind === 'held') el.textContent = globalThis.SpaceHuntI18n.t(t.stalled ? 'hunt.wait.heldLbStalled' : 'hunt.wait.heldLb');
+  else if (t.kind === 'closed') el.innerHTML = t.ms <= 0
     ? globalThis.SpaceHuntI18n.t("ticket.paymentsClosed")
     : (globalThis.SpaceHuntI18n.t("ticket.paymentsClosed")+" ")+"<b>"+(fmtDur(t.ms))+"</b>";
   else if (t.kind === 'start') el.innerHTML = t.ms <= 0
@@ -7979,7 +8019,7 @@ function hubClockPoll() {
   if (document.hidden || qs.get('solo') === '1') return;
   if (!(S.started && !S.ended) || S.phase === 'hunt' || S.phase === 'extract') fetchRoomClock().then(() => { if (!(S.started && !S.ended)) return autoEnterPaidSeat('hub'); }).catch(() => {});   // t2714u: also in the hunt (5 s) so a node-side end shows at once
 }
-initBankBadge(); hubClockPoll(); hubClockT = setInterval(hubClockPoll, 5000);   // t2714u: renderSessionClock runs every frame (frame()), no second 500 ms painter
+initBankBadge(); try { initAutonomyPanel(); } catch (_) {} hubClockPoll(); hubClockT = setInterval(hubClockPoll, 5000);   // t2714u: renderSessionClock runs every frame (frame()), no second 500 ms painter
 // предупреждение о корпусе ≤25%: под таймером, того же размера, мигает красным в рамке
 function renderHullWarn() {
   const el = $('hullWarn'); if (!el) return;
@@ -8691,11 +8731,20 @@ function huntWaitInfo() {   // t2714u: sync screen = pure view of FLOW for a pai
   try { FLOW.setRules({ verifyMs: ver }); } catch (_) {}
   if (v.kind === 'start') { ms = v.start != null ? v.start : v.ms; frac = Math.min(1, ms / (lob + ver)); phase = 'lobby'; }   // t2721u: FLOW.startLeft() (lobby + K landing + verify), was lobby + ver
   else if (v.kind === 'closed') { ms = v.start != null ? v.start : null; frac = ms != null ? Math.min(1, ms / (lob + ver)) : 0; phase = 'verify'; }   // K landing: the estimate keeps counting (was '--:--')
+  else if (v.kind === 'held') { ms = null; frac = 0; phase = 'held'; }   // t2800 v3: node kHeld — no countdown
   else if (v.kind === 'launch') { ms = 0; phase = 'launch'; }   // verify over, hunt not yet: «Starting hunt…», not the verify chip
   else if (v.kind === 'end') { ms = null; phase = 'hunt'; }
   const amt = waitFmtAmounts();
   let ship = ''; try { ship = hull().name || ''; } catch (_) {}
-  return { active: true, n: String(FLOW.sid || ''), phase, ms, frac, steps, treasure: amt.treasure, bank: amt.bank, pilot: waitPilot(), ship, retry: false, note: '' };
+  return { active: true, n: String(FLOW.sid || ''), phase, ms, frac, steps, treasure: amt.treasure, bank: amt.bank, pilot: waitPilot(), ship, retry: ph === FPH.HUNT && HW.since > 0 && now - HW.since > HUNT_PREP_STUCK_MS, note: waitTroubleNote(), stalled: !!(v.kind === 'held' && v.stalled) };   // t2800 (f): was retry:false, note:'' (a stuck verify / prep looped silently)
+}
+const HUNT_PREP_STUCK_MS = 30000;   // t2800 (f): sector prep (map / treasure / sync) not 3/3 this long after the hunt started -> the existing 'still syncing — retrying' note
+function waitTroubleNote() {   // t2800 v3: FLOW.startTrouble() is the one owner of the verdict (node kHeld first; the client restart/timeout check only for older nodes); this only words it
+  const st = FLOW.startTrouble(); if (!st) return '';
+  const I = globalThis.SpaceHuntI18n;
+  if (st.kind === 'held') return st.stalled ? I.t(st.refundAtLedger ? 'hunt.wait.heldStalledLedger' : 'hunt.wait.heldStalled', { p0: st.refundAtLedger || '' })
+    : I.t(st.code === 'leader' ? 'hunt.wait.heldLeader' : st.code === 'presence' ? 'hunt.wait.heldPresence' : 'hunt.wait.heldJoinOver') + (st.reason ? ' (' + st.reason + ')' : '');
+  return I.t(st.code ? 'hunt.wait.verifyStuckCode' : 'hunt.wait.verifyStuck', { p0: st.code });
 }
 function huntWaitReleased() { try { flash.innerHTML = ''; flash.style.opacity = 0; flashT = 0; } catch (_) {} }   // t2515: no stale «waiting for hunters» chip after entry
 createHuntWaitBlock({ getInfo: huntWaitInfo, onRelease: huntWaitReleased, t: (k, a) => globalThis.SpaceHuntI18n.t(k, a) });

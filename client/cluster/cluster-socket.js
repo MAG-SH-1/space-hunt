@@ -8,7 +8,7 @@
 //     ticket-request goes to onControl (the page opens the Xaman ticket with the game key memo — ticket.js)
 //   - leader events arrive as {t:'ev', list} and are delivered to main.js one by one, exactly like the live server's messages
 // Works in browsers and in Node (tests inject WebSocketImpl and a game key). No secrets: the private key is a non-extractable CryptoKey.
-import { createLabel } from '../session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3';   // t2721u: the authority label has ONE owner (session-flow createLabel)
+import { createLabel } from '../session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3-t2800-v4';   // t2721u: the authority label has ONE owner (session-flow createLabel)
 const enc = new TextEncoder();
 const hexOf = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 // t2350: sids the player finished (dock exit / "finish hunt" leave final, or the gateway said 'finished'); kept per tab session, newest 8
@@ -149,7 +149,7 @@ export class ClusterSocket {
       this.label.welcomed(m);   // t2721u: the label owner (session-flow createLabel)
       this.open(); this.status('live', { node: m.node, sid: m.sid, you: m.you || null, session: m.session || null, seat: m.seat || null });   // t2655 C: you.address primary, seat.joined secondary
       this.deliver(m);
-      this.signed({ t: '_join', c: this.label.conn });   // stage 2: enter / reconnect / take the ship over in this window (t1378, t1331u H6, t833u, t834u)
+      this.join();   // stage 2: enter / reconnect / take the ship over in this window (t1378, t1331u H6, t833u, t834u)
       if (this.lostAt) { this.stats.lastSwitchMs = Date.now() - this.lostAt; this.lostAt = 0; }
       this.fastMs = 60; this.flushQueue();   // t2360c: inputs typed during the switch, re-sequenced to the new authority
       if (m.standby !== undefined) { this.standby = m.standby; if (m.standby && m.standby.url !== (this.hold && this.hold.url)) this.openHold(m.standby); }
@@ -168,7 +168,7 @@ export class ClusterSocket {
     else if (m.t === 'roamers' && Array.isArray(m.list)) m = { ...m, list: roamArr(m.list) };
     if (m.t === 'kicked' && !this.label.kick(m)) return;   // t834u: a kick meant for another window of this seat
     if (m.t === 'input-dropped') { this.stats.inputDropped = (this.stats.inputDropped || 0) + 1; try { console.warn('[label] input dropped by the node', m.why, m.code || '', m.have || '', m.got || ''); } catch {}
-      if (this.label.dropped(m) && this.live) this.signed({ t: '_join', c: this.label.conn });   // re-sync: latest welcome now, a fresh welcome from the node next
+      if (this.label.dropped(m) && this.live) this.join();   // re-sync: latest welcome now, a fresh welcome from the node next
       return; }   // display-only node reply: not a game message
     // t2283 (draft): cluster nodes send welcome.volleyPlan.counts=null until the first accepted fire (hunt-core welcome never calls
     // combat.plan) and main.js refuses to fire without a plan -> deadlock ("Waiting for the server to synchronize the volley").
@@ -194,6 +194,8 @@ export class ClusterSocket {
     out.c = this.label.conn; this.signed(out);
   }
   flushQueue() { const q = this.queue, now = Date.now(); this.queue = []; this.queueing = false; for (const x of q) if (now - x.at < 3000) this.send(x.str); }
+  // t2800 v3: the ONE builder of the signed _join (welcome + re-sync). nft = the selected NFT ship id (main.js SH_NFT_ID), omitted for the base ship; node cwqehrzi checks ownership (Issuer rMintN287…) and answers {t:'hull'}.
+  join() { let n = 0; try { n = typeof globalThis.SH_NFT_ID === 'function' ? globalThis.SH_NFT_ID() : 0; } catch {} this.signed({ t: '_join', c: this.label.conn, ...(n ? { nft: n } : {}) }); }
   signed(out) {
     const sid = this.sid, address = this.address;
     this.chain = this.chain.then(async () => {

@@ -68,7 +68,10 @@ export const OPS_DEFAULTS = { loopMs: 60_000, aheadS: 1500, cxpS: 900, lxpAheadS
   // expiries keep >= staggerGapS apart; no funded node -> highest balance pays; live non-roster settings peers below topUpBelowDrops get the existing
   // 2 XAH activation Payment from the coordinator (once per topUpEveryS per wallet, <= topUpMaxPerDay, payer keeps coordMinDrops + 3 XAH).
   extBackoffMs: 15 * 60_000, extBackoffMaxMs: 60 * 60_000, coordMinLeftS: 7200, extPerTick: 0, staggerGapS: 1800, staggerMaxCut: 3,
-  topUpNonRoster: true, topUpBelowDrops: 1_500_000, topUpEveryS: 7 * 86400, topUpMaxPerDay: 2, topUpPayerSpareDrops: 3_000_000 };
+  topUpNonRoster: true, topUpBelowDrops: 1_500_000, topUpEveryS: 7 * 86400, topUpMaxPerDay: 2, topUpPayerSpareDrops: 3_000_000,
+  // t2758 (captain 14:48/14:54 via Lexx): top up TOWARD topUpToDrops (amount = target - balance, >= 2 XAH, <= relayer TOPUP_MAX_DROPS 20 XAH hard cap),
+  // <= topUpMaxDropsPerDay in total per rolling 24 h (plus the topUpMaxPerDay count); the payer must hold coordMinDrops + topUpPayerSpareDrops and keeps >= that - 2 XAH after the payment (2 XAH = old rule).
+  topUpToDrops: 20_000_000, topUpMaxDropsPerDay: 40_000_000 };
 // t2230: hosts whose A the hook refused today (t2228 analysis); never picked again by this release
 export const AVOID_T2230 = new Set(['r4erpJvAxQASQGmvcW5Uo23ryEF9NtrmEa', 'rUffVVxfuo2ccyGCnzrYrrrYWXueJ7QByn']);
 // t2248 (captain t2248u, 29.11 20:36 Kyiv): NEVER extend these two leases; they run until prepaid ends, then the existing path replaces them
@@ -93,6 +96,9 @@ export function extendRefused(ans) { const acq = ans.find(a => a.type === 'evnAc
 // (caps DCP/DDC, XMN floor, heartbeat, rep, version, AHD, LXP, signatures, degraded arming, emit) -> back off and retry.
 export const E_PERMANENT = /URIToken not found|not owned by this account|token issuer|not in our lease table|not an Evernode lease URI|lease URI base64|lease amount|not registered in the Evernode registry/;
 export function extRejectKind(hookReturn) { const t = String(hookReturn || ''); if (!t) return null; return E_PERMANENT.test(t) ? 'permanent' : 'transient'; }
+export const TOPUP_HARD_MAX_DROPS = 20_000_000;   // t2758: = relayer TOPUP_MAX_DROPS
+export function topUpAmount(pol, bal) { const to = Number(pol.topUpToDrops ?? 20_000_000), b = Math.max(0, Number(bal) || 0);
+  return Math.min(TOPUP_HARD_MAX_DROPS, Math.max(ACTIVATE_DROPS, Number.isFinite(to) ? Math.ceil(to - b) : ACTIVATE_DROPS)); }
 export const HARD_MAX_NODES = 7, ACTIVATE_DROPS = 2_000_000, HARD_MAX_STANDBY = 2;   // t2067u: + up to 2 hot standby leases (lease v3 MXN 7, roster v5)   // fixed: 1 XAH base reserve + 1 XAH fee margin (captain t2021u)   // t2651 (captain 19:44 «9 мест», hook MXN 9 live): code ceiling 5 -> 7 (+2 standby = 9); live settings target 5 still caps it
 export class LeaseOps {
   // o: id, key {priv, pubHex}, net (send/broadcast/connected; WsNet or test Net), peers [{id, pub hex}], chain (see ledgerChain), relayer,
@@ -621,10 +627,11 @@ export class LeaseOps {
   extBackoffStatus() { return [...(this.extBack || new Map())].filter(([, e]) => e.until > Date.now()).map(([l, e]) => ({ lid: String(l).slice(0, 8), until: new Date(e.until).toISOString(), n: e.n, why: e.why })); }
   // t2651 H5: non-roster wallet top-up state (file next to deadFile; survives restarts so a restart cannot pay twice)
   topUpState() { if (this.tuSt) return this.tuSt; const df = this.policy.deadFile, f = this.policy.topUpFile !== undefined ? this.policy.topUpFile : (df ? df.replace(/[^/]*$/, 'topup-nonroster.json') : null);
-    let st = null; if (f) try { st = JSON.parse(rdF(f, 'utf8')); } catch {} this.tuFile = f; return (this.tuSt = { paid: (st && st.paid) || {}, log: (st && st.log) || [] }); }
+    let st = null; if (f) try { st = JSON.parse(rdF(f, 'utf8')); } catch {} this.tuFile = f; return (this.tuSt = { paid: (st && st.paid) || {}, log: (st && st.log) || [], amt: (st && Array.isArray(st.amt) ? st.amt : (st && st.log ? st.log.map(t => [t, 2_000_000]) : [])) }); }
   saveTopUp() { const f = this.tuFile; if (!f) return; try { wrF(f + '.tmp', JSON.stringify(this.tuSt)); mvF(f + '.tmp', f); } catch (e) { this.ev('top-up file not written', e.message); } }
   async topUpNonRoster(roster) { const pol = this.policy, now = Date.now(), st = this.topUpState();
     st.log = st.log.filter(t => now - t < 86400_000); if (st.log.length >= Number(pol.topUpMaxPerDay ?? 2)) return null;
+    st.amt = (st.amt || []).filter(([t]) => now - t < 86400_000); const dayCap = Number(pol.topUpMaxDropsPerDay ?? 40_000_000), spent = st.amt.reduce((a, [, d]) => a + d, 0);
     const mine = await this.walletDrops(this.id), need = Number(pol.coordMinDrops || 3_000_000) + Number(pol.topUpPayerSpareDrops ?? 3_000_000); if (mine === null || mine < need) return null;
     const keys = new Set([...(roster.keys || []), ...(roster.standby || []), ...(roster.pending || [])].map(k => String(k.pubHex).toUpperCase())), live = this.live(), bad = await this.doomedNodes();
     for (const p of (this.settings?.peers || [])) { if (p.id === this.id || !live.includes(p.id) || keys.has(String(p.pub).toUpperCase()) || bad.has(p.id)) continue;
@@ -632,11 +639,12 @@ export class LeaseOps {
       const dest = addressOfPub(String(p.pub).toUpperCase()), last = st.paid[dest]; if (last && now - last < Number(pol.topUpEveryS ?? 7 * 86400) * 1000) continue;
       if (!(await this.leaseOk(p))) continue;
       let bal = null; try { bal = await this.chain.xahBalance(dest); } catch { continue; } if (bal === null || bal >= Number(pol.topUpBelowDrops ?? 1_500_000)) continue;
-      st.paid[dest] = now; st.log.push(now); this.saveTopUp();
-      let r; try { r = await this.relayer.activate(dest); } catch (e) { r = { refused: String(e.message || e).slice(0, 120) }; }
-      if (!(r && r.submitted && r.ok)) { st.log.pop(); st.paid[dest] = now - Number(pol.topUpEveryS ?? 7 * 86400) * 1000 + 3600_000; this.saveTopUp(); }   // failed: retry in 1 h, not counted
-      this.ev('non-roster top-up 2 XAH -> node ' + p.id, dest, 'balance ' + (bal / 1e6) + ' XAH', r && r.submitted ? 'submitted ' + r.engine_result + ' ' + (r.hash || '') : (r && r.refused));
-      return { kind: 'P', dest, node: p.id, topUp: true, result: r }; }
+      let amt = topUpAmount(pol, bal); amt = Math.min(amt, dayCap - spent, mine - need + ACTIVATE_DROPS); if (amt < ACTIVATE_DROPS) { this.ev('non-roster top-up skipped (daily XAH cap / payer spare)', 'node ' + p.id); return null; }   // at 2 XAH = the old rule (payer keeps coordMinDrops + spare - 2 XAH)
+      amt = Math.floor(amt); st.paid[dest] = now; st.log.push(now); st.amt.push([now, amt]); this.saveTopUp();
+      let r; try { r = await this.relayer.activate(dest, amt === ACTIVATE_DROPS ? undefined : String(amt)); } catch (e) { r = { refused: String(e.message || e).slice(0, 120) }; }
+      if (!(r && r.submitted && r.ok)) { st.log.pop(); st.amt.pop(); st.paid[dest] = now - Number(pol.topUpEveryS ?? 7 * 86400) * 1000 + 3600_000; this.saveTopUp(); }   // failed: retry in 1 h, not counted
+      this.ev('non-roster top-up ' + (amt / 1e6) + ' XAH -> node ' + p.id, dest, 'balance ' + (bal / 1e6) + ' XAH', r && r.submitted ? 'submitted ' + r.engine_result + ' ' + (r.hash || '') : (r && r.refused));
+      return { kind: 'P', dest, node: p.id, topUp: true, drops: amt, result: r }; }
     return null; }
   // ---------- leader loop ----------
   async tick() {

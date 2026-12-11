@@ -67,7 +67,7 @@ function mgrOf({ id = 21, connected = [20, 23], pubOk = false, lead = {}, wallet
   m.onMsg(20, { t: 'tlsok', ok: true }); ok(m.coordinator() === 20, 'S4 lowest public funded wins (20)');
   m.net.connected = () => [23]; ok(m.coordinator() === 23, 'S5 20 unreachable -> 23');
   m.net.connected = () => []; ok(m.summary().sellable === false, 'S6 no public node reachable -> sales closed everywhere this view says so'); }
-{ const { m, sent } = mgrOf({ lead: { publicOnly: true }, pubOk: true }); m.gossipAt = 0; m.presence = () => new Map([[117, new Set(['rTESTPLAYERAAAAAAAAAAAAAAAAAA'])]]); m.gossip();
+{ const { m, sent } = mgrOf({ lead: { publicOnly: true }, pubOk: true }); m.gossipAt = 0; m.presence = () => new Map([[117, new Set(['rPm6WbfvAAAAAAAAAAAAAAAAAAAAAAAAA'])]]); m.gossip();
   const g = sent.find(x => x.t === 'tlsok'); ok(g && g.ok === true && g.pres && g.pres[117] && g.pres[117].length === 1, 'S7 gossip carries publicOk + live sockets per sid', JSON.stringify(g));
   ok(m.presentCount(117) === 1, 'S8 own presence merged'); }
 { const { m } = mgrOf({ lead: { publicOnly: true }, pubOk: true }); m.ev = () => {}; const s = m.sess(117);

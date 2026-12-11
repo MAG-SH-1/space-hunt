@@ -8,6 +8,7 @@
 //   seed ledger: the ledger in which the cluster-signed 'K' (close sales) Invoke validated; its hash seeds the hunt.
 import { createHash } from 'node:crypto';
 import { accountIdOf, addressOfId, strOf } from './xahau.mjs';
+import { hullsAt, MAINNET_SHIP_ISSUER } from './ship-hulls.mjs';   // t2758
 export const BANK_NS = createHash('sha256').update('sh-evr-bank').digest('hex').toUpperCase();
 export const ST = { OPEN: 1, CLOSED: 2 };
 export const SESSION_MEMO = 'sh-evr/session';
@@ -109,11 +110,17 @@ export class XahauTickets {
     // every node. cfgHash is unchanged whenever no post-K key tx exists (the normal case).
     const keys = await this.sessionKeys(sid, seats.map(x => x.address), txs.filter(t => !(Number(t.ledger_index) > Number(close.ledgerIndex))));
     const pub = { sid, ledgerIndex: close.ledgerIndex, ledgerHash: close.ledgerHash, seats: seats.map(x => ({ idx: x.idx, address: x.address })), keys, bank: String(s.bank) };
+    // t2758 (settings game.nftHullsFromSid N: sessions sid >= N): owned official hulls of every seat at the K ledger -> pub.hulls (cfgHash) -> core o.hulls.
+    //   RPC failure = 'config not ready' (retried next poll); a node whose answer differs refuses the start (cfgHash mismatch), as for keys.
+    //   Absent / sid < N -> pub and cfgHash byte-identical to before.
+    const hullsOn = Number.isInteger(game.nftHullsFromSid) && sid >= game.nftHullsFromSid;
+    if (hullsOn) { try { pub.hulls = await hullsAt(this.rpc, pub.seats.map(x => x.address), Number(close.ledgerIndex), { issuers: Array.isArray(game.shipIssuers) && game.shipIssuers.length ? game.shipIssuers : [MAINNET_SHIP_ISSUER] }); } catch (e) { return { error: 'hulls not ready: ' + String(e && e.message || e).slice(0, 60) }; } }
+    const { nftHullsFromSid: _h, shipIssuers: _i, ...gameRest } = game;
     const cfgHash = createHash('sha256').update('SHEVR-CFG1|' + JSON.stringify(pub)).digest('hex');
     const hunt = {
       sid, networkId, cfgHash, pool: this.pool, poolAddress: this.poolAddress, relayer, cap: s.bank,
       seats: pub.seats, playerKeys: Object.fromEntries(Object.entries(keys).map(([a, k]) => [a, Buffer.from(k, 'hex')])),
-      game: { sid: 'S' + sid, ledgerHash: close.ledgerHash, players: pub.seats.map(x => x.address), treasureXah: Number(s.bank) / 1e6, mode: 'hookG', ...game },
+      game: { sid: 'S' + sid, ledgerHash: close.ledgerHash, players: pub.seats.map(x => x.address), treasureXah: Number(s.bank) / 1e6, mode: 'hookG', ...gameRest, ...(hullsOn ? { hulls: pub.hulls } : {}) },
     };
     return { hunt, pub, cfgHash };
   }

@@ -15,6 +15,7 @@
 //   inputs  : client -> {t:'in', ops:[[address, wireMsg, sig]]}  sig = ed25519(session key, huntInputDigest(sid, [address, wireMsg]))
 //             the leader accepts only ops of the authenticated address with a valid signature and queues them for its next tick;
 //             followers re-check every signature in the journal (a leader cannot forge inputs).
+import { createPayoutNotices, sessionEndView } from './payout-notice.mjs';   // t2758: display-only payout status (hash-neutral)
 import { WebSocketServer } from 'ws';
 import { randomBytes, verify as edVerify, createPublicKey } from 'node:crypto';
 import { huntInputDigest } from './engine-hunt.mjs';
@@ -56,7 +57,7 @@ export class PlayerGateway {
     net.onPlayerUpgrade = (req, sock, head) => this.wss.handleUpgrade(req, sock, head, ws => this.wss.emit('connection', ws, req));
     mgr.onLaunch = s => {
       s.evBuf = []; s.entries = 0; s.evBySeq = new Map();
-      s.cfg.hunt._onEvent = (tick, to, str) => { if (s.node && s.node.isLeader()) { if (s.evBuf.length < 20000) s.evBuf.push([to, str]); this.hl.event(s.sid, s.node.world && s.node.world.h, to, str); } };   // t2715: + read-only log of a few core event types
+      s.cfg.hunt._onEvent = (tick, to, str) => { if (s.node && s.node.isLeader()) { if (this.payoutStatus) str = sessionEndView(str); if (s.evBuf.length < 20000) s.evBuf.push([to, str]); this.hl.event(s.sid, s.node.world && s.node.world.h, to, str); } };   // t2715: + read-only log of a few core event types
       s.cfg.hunt._onNote = (kind, fl) => { if (!(s.node && s.node.isLeader())) return; if (kind === 'state-ok' || kind === 'state-rej' || kind === 'in-label' || kind === 'in-proto') return this.inNote(s, kind, fl); this.hl.line(s.sid, kind, fl); };   // t2721: log-only drops (guard-drop, roam-drop, fire-drop, guard-pass); never an event, never hashed
       // t2360: view clients (3D browser) get the events of an entry as soon as the leader streams it (deliver-on-flush): no wait for the
       // 2 follower acks (was ~RTT to the 2nd-fastest follower + up to one batch). Display only; money still needs the >= M replayed result.
@@ -66,6 +67,10 @@ export class PlayerGateway {
       this.stats.rt = s.node.rt;   // t2360b: election counters on /health play.rt
       s.node.onCommit = e => this.onEntry(s, e, null, this.deliver === 'flush' ? 'journal' : 'all');
       { const n = s.node; this.stats.timing = { hbMs: n.hbMs, electMs: n.electMs, batchTicks: n.batchTicks, resumeDelayMs: n.resumeDelayMs, snapMs: this.snapMs, deliver: this.deliver }; } for (const c of this.players) if (c.sid === s.sid) this.admit(c); };
+    // t2758: settings cluster.timing.payoutStatus === true -> session-end payouts[] + {amount,status:'pending'} and a {t:'payout'} per row after R/F validates.
+    //   Absent/false -> no change at all (old behaviour, the client keeps scanning account_tx).
+    this.payoutStatus = !!(mgr && mgr.timing && mgr.timing.payoutStatus === true);
+    this.payoutTick = this.payoutStatus ? createPayoutNotices({ mgr, log: (...a) => this.log(...a), sendTo: (sid, address, m) => { for (const c of this.players) if (c.authed && c.sid === sid && c.address === address) this.send(c, m); this.hl.line(sid, 'payout', { a: address, amount: m.amount, status: m.status, tx: String(m.tx || '').slice(0, 16) }); } }) : null;
     this.watch = setInterval(() => this.checkRoles(), 300);
     { const t = (mgr && mgr.timing) || {}, v = Number(t.playerDeadMs); this.deadMs = Number.isFinite(v) && v >= 0 ? v : PLAYER_DEAD_MS; }   // t2641
     this.stats.hb = { deadMs: this.deadMs, dead: 0, replaced: 0, replaceSkipped: 0, leaseKicks: 0 }; this.replaced = new Map();
@@ -273,7 +278,7 @@ export class PlayerGateway {
     return out;
   }
   checkRoles() {
-    const now = Date.now();   // keepalive: clients switch node after a silent link (half-open TCP, dead node)
+    const now = Date.now(); if (this.payoutTick) try { this.payoutTick(now); } catch {}   // keepalive: clients switch node after a silent link (half-open TCP, dead node)
     for (const c of this.players) if (!c.pingAt || now - c.pingAt > 2000) { c.pingAt = now; this.send(c, { t: 'ping', at: now }); }
     for (const c of this.players) { const s = c.live && this.mgr.sessions.get(c.sid); if (s && s.node && !s.node.isLeader()) this.redirect(c, s.node); }
     for (const c of this.players) { if (!c.holding) continue; const s = this.mgr.sessions.get(c.sid); if (s && s.node && s.node.isLeader()) this.admit(c); }   // t2360b: fallback if onLeader was missed

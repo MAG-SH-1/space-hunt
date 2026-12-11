@@ -11,7 +11,7 @@ import { createHash, createPublicKey, createVerify, verify as edVerify } from 'n
 // t2320: public half(s) of the Pages Function session key. Filled at package build (t2300c) after the key is generated; [] = off.
 export const SH_SESSION_KEYS = [{"kid":"shp1","x":"8DhsXyyWGmJOiMxwHoSwGKcRsQjFPn7k73vOYjLXrak"}];
 export const SH_SESSION_ISS = 'https://spacehunt.space/xaman-auth', SH_SESSION_AUD = 'sh-nodes';
-export const XAMAN_APP_KEY = process.env.SH_XAMAN_APP_KEY || 'YOUR_XAMAN_PUBLIC_API_KEY';   // public API key of your Xaman app (developer.xumm.app); set SH_XAMAN_APP_KEY
+export const XAMAN_APP_KEY = 'c97969f7-785f-46d6-8efc-5020ddff0b16';   // public API key of the Space Hunt Xaman app (in the site build too)
 const R_ADDR = /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/;
 export const isAddr = a => typeof a === 'string' && R_ADDR.test(a);
 const b64j = s => JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
