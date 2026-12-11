@@ -46,9 +46,12 @@ export async function ledgerCheck(k, tickets) {
 }
 export class GameRelayer {
   // relayer: Relayer (sign only); tickets: XahauTickets (read-only); enabled: () => bool (kill switch, read on every submit)
-  constructor({ relayer, tickets, pool, url = 'https://xahau.network', networkId = MAINNET_ID, enabled = () => true, maxFeeDrops = 1000000, minSigs = 3,
+  // t2771 (Lexx 23:14 Kyiv 11.12, sid 126 K stuck on 'ledger read failed: rate limit'): rpcs = RpcFailover (evr-caps pattern) for the ledger re-check;
+  // submitUrls = submit endpoints in order (url first). K/F whose ledger re-check cannot be read on ANY rpc are submitted anyway: the bank hook validates.
+  constructor({ relayer, tickets, pool, url = 'https://xahau.network', rpcs = null, submitUrls = null, networkId = MAINNET_ID, enabled = () => true, maxFeeDrops = 1000000, minSigs = 3,
     perOpSid = 6, perOpSidR = 500, minGapMs = 45_000, perHour = 40, now = () => Date.now(), fetchImpl = globalThis.fetch, log = () => {} }) {
     Object.assign(this, { relayer, tickets, pool, url, networkId, enabled, maxFeeDrops, minSigs, perOpSid, perOpSidR, minGapMs, perHour, now, fetchImpl, log });
+    this.rpcs = rpcs; this.submitUrls = [...new Set([url, ...(Array.isArray(submitUrls) ? submitUrls : [])])].filter(x => networkId !== MAINNET_ID || MAINNET_URLS.has(x));
     this.address = relayer.address; this.sent = new Map(); this.hour = []; this.stats = { submitted: 0, refused: 0, ok: 0, failed: 0, last: null };
     let u; try { u = new URL(url); } catch { throw new Error('bad url'); }
     if (networkId === MAINNET_ID ? !MAINNET_URLS.has(url) : !LOOPBACK.has(u.hostname)) throw new Error('game relayer: url not allowed for network ' + networkId);
@@ -67,14 +70,25 @@ export class GameRelayer {
     const cap = k.op === 'R' ? this.perOpSidR : this.perOpSid;   // t2641 audit #1: R is retried until the DLN (the session loop backs off + stops at DLN / once settled); hourly cap + min gap still apply
     if (e.n >= cap) return this.refuse(key + ' attempt limit ' + cap, signed.hash);
     this.hour = this.hour.filter(x => t - x < 3600_000); if (this.hour.length >= this.perHour) return this.refuse('hourly cap ' + this.perHour, signed.hash);
-    let why; try { why = await ledgerCheck(k, this.tickets); } catch (er) { why = 'ledger read failed: ' + er.message; }
+    let why, unread = false;
+    try { why = await ledgerCheck(k, this.rpcs ? Object.create(this.tickets, { rpc: { value: (m, p) => this.rpcs.call(m, p) } }) : this.tickets); }
+    catch (er) { why = 'ledger read failed: ' + er.message; unread = true; }
+    if (why && unread && (k.op === 'K' || k.op === 'F')) { this.log('game submit', key, 'ledger unreadable on every rpc -> submit anyway, the hook validates:', why); this.stats.unreadSubmits = (this.stats.unreadSubmits || 0) + 1; why = null; }
     if (why) return this.refuse(key + ': ' + why, signed.hash);
     e.n++; e.at = t; e.hashes.push(signed.hash); this.sent.set(key, e); this.hour.push(t);
     if (this.sent.size > 500) this.sent.delete(this.sent.keys().next().value);
     this.log('game submit', key, signed.hash, 'fee', tx.Fee, 'attempt', e.n);
     let j = {};
-    try { const r = await this.fetchImpl(this.url, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method: 'submit', params: [{ tx_blob: signed.blob }] }) }); j = (await r.json()).result || {}; }
-    catch (er) { j = { engine_result: 'netError', error: er.message }; }
+    // t2771: submit to the first endpoint; a transport error, HTTP 429/5xx or a rate-limit answer moves the SAME signed blob to the next endpoint
+    for (let i = 0; i < this.submitUrls.length; i++) {
+      const u = this.submitUrls[i];
+      try { const r = await this.fetchImpl(u, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method: 'submit', params: [{ tx_blob: signed.blob }] }) });
+        j = (await r.json()).result || {}; if (r.status === 429 || r.status >= 500) j = { ...j, engine_result: j.engine_result || 'httpError', error: 'HTTP ' + r.status }; }
+      catch (er) { j = { engine_result: 'netError', error: er.message }; }
+      const transient = /^(netError|httpError)$/.test(j.engine_result || '') || /rate ?limit|slow ?down|too ?busy|quota/i.test(String(j.error_message || j.error || ''));
+      if (!transient || i === this.submitUrls.length - 1) break;
+      this.log('game submit', key, 'endpoint', u, 'failed:', j.engine_result || j.error, '-> next endpoint'); this.stats.submitFailovers = (this.stats.submitFailovers || 0) + 1;
+    }
     const ok = /^(tes|terQUEUED)/.test(j.engine_result || ''); this.stats.submitted++; ok ? this.stats.ok++ : this.stats.failed++;
     this.stats.last = { key, hash: signed.hash, result: j.engine_result || null, at: new Date(t).toISOString() };
     return { submitted: true, kind: 'game-' + k.op, engine_result: j.engine_result, ok, hash: signed.hash };

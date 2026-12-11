@@ -143,7 +143,7 @@ function hexName(h) {
 
 export class RvnInflow {
   constructor({
-    relayer, rpc = null, pool = POOL_DEFAULT, eye = EYE_DEFAULT, networkId = 21337,
+    relayer, rpc = null, rpcs = null, pool = POOL_DEFAULT, eye = EYE_DEFAULT, networkId = 21337,
     selfId = null, coordOrder = [], liveIds = null,
     everyMs = DAY_MS, followUpMs = FOLLOW_UP_MS, retryLateMs = RETRY_LATE_MS, fallbackMs = FALLBACK_MS,
     minDrops = MIN_DROPS_DEFAULT, floorRvn = FLOOR_DEFAULT, slip = SLIP_DEFAULT,
@@ -155,12 +155,16 @@ export class RvnInflow {
     claimKey = null,
   } = {}) {
     Object.assign(this, {
-      relayer, rpc: rpc || (relayer && relayer.rpc) || null, pool, eye, networkId,
+      relayer, rpcs, pool, eye, networkId,
       selfId, coordOrder, liveIds, everyMs, followUpMs, retryLateMs, fallbackMs, minDrops, floorRvn, slip,
       ammAccount, vtxAccount,
       hourUtc, minuteUtc, graceMs, tickMs, log, guard,
       t0, eplen, marginLedgers, ledgerMs, eyeHookHash, claimNs, claimKey,
     });
+    // t2768 (Lexx 23:06 Kyiv 11.12): RPC failover like evr-caps. rpcs = RpcFailover (configured RPC first, then xahau.network / xahau.org on mainnet):
+    // a rate-limited or timed-out endpoint cools down and the call moves to the next one. Without rpcs the single rpc is used as before.
+    const single = rpc || (relayer && relayer.rpc) || null;
+    this.rpc = this.rpcs ? (m, p) => this.rpcs.call(m, p) : single;
     this.timer = null; this.busy = false; this.lastDailyAt = null; this.lastFollowAt = null; this.nextAt = null;
     this._eyeParamsLive = null;
     this.lastSkipReason = null; this.lastSkipAt = null; this.lastSkipAtKyiv = null;
@@ -335,6 +339,7 @@ export class RvnInflow {
       on: true, selfId: this.selfId, coordOrder: this.coordOrder, liveIds: live,
       order, delay, nextAt: this.nextAt, lastDailyAt: this.lastDailyAt, lastFollowAt: this.lastFollowAt,
       lastSkipReason: this.lastSkipReason, lastSkipAt: this.lastSkipAt, lastSkipAtKyiv: this.lastSkipAtKyiv,
+      rpc: this.rpcs ? this.rpcs.stats() : 'single',   // t2768
       ...(this._snap || { currentLedger: null, epoch: null, lastEpoch: null, hookStateOk: false, alreadyClaimed: false, epochStart: null, nextStart: null, nextVLedger: null, t0: this.t0, eplen: this.eplen }),
     };
   }

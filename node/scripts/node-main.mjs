@@ -178,11 +178,15 @@ if (!me) {
     const { XahauTickets } = await import('../src/tickets.mjs');
     const { Relayer } = await import('../src/relayer.mjs');
     const { rpcClient } = await import('../src/xahau.mjs');
-    const cs = csOn, rpc = rpcClient(cs.rpc || RPC);
+    const cs = csOn, rpcOne = rpcClient(cs.rpc || RPC);
+    // t2771 (Lexx 23:14): session poll / tickets reads and the game relayer ledger re-check go through RpcFailover (evr-caps pattern): configured RPC first, then xahau.network, xahau.org
+    const { failoverFromUrls: foSess } = await import('../src/evr-caps.mjs'), mainSess = (cs.networkId || 21337) === 21337;
+    const sessRpcs = foSess([cs.rpc || RPC, ...(mainSess ? ['https://xahau.network', 'https://xahau.org'] : [])], u => rpcClient(u, { timeoutMs: 10_000 }));
+    const rpc = (m, p) => sessRpcs.call(m, p);
     const tickets = new XahauTickets({ rpc, poolAddress: cs.poolAddress || 'rshuntDAo3451etRiKw18juAknirjTtsnL' });
     const signer = new Relayer({ key, rpc, submitUrl: null, log: (...a) => log('relayer', ...a) });
     const { GameRelayer } = await import('../src/game-relayer.mjs');
-    const relayer = new GameRelayer({ relayer: signer, tickets, pool: tickets.poolAddress, url: (cs.networkId || 21337) === 21337 ? (['https://xahau.network', 'https://xahau.org'].includes(cs.submitUrl) ? cs.submitUrl : 'https://xahau.network') : (cs.submitUrl || cs.rpc), networkId: cs.networkId || 21337, enabled: () => cs.observe !== true && cs.submit !== false, log: (...a) => log('game-relayer', ...a) });
+    const relayer = new GameRelayer({ relayer: signer, tickets, pool: tickets.poolAddress, url: (cs.networkId || 21337) === 21337 ? (['https://xahau.network', 'https://xahau.org'].includes(cs.submitUrl) ? cs.submitUrl : 'https://xahau.network') : (cs.submitUrl || cs.rpc), networkId: cs.networkId || 21337, enabled: () => cs.observe !== true && cs.submit !== false, rpcs: sessRpcs, submitUrls: mainSess ? ['https://xahau.network', 'https://xahau.org'] : null, log: (...a) => log('game-relayer', ...a) });
     // t1972: automatic node top-up (roster hook v2): roster read from the bank state, balances read-only; cluster.funder.enabled=false turns it off
     let funder = null;
     if (cs.sessionFunder === true && (!cluster.funder || cluster.funder.enabled !== false)) {   // t2124: off by default, the ops funder (lease-ops) does top-ups
@@ -314,7 +318,8 @@ if (!me) {
     if (MAINNET && cluster.ops.rvnInflow === true) {
       const { RvnInflow, MIN_DROPS_DEFAULT } = await import('../src/rvn-inflow.mjs');
       const rvn = new RvnInflow({
-        relayer: opsRelayer, rpc, pool: POOL, networkId: (cluster.session && cluster.session.networkId) || 21337,
+        relayer: opsRelayer, rpc, rpcs: failoverFromUrls([RPC, ...(mainnetRpc ? ['https://xahau.network', 'https://xahau.org'] : [])], u => rpcClient(u, { timeoutMs: 10_000 })),   // t2768: fallback RPC (same pattern as evr-caps)
+        pool: POOL, networkId: (cluster.session && cluster.session.networkId) || 21337,
         selfId: me.id, coordOrder: Array.isArray(cluster.ops.coordOrder) ? cluster.ops.coordOrder : peers.map(p => p.id),
         liveIds: () => ops.live(),   // t2410: includes self; stale coordOrder [1,2,3,4,5] no longer silences every node
         minDrops: Number(cluster.ops.rvnMinDrops || cluster.ops.coordMinDrops || MIN_DROPS_DEFAULT),

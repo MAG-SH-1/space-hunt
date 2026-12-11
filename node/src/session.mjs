@@ -97,10 +97,21 @@ export class SessionManager {
     const key = v.lastSid + '|' + (left < 0 ? 'late' : 'near'); if (this.dlnAlerted !== key) { this.dlnAlerted = key; this.ev('ALERT dln', v.lastSid, why, 'ledgersLeft', left, 'huntLedgers', huntL); }
     return out;
   }
+  nextPollMs() {
+    const slow = Number.isInteger(this.pollSlowMs) ? this.pollSlowMs : 5000, v = this.view;
+    if (!v || !v.last || lapsedEmpty(v, v.last)) return Math.max(this.pollMs, slow);
+    const s = this.sessions.get(v.lastSid), cur = v.last;
+    if (cur.seats > 0 || (s && s.phase !== 'lobby' && s.phase !== 'gone')) return this.pollMs;
+    if (Number.isInteger(cur.deadline) && Number.isInteger(v.ledger) && v.ledger > cur.deadline - 20) return this.pollMs;
+    return Math.max(this.pollMs, slow);
+  }
   ev(...a) { this.events.push([Date.now(), ...a]); this.log(...a); }
   huntLog() { return this.hl ||= createHuntLog({ log: (...a) => this.log(...a), id: this.id }); }   // t2715
   start() {
-    this.timer = setInterval(() => this.poll().catch(e => this.ev('poll error', e.message)), this.pollMs);
+    // t2771 (Lexx 23:14): slower session polling while nothing waits on K/F: no session or an empty lobby -> pollSlowMs (default 5 s); a lobby with seats,
+    // the K/bonus/start phases, a running hunt and any session past its deadline keep pollMs (2 s), so K and F are not delayed.
+    const loop = async () => { if (this.stopped) return; try { await this.poll(); } catch (e) { this.ev('poll error', e.message); } this.timer = setTimeout(loop, this.nextPollMs()); };
+    this.timer = setTimeout(loop, this.pollMs);
     if (this.funder) this.fundTimer = setInterval(() => this.fundTick().catch(e => this.ev('fund error', e.message)), this.fundMs || 60_000);
   }
   // t1972: automatic node top-up (roster hook v2). Only the coordinator (leader of ops) triggers; one Invoke per due slot, each sent once
@@ -119,7 +130,7 @@ export class SessionManager {
       return out;
     } finally { this.funding = false; }
   }
-  stop() { this.stopped = true; clearInterval(this.timer); clearInterval(this.fundTimer); for (const s of this.sessions.values()) s.node && s.node.stop(); }
+  stop() { this.stopped = true; clearTimeout(this.timer); clearInterval(this.fundTimer); for (const s of this.sessions.values()) s.node && s.node.stop(); }
   // t2651 audit #1 (H1b): the session coordinator pays O/K/B/F fees -> lowest-id ROSTER node whose wallet holds >= ops.sessCoordMinDrops (default 1.5 XAH,
   // under the 3 XAH top-up floor so it does not flap at every top-up). Balances come from the lease-ops cache (same ledger reads on every node, <= 2 min old);
   // nothing known / nobody funded -> lowest id (the old rule). Signers accept op? from this coordinator OR the old lowest id (mixed versions during a rollout).
@@ -224,6 +235,8 @@ export class SessionManager {
       const inv = buildOpInvoke({ relayer: this.relayer.address, poolAddress: this.tickets.poolAddress, op, sid, extra: opParams(op, body), sigs: [...p.sigs.values()].slice(0, this.quorum), networkId: this.networkId });
       const signed = await this.relayer.prepare(inv), r = await this.relayer.submit(signed);
       p.tx = { hash: signed.hash, ...r }; this.ev(op + ' invoke', sid, 'sigs', p.sigs.size, r.submitted ? 'submitted ' + r.engine_result : r.refused);
+      if (op === 'K' && this.sessions.has(sid)) { const ss = this.sessions.get(sid); ss.kLast = { at: Date.now(), submitted: !!r.submitted, why: r.submitted ? String(r.engine_result || '') : String(r.refused || '') };
+        if (!r.submitted && /ledger read failed|rate ?limit|timeout|quota/i.test(ss.kLast.why)) p.sentAt = Date.now() - this.resendMs + 10_000; }   // t2771: retry K ~10 s after a read error (was resendMs 60 s)
       if (op === 'O') this.openTx = p.tx; else if (this.sessions.has(sid)) this.sessions.get(sid)[op + 'Tx'] = p.tx;
       } finally { p.relaying = false; }
     }
@@ -246,6 +259,8 @@ export class SessionManager {
     if (!ok) try { const r = await this.tickets.rpc('account_info', { account: this.relayer.address, ledger_index: 'validated' }); ok = Number(r.account_data.Balance) >= min; } catch {}
     this.rFund = { at: t, ok }; return ok;
   }
+  fBackupLedgers() { const n = this.ops && this.ops.fBackupLedgers; return Number.isInteger(n) && n >= 2 && n <= 100 ? n : 8; }
+  fBackupRank() { const c = this.coordinator(), ids = (this.ids || []).filter(i => i !== c && typeof this.slotOf === 'function' && this.slotOf(i) != null).sort((a, b) => a - b); const r = ids.indexOf(this.id); return r < 0 ? ids.length + 1 : r + 1; }
   async relayUnsigned(op, sid) {   // 'F' needs no signature
     if (this.observe) { this.stats.observeSkips++; return { submitted: false, refused: 'observe' }; }
     const signed = await this.relayer.prepare(buildOpInvoke({ relayer: this.relayer.address, poolAddress: this.tickets.poolAddress, op, sid, sigs: [], networkId: this.networkId }));
@@ -274,6 +289,12 @@ export class SessionManager {
     const cur = s.sid === v.lastSid ? v.last : await this.tickets.session(s.sid);
     if (!cur && s.phase !== 'running') { s.phase = 'gone'; return; }
     if (cur && cur.seats > 0 && cur.mode !== 1 && needsRefund(v, cur) && (s.phase !== 'running' || (s.node && s.node.finished)) && this.isCoord() && (!s.fAt || Date.now() - s.fAt > this.resendMs)) { s.fAt = Date.now(); s.FTx = await this.relayUnsigned('F', s.sid); return; }
+    // t2771 backup F (Lexx 23:14): the coordinator has not landed F by deadline + rank x fBackupLedgers (default 8 ledgers ~ 30 s) -> the next ROSTER node
+    // (this.slotOf set, not observe) submits F itself, staggered by rank like R (t2641). Only when needsRefund holds (ledger > deadline, seats > 0, OPEN/CLOSED)
+    // and the session is not running (or its hunt finished). The session disappears from the ledger once F lands, so later backups find nothing; the hook rejects duplicates.
+    if (cur && cur.seats > 0 && cur.mode !== 1 && needsRefund(v, cur) && (s.phase !== 'running' || (s.node && s.node.finished)) && !this.isCoord() && !this.observe
+        && typeof this.slotOf === 'function' && this.slotOf(this.id) != null && v.ledger > cur.deadline + this.fBackupRank() * this.fBackupLedgers() && (!s.fAt || Date.now() - s.fAt > this.resendMs)) {
+      s.fAt = Date.now(); this.ev('backup F', s.sid, 'rank', this.fBackupRank(), 'ledger', v.ledger, 'deadline', cur.deadline); s.FTx = await this.relayUnsigned('F', s.sid); return; }
     if (s.phase === 'lobby') {
       s.view = cur;
       if (cur.seats > 0 && !s.firstSeatAt) { s.firstSeatAt = Date.now(); this.ev('first seat', s.sid); }   // t2283 lobbyFrom firstTicket
@@ -285,7 +306,15 @@ export class SessionManager {
         const c = this.coord(), present = this.presentCount(s.sid), b = this.lobbyBase(s), lobbyEndAt = b != null ? b + this.lobbyMs : null;
         const g = kGate({ cfg: this.L(), leaderOk: c.leaderOk, leaderWhy: c.why, present, seats: cur.seats, lobbyEndAt, now: Date.now(), requireJoin: this.gameFor(s.sid).requireJoin === true });   // t2758: bounded presence wait
         if (!g.go) { if (!s.kHeld || s.kHeld.code !== g.code) { s.kHeld = { code: g.code, reason: g.reason, since: Date.now() }; s.kHeldWhy = g.code; this.LS().kHeld++; this.ev('K held', s.sid, g.reason); } else s.kHeld.reason = g.reason; }
-        else { if (g.code) this.ev('K', s.sid, g.reason); s.kHeld = null; await this.propose('K', s.sid, Buffer.alloc(0)); } }   // t2120i: no K near DLN
+        else { if (g.code) this.ev('K', s.sid, g.reason); s.kHeld = null; s.kGoAt ||= Date.now(); await this.propose('K', s.sid, Buffer.alloc(0)); } }   // t2120i: no K near DLN
+      // t2771 (sid 126): kGate passed but K not on the ledger within kLandMs (submit refused / read failed / not validated) -> fixed k-submit state, no moving startAt
+      if (s.phase === 'lobby' && cur.status === ST.OPEN && cur.seats > 0 && !s.kGoAt && this.lobbyOver(s, cur) && !checkClose(cur, true, v, this.ops)) {   // t2771: followers see the same fixed state
+        const b0 = this.lobbyBase(s), g0 = kGate({ cfg: this.L(), leaderOk: this.coord().leaderOk, leaderWhy: null, present: this.presentCount(s.sid), seats: cur.seats, lobbyEndAt: b0 != null ? b0 + this.lobbyMs : null, now: Date.now(), requireJoin: this.gameFor(s.sid).requireJoin === true });
+        if (g0.go && !s.kHeld) s.kGoAt = Date.now(); }
+      if (s.phase === 'lobby' && cur.status === ST.OPEN && cur.seats > 0 && s.kGoAt && !s.kHeld && Date.now() - Math.max(s.kGoAt, (this.lobbyBase(s) ?? 0) + this.lobbyMs) >= this.kLandMs()) {
+        const kl = s.kLast, reason = kl && !kl.submitted ? 'K submit failed: ' + kl.why : kl ? 'K submitted (' + kl.why + ') but not on the ledger yet' : 'K not on the ledger within kLandMs';
+        s.kHeld = { code: 'k-submit', reason: reason.slice(0, 200), since: Date.now() }; s.kHeldWhy = 'k-submit'; this.LS().kHeld++; this.ev('K held', s.sid, 'k-submit', s.kHeld.reason); }
+      else if (s.phase === 'lobby' && s.kHeld && s.kHeld.code === 'k-submit' && s.kLast && !s.kLast.submitted) s.kHeld.reason = ('K submit failed: ' + s.kLast.why).slice(0, 200);
     }
     if (s.phase === 'bonus') {
       const p = proposeBonus(v, s.sid, cur);
