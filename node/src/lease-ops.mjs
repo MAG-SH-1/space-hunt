@@ -582,7 +582,11 @@ export class LeaseOps {
   async noteDropped(next) { try { const gone = (this.settings?.peers || []).filter(p => !next.peers.some(q => String(q.pub).toUpperCase() === String(p.pub).toUpperCase())); if (!gone.length) return;
     const t = await this.chain.table();
     for (const p of gone) for (const r of t) { const d = String(await this.chain.hostDomain?.(r.host20) || r.domain || '').toLowerCase(); if (d && d === String(p.host).toLowerCase()) this.markDead(r.lid, 'peer removed from settings v' + next.v + ' (dead node ' + p.id + ')'); } } catch (e) { this.ev('noteDropped error', e.message); } }
-  selfhealStatus() { const cp = cleanupPolicy(this.policy); return { cleanup: cp.on, silenceH: cp.silenceMs / 3600_000, goneMin: cp.goneMs / 60_000, cooldownH: cp.cooldownMs / 3600_000, minLive: cp.minLive, lastSigned: this.cleanup.status(), spare: Number(this.policy.spare || 0), leaseRows: Number(this.policy.leaseRows || 7), tls: this.tlsStatus(), rosterSync: this.rsync || null, acqBudget: { grow: this.budget.count('grow'), repl: this.budget.count('repl'), signed: this.acqCount() } }; }
+  // t2840 zs: survivor mode for /health (display only; survivorOk() decides as before). reason: 'hook-degraded' | 'roster-shrunk' | 'disabled' | null; since = ms epoch of the last change
+  survNote(roster) { const off = this.policy.survivorMode === false, on = !off && this.survivorOk(roster), reason = off ? 'disabled' : !on ? null : (this.degr && this.degr.degraded) ? 'hook-degraded' : 'roster-shrunk';
+    const p = this.surv; if (!p || p.on !== on || p.reason !== reason) this.surv = { on, since: Date.now(), reason }; }
+  survivorStatus() { return this.surv ? { ...this.surv } : { on: false, since: null, reason: null }; }
+  selfhealStatus() { const cp = cleanupPolicy(this.policy); return { survivor: this.survivorStatus(), cleanup: cp.on, silenceH: cp.silenceMs / 3600_000, goneMin: cp.goneMs / 60_000, cooldownH: cp.cooldownMs / 3600_000, minLive: cp.minLive, lastSigned: this.cleanup.status(), spare: Number(this.policy.spare || 0), leaseRows: Number(this.policy.leaseRows || 7), tls: this.tlsStatus(), rosterSync: this.rsync || null, acqBudget: { grow: this.budget.count('grow'), repl: this.budget.count('repl'), signed: this.acqCount() } }; }
   pkey(kind, b) { if (kind === 'X') return 'X:' + b.t1; return kind + ':' + (b.lid || b.host || (b.cand && b.cand.pub) || (b.drop && b.drop.pub) || b.slot) + ':' + (b.hz ?? b.epoch ?? b.v ?? b.lxp); }
   async propose(kind, b, akind = null) {
     const roster = await this.chain.roster(), k = this.pkey(kind, b);
@@ -731,6 +735,7 @@ export class LeaseOps {
     // an unlisted replacement candidate's lease reply and refuses its S vote (IE/US joined after the first seeding and never asked).
     if (this.secrets && !this.secrets.has()) this.secrets.ask();
     const roster = await this.chain.roster(); await this.refreshDegraded(roster);
+    try { this.rsync = this.rosterSyncOf(roster); this.survNote(roster); } catch {}   // t2840 zs: EVERY node (display only; was coordinator-only, after the early return below)
     // t2651 H4: main coordinator (everything) and extend renewer (E + keepalive only) may be two nodes; a node that is neither does nothing
     const doMain = await this.isCoord(roster), doExt = await this.isExtCoord(roster); if (!doMain && !doExt) return [];
     try { await this.tlsScan(); } catch (e) { this.ev('tls scan error', e.message); }   // t2836
@@ -740,7 +745,6 @@ export class LeaseOps {
       if (qp && qp.t1) { this.ev('restore request Q1 pending (t1 ' + qp.t1 + ') while the cluster is alive -> cancel'); const x = await this.propose('X', { t1: qp.t1 }); if (x) out.push(x); } }
     // t2017u: with autoReplace on, the lease of a DEAD roster node is no longer extended, so it expires and frees a slot (MXN 5)
     let deadDomains = new Set(), deadRoster = [];
-    try { this.rsync = this.rosterSyncOf(roster); } catch {}
     if (pol.autoReplace) { const rk = new Set([...roster.keys.map(k => k.pubHex), ...(roster.standby || []).map(s => s.pubHex)]), da = await this.deadPeers(roster);   // t2838 zr (5): no E for ANY dead peer (was: roster / standby only)
       deadRoster = da.filter(p => rk.has(String(p.pub).toUpperCase())); deadDomains = new Set(da.map(p => String(p.host).toLowerCase())); }
     // t2247: a link-unstable host is NOT dead: its lease is still extended (deadDomains unchanged), it still signs E. It is a replacement

@@ -67,7 +67,7 @@ const skips = n => n.events.filter(e => e[1] === 'A skip').map(e => e.slice(2).j
 { const nm = readFileSync(new URL('../scripts/node-main.mjs', import.meta.url), 'utf8'), lp = readFileSync(new URL('../src/lead-policy.mjs', import.meta.url), 'utf8');
   ok('(1) game quorum untouched: node-main quorum max(3, M)', /quorum: Math\.max\(3, Number\(r\.M\) \|\| 3\)/.test(nm));
   ok('(1) zq sales gate untouched: gateOf no-quorum', /no-quorum/.test(lp));
-  ok('(1) stage string zr', nm.includes("stage: 't2400c5f2b4cwqehrzr'") && !nm.includes('cwqehrzq')); }
+  ok('(1) stage string zs (t2840: was zr)', nm.includes("stage: 't2400c5f2b4cwqehrzs'") && !nm.includes('cwqehrzq')); }
 
 // ===== SIM A: one-node survivor, ROSTER key (n27-type) =====
 { const c = cluster({ up: [0], staleKeys: [1, 2, 3, 4] }), n = c.nodes[0]; age(n, [1, 2, 3, 4, 5, 6, 7, 8], 2 * HOUR);

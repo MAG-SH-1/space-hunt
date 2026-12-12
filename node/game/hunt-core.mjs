@@ -26,7 +26,7 @@ export const TICKET_PRICE = C.TICKET_PRICE || 10;
 export const RESUME_GRACE_MS = 60000, RECONNECT_GRACE_MS = 20000, STALE_MS = 5000;
 export const REPAIR_COST = C.sessionRepairCost(TICKET_PRICE);
 const JACKPOT_SHARE = 0.2, JACKPOT_MIN_POOL = C.JACKPOT_MIN_POOL || 100, JACKPOT_GUARD_HP_X = C.JACKPOT_GUARD_HP_X || 10;
-const HITS_PER_SEC = 8, FIRES_PER_SEC = 10, GUARD_FIRES_PER_SEC = 40, LOOT_SLACK = 80, R_HIT = C.R_HIT, HIT_SLACK = 80;   // = live hunt-room constants
+const HITS_PER_SEC = 8, FIRES_PER_SEC = 10, GUARD_FIRES_PER_SEC = 40, LOOT_SLACK = 80, UNLOAD_SLACK = LOOT_SLACK, R_HIT = C.R_HIT, HIT_SLACK = 80;   // t2840 zs: UNLOAD_SLACK = LOOT_SLACK (dock check at unload/repair had no slack, loot had 80)   // = live hunt-room constants
 export function ticketPoolSplit(pool) { pool = Math.max(0, +pool || 0); const jackpot = pool >= JACKPOT_MIN_POOL ? Math.floor(pool * JACKPOT_SHARE) : 0; return { small: pool - jackpot, jackpot, reserve: 0 }; }
 const SHIP_CATALOG = CAT.ships || [];
 const BASE_HP = (() => { try { return Math.max(1, Math.round(+CAT.base.armor)) || 0; } catch { return 0; } })();
@@ -300,7 +300,10 @@ export function createHunt(o) {
     if (address === '') return system(m);
     if (m && m.t === '_join' && room.phase !== 'end') return join(address, m);
     const p = room.peers.get(address);
-    if (!p || !p.joined || !m || typeof m !== 'object' || room.phase === 'end') return;
+    if (!p || !p.joined || !m || typeof m !== 'object' || room.phase === 'end') {   // t2840 zs: an unload here was dropped silently -> explicit reply (seated payers only)
+      if (m && typeof m === 'object' && m.t === 'unload' && (p || room.seats.has(address))) { const why = room.phase === 'end' ? 'ended' : 'not-joined'; fold(address, { t: 'unloadDenied', why, balance: p ? p.balance || 0 : 0 }); note('unload-deny', { a: address, why, phase: room.phase }); }
+      return;
+    }
     if (m.c != null && p.conn != null && String(m.c) !== p.conn) { if (o.onNote) note('in-label', { a: address, t: m.t, have: p.conn, got: String(m.c).slice(0, 64), seq: m.seq }); return; }              // t834u: the replaced window's inputs are ignored (t2721: log-only note with both labels)
     p.lastIn = now();
     if (m.t === '_leave') return leave(p, { final: !!m.final });
@@ -337,19 +340,19 @@ export function createHunt(o) {
         checkCleared(); return;
       }
       case 'unload': {
-        if (!livePeer(p)) return send(p, { t: 'unloadDenied', why: p.role === 'hunter' ? 'phase' : 'role', balance: p.balance || 0 });
+        if (!livePeer(p)) { const why = p.role === 'hunter' ? 'phase' : 'role'; note('unload-deny', { a: p.address, why }); return send(p, { t: 'unloadDenied', why, balance: p.balance || 0 }); }
         const home = room.world.byAddr[p.address];
-        if (!C.unloadDock(room.world, p, home, C.SHOP_RADIUS)) return send(p, { t: 'unloadDenied', why: 'dock', balance: p.balance || 0 });
-        const c = capCargo(p, p.cargo); if (!c) return send(p, { t: 'unloadDenied', why: 'empty', balance: p.balance || 0 });
+        if (!C.unloadDock(room.world, p, home, C.SHOP_RADIUS + UNLOAD_SLACK)) { note('unload-deny', { a: p.address, why: 'dock', d: home ? Math.round(C.dist(p, home)) : null }); return send(p, { t: 'unloadDenied', why: 'dock', balance: p.balance || 0 }); }
+        const c = capCargo(p, p.cargo); if (!c) { note('unload-deny', { a: p.address, why: 'empty' }); return send(p, { t: 'unloadDenied', why: 'empty', balance: p.balance || 0 }); }
         p.cargo = 0; p.held = Math.max(0, (p.held || 0) - c); p.balance = (p.balance || 0) + c;
-        send(p, { t: 'unloaded', coins: c, balance: p.balance, cargo: 0 });
+        send(p, { t: 'unloaded', coins: c, balance: p.balance, cargo: 0 }); note('unload-ok', { a: p.address, coins: c, bal: p.balance });
         checkClearedDone(); return;
       }
       case 'repair': {
         const cost = REPAIR_COST;
         if (!livePeer(p)) return send(p, { t: 'repairDenied', why: p.role === 'hunter' ? 'phase' : 'role', cost });
         const home = room.world.byAddr[p.address];
-        if (!C.unloadDock(room.world, p, home, C.SHOP_RADIUS)) return send(p, { t: 'repairDenied', why: 'dock', cost });
+        if (!C.unloadDock(room.world, p, home, C.SHOP_RADIUS + UNLOAD_SLACK)) return send(p, { t: 'repairDenied', why: 'dock', cost });
         if (p.repairUsed) return send(p, { t: 'repairDenied', why: 'used', cost });
         if (p.hp >= p.max) return send(p, { t: 'repairDenied', why: 'full', cost });
         if ((p.balance || 0) < cost) return send(p, { t: 'repairDenied', why: 'balance', cost });

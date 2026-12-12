@@ -4,7 +4,7 @@
 // and the replicated room state; it never writes core state, journal ops, events or the state hash. Lines go to node.log only.
 // No secrets: no keys, signatures, nonces, tokens or memos; r-addresses (public ledger data), codes and numbers only.
 // Flood guard: per-key and global line budgets; suppressed lines are counted and reported once per window. launch/end lines are never dropped.
-const EV = new Set(['welcome', 'session-end', 'kicked', 'reject', 'phase', 'kill', 'locked', 'lootDenied', 'guard-hp', 'guards', 'roam-miss']);   // t2721: + lootDenied (why/d/pos), guard-hp/guards (jackpot flag), roam-miss
+const EV = new Set(['welcome', 'session-end', 'kicked', 'reject', 'phase', 'kill', 'locked', 'lootDenied', 'guard-hp', 'guards', 'roam-miss', 'unloaded', 'unloadDenied']);   // t2840 zs: + unloaded / unloadDenied   // t2721: + lootDenied (why/d/pos), guard-hp/guards (jackpot flag), roam-miss
 const fmt = v => v === undefined || v === null ? '-' : Array.isArray(v) ? '[' + v.join(',') + ']' : typeof v === 'object' ? JSON.stringify(v) : String(v).replace(/\s+/g, '_').slice(0, 80);
 export function createHuntLog({ log = () => {}, id = null, now = () => Date.now(), perKeyMax = 60, perKeyWinMs = 60000, globalMax = 3000, globalWinMs = 600000 } = {}) {
   const keys = new Map(); let gAt = now(), gN = 0, gDrop = 0;
@@ -68,6 +68,8 @@ export function createHuntLog({ log = () => {}, id = null, now = () => Date.now(
       if (t === 'kill') return line(sid, 'death', { a: m.target, by: m.by || null, kind: m.kind || null, cargo: m.cargo || 0, ...base });
       if (t === 'lootDenied') return line(sid, 'lootDenied', { a: to, why: m.why, chest: m.address, d: m.d ?? null, max: m.max ?? null, sp: m.sp ?? null, lp: m.lp ?? null, guards: m.guards ?? null, ghp: m.ghp ?? null, ...base });
       if (t === 'guard-hp' || t === 'guards') { const tr = room && room.treasures && room.treasures.get(m.address); return line(sid, t === 'guards' ? 'guardKill' : 'guardHit', { a: m.by, chest: m.address, i: m.ki ?? m.i, jackpot: !!(tr && tr.jackpot), hp: m.hp ?? 0, dmg: m.dmg, left: m.guards ?? null, ghp: m.ghp, ...base }); }
+      if (t === 'unloaded') return line(sid, 'unload', { a: to, coins: m.coins ?? 0, bal: m.balance ?? 0, ...base });   // t2840 zs
+      if (t === 'unloadDenied') return line(sid, 'unloadDenied', { a: to, why: m.why || null, bal: m.balance ?? 0, phase: room ? room.phase : null, ...base });   // t2840 zs
       if (t === 'roam-miss') return line(sid, 'roamMiss', { a: to, k: m.k, why: m.why, d: m.d ?? null, ...base });
       if (t === 'locked') return line(sid, 'locked', { a: to, role: m.role || null, ...base });
       if (t === 'kicked') return line(sid, 'kicked', { a: to, handover: !!m.handover, reason: m.reason || null, ...base });
