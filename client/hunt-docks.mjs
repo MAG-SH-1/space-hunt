@@ -8,8 +8,10 @@ export function welcomeDocks(m) {
   const list = tempDockList(raw);
   return { list, key: list.join(',') };
 }
-// Node role -> local role. 'no-dock' (paid, no dock to sit at) is a spectator ONLY while the wallet has no temp dock; a wallet in docks keeps the role it has.
-export function roleFor(role, address, docks, prev) {
+// Node role -> local role. 'no-dock' (no dock to sit at) is a spectator ONLY for an unpaid wallet without a temp dock; a wallet in docks keeps the role it has,
+// and a PAID seat of this session (paid = the phase machine's paidLatch) stays a hunter: a re-welcome never turns a paying player into a spectator (t2803 v2).
+export function roleFor(role, address, docks, prev, paid = false) {
   if (role !== 'no-dock') return role;
-  return docks && Array.isArray(docks.list) && docks.list.includes(address) ? prev : 'spectator';
+  if (docks && Array.isArray(docks.list) && docks.list.includes(address)) return prev;
+  return paid ? (prev && prev !== 'spectator' ? prev : 'hunter') : 'spectator';
 }

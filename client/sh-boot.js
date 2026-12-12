@@ -279,7 +279,7 @@
         NativeFetch(base + 'sh-roster.seed.json').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })])
         .then(function (a) {
           var cfg = a[0], D = a[1];
-          import(base + 'sh-xaman-qr.js?v=t2320-t2330-t2320-xaman-v1-t2350-finish-smooth-v1-t2716u-refresh-v1-t2802v5').then(function (m) { api.setPkce(m.makeQr({ fetchImpl: NativeFetch, nodeFetch: nodeFetch, nodeEventSource: function (p) { return new DeferredES(p); } })); }).catch(function () { api.setPkce(null); });   // t2320: QR sign-in (DO flow), no PKCE
+          import(base + 'sh-xaman-qr.js?v=t2320-t2330-t2320-xaman-v1-t2350-finish-smooth-v1-t2716u-refresh-v1-t2802v5-t2803v1').then(function (m) { api.setPkce(m.makeQr({ fetchImpl: NativeFetch, nodeFetch: nodeFetch, nodeEventSource: function (p) { return new DeferredES(p); } })); }).catch(function () { api.setPkce(null); });   // t2320: QR sign-in (DO flow), no PKCE
           return D.discover({ fetchImpl: NativeFetch, seed: a[2], rosterSeed: a[3], ns: cfg.bankNs, rpcs: cfg.rpcs, storage: root.localStorage });
         })
         .then(function (res) { root.SH_DISCOVERY = { from: res.from, sv: res.sv, trace: res.trace, nodes: res.nodes.map(function (n) { return { id: n.id, base: n.base, up: n.up, ms: n.ms, publicOk: n.publicOk }; }) }; api.setNodes(res.nodes, res); return res; })

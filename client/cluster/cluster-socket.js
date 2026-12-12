@@ -18,6 +18,7 @@ function sessionToken() { try { const p = globalThis.SHBoot && globalThis.SHBoot
 export function loadFinished(st = globalThis.sessionStorage) { try { return new Set((JSON.parse(st.getItem(FIN_KEY) || '[]') || []).map(Number).filter(Boolean)); } catch { return new Set(); } }
 export function markFinished(sid, st = globalThis.sessionStorage) { const n = Number(sid); if (!n) return; const s = loadFinished(st); s.add(n); try { st.setItem(FIN_KEY, JSON.stringify([...s].slice(-8))); } catch {} }
 const CONTROL = new Set(['join', 'leave', 'ticket-request', 'pay-next', 'spectate']);
+const KEEP = new Set(['unload', 'repair', 'loot']);   // t2803: actions that must reach the node: queued until the next welcome (no 3 s age, no 16 cap), one per kind/target
 export const STATUS = ['connecting', 'lobby', 'live', 'leader-changed', 'reconnecting', 'node-unavailable', 'closed', 'auth-failed', 'leader-unreachable'];
 // t2655 (hunt #115/#116, 06.12): a follower redirects to the leader's wss URL; if that socket never says hello (TLS refused: self-signed
 //   leader cert, host down) the old client went follower -> redirect -> dead leader -> another follower ... for the whole hunt.
@@ -201,14 +202,14 @@ export class ClusterSocket {
   send(str) {
     let m; try { m = JSON.parse(str); } catch { return; }
     if (CONTROL.has(m.t)) { if (m.t === 'leave') { if (m.final) markFinished(this.sid); if (this.live) { this.signed({ t: '_leave', final: !!m.final, c: this.label.conn }); this.leaving = this.chain; return void this.chain.then(() => setTimeout(() => this.close(), 300)); } return this.close(); } if (m.t !== 'join') try { this.onControl(m); } catch {} return; }
-    if (!this.live) {   // like the live server: no input before welcome. t2360c: during a leader switch keep the last 'state' and up to 16 actions (max 3 s old)
-      if (this.queueing && m.t) { const now = Date.now(); this.queue = this.queue.filter(q => now - q.at < 3000 && !(m.t === 'state' && q.t === 'state')); if (this.queue.length < 17) this.queue.push({ t: m.t, str, at: now }); }
+    if (!this.live) {   // like the live server: no input before welcome. t2360c: during a leader switch keep the last 'state' and up to 16 inputs (max 3 s old); t2803: KEEP actions wait for the next welcome
+      if (this.queueing && m.t) { const now = Date.now(), k = KEEP.has(m.t) ? m.t + '|' + (m.address || '') : null; this.queue = this.queue.filter(q => (q.k ? q.k !== k : now - q.at < 3000) && !(m.t === 'state' && q.t === 'state')); if (k || this.queue.filter(q => !q.k).length < 17) this.queue.push({ t: m.t, k, str, at: now }); }
       return; }
     const theirs = m.seq; const out = { ...m };
     if (theirs != null || m.epoch != null) { Object.assign(out, this.label.next()); if (theirs != null) { this.seqMap.set(out.seq, theirs); if (m.t === 'fire' && Number.isSafeInteger(m.volleyIndex)) { this.volleyMap.set(out.seq, m.volleyIndex); if (this.volleyMap.size > 512) this.volleyMap.delete(this.volleyMap.keys().next().value); } if (this.seqMap.size > 512) this.seqMap.delete(this.seqMap.keys().next().value); } }
     out.c = this.label.conn; this.signed(out);
   }
-  flushQueue() { const q = this.queue, now = Date.now(); this.queue = []; this.queueing = false; for (const x of q) if (now - x.at < 3000) this.send(x.str); }
+  flushQueue() { const q = this.queue, now = Date.now(); this.queue = []; this.queueing = false; for (const x of q) if (x.k || now - x.at < 3000) this.send(x.str); }
   // t2800 v3: the ONE builder of the signed _join (welcome + re-sync). nft = the selected NFT ship id (main.js SH_NFT_ID), omitted for the base ship; node cwqehrzi checks ownership (Issuer rMintN287…) and answers {t:'hull'}.
   join() { let n = 0; try { n = typeof globalThis.SH_NFT_ID === 'function' ? globalThis.SH_NFT_ID() : 0; } catch {} this.signed({ t: '_join', c: this.label.conn, ...(n ? { nft: n } : {}) }); }
   signed(out) {

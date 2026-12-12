@@ -188,7 +188,7 @@ export function makeQr({ fetchImpl = globalThis.fetch, nodeFetch = null, nodeEve
           keepProof(j);
           announce();   // t2802: tell the cluster at once; older sign-ins of this wallet are revoked there
           // t2320-xaman: no <html data-sh-cluster> switch (index.html = cache-bust tags only) -> turn the cluster mode on right after sign-in (same module URL as cluster/boot.js)
-          try { if (globalThis.document && !globalThis.SH_CLUSTER) import('/cluster/sh-cluster.js?v=t2142-t2283-smooth-autoopen-v1-t2320-qr-v1-t2350-finish-smooth-v1-t2370-s71-v1-t2360c-standby-v1-t2497-wait-v7-t2802v5').then(m => { if (!globalThis.SH_CLUSTER) m.installShCluster(); }).catch(() => {}); } catch {}
+          try { if (globalThis.document && !globalThis.SH_CLUSTER) import('/cluster/sh-cluster.js?v=t2142-t2283-smooth-autoopen-v1-t2320-qr-v1-t2350-finish-smooth-v1-t2370-s71-v1-t2360c-standby-v1-t2497-wait-v7-t2802v5-t2803v1').then(m => { if (!globalThis.SH_CLUSTER) m.installShCluster(); }).catch(() => {}); } catch {}
         }
         if (j && typeof j === 'object') delete j.session;
         return J(j, r.status);

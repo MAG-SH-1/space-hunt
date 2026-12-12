@@ -1,4 +1,5 @@
 import '../locales/runtime.js';
+import { XAHAU_RPCS, ANCHOR_ACCOUNT, ANCHOR_TIMEOUT_MS } from './node-keys.mjs?v=t2802v5';   // t2803: rule-B constants (public Xahau RPCs, rshunt) - the bank card reads only
 // t1123u: in-game «Статистика сервера и аналитика» (read-only). Visible only after the SERVER grants the
 // capability for the live Xaman session; every data call re-sends address+sid in headers and the server
 // re-checks. All data is rendered with textContent / SVG attributes only (no innerHTML) — XSS-safe.
@@ -204,6 +205,89 @@ const section = (doc, title, kids, iconId,userContent=false) => mk(doc, 'section
 
 // t2802 item 6: default staff token = the sh-session bearer held by sh-xaman-qr.js (via sh-boot)
 function sessionBearer() { try { const p = globalThis.SHBoot && globalThis.SHBoot.state && globalThis.SHBoot.state.pkce; return p && p.bearer ? p.bearer() : null; } catch (_) { return null; } }
+// ---------- t2803: Cluster section (read-only) ----------
+// Sources: same-origin /cluster/status.json (worker), the answering node's /health, /api/fair-play (node), rshunt balances from public Xahau RPC.
+// adaptClusterStats is the ONE place that reads their fields; anything missing becomes null and renders as '—' (field names: node package zr/zs /health).
+const num = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+const str = v => (typeof v === 'string' && v) ? v : null;
+const arr = v => Array.isArray(v) ? v : [];
+const shortWhy = v => { const s = str(v); return s ? s.split('(')[0].trim().slice(0, 32) : null; };
+const tms = v => num(v) ?? (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null);   // ms number or date string -> ms
+const certOrg = v => { const t = str(v); if (!t) return null; const m = t.match(/(?:^|\n)O=([^\n]+)/) || t.match(/(?:^|\n)CN=([^\n]+)/); return m ? m[1].trim().slice(0, 32) : null; };
+export function adaptClusterStats({ status = null, health = null, fair = null, bank = null, served = null } = {}) {
+  const st = status && typeof status === 'object' ? status : {}, h = health && typeof health === 'object' ? health : {}, f = fair && typeof fair === 'object' ? fair : {};
+  const lead = h.lead || {}, hunt = (h.api && h.api.hunt) || {}, lw = h.leaseWatch || {}, keys = h.nodeKeys || {}, si = h.settingsInfo || {}, tls = h.tls || {};
+  const leases = new Map(arr(lw.leases).filter(l => l && str(l.lid)).map(l => [l.lid, l]));
+  const nodes = arr(st.nodes).filter(n => n && str(n.id)).map(n => { const l = leases.get(n.lease);
+    return { id: n.id, region: str(n.region), role: str(n.role), up: typeof n.up === 'boolean' ? n.up : null, leftH: l ? num(l.leftH) : null }; });
+  const dv = arr(st.processes).find(p => p && p.id === 'dailyV') || null, fc = f.cluster || {}, mesh = st.mesh || {};
+  const sv = h.survivor;   // top level only (selfheal.survivor is the same object)
+  return {
+    served: str(served),
+    live: nodes.length ? nodes.filter(n => n.up === true).length : num(mesh.online), roster: nodes.length || null, voting: num(mesh.voting), signers: num(mesh.signers),
+    leader: num(lead.coordinator) ?? num(hunt.coordinator), leaderOk: typeof lead.leaderOk === 'boolean' ? lead.leaderOk : null, nextLeader: num(lead.gate && lead.gate.nextLeader) ?? num(hunt.nextLeader),
+    phase: str(hunt.phase), hunters: num(hunt.hunters), seats: num(hunt.seats), cap: num(hunt.cap), online: num(h.api && h.api.comms && h.api.comms.online), sid: num(hunt.sid),
+    keysSeq: num(keys.seq), settingsV: num(si.v) ?? num(h.v), rev: str(si.rev), stage: str(h.api && h.api.parity && h.api.parity.stage),
+    minLeftH: num(lw.minLeftH), nodes,
+    doomed: Array.isArray(lw.doomedNodes) ? lw.doomedNodes.filter(d => d && typeof d === 'object').map(d => ({ id: num(d.id), why: (str(d.why) || '').slice(0, 80) })) : null,
+    tls: h.tls && typeof h.tls === 'object' ? { publicOk: typeof tls.publicOk === 'boolean' ? tls.publicOk : null, issuer: certOrg(tls.issuer), validTo: tms(tls.validTo) } : null,   // this node's own certificate
+    bankXah: bank ? num(bank.xah) : null, bankEvr: bank ? num(bank.evr) : null,
+    lastV: dv ? { state: str(dv.state), at: tms(dv.at), detail: str(dv.detail) } : null,
+    hunts: num(fc.hunts), huntsSince: tms(fc.huntsSince), paidXah: num(fc.paidXah),
+    survivor: sv && typeof sv === 'object' ? { on: sv.on === true, since: tms(sv.since), reason: str(sv.reason) } : null,   // zs: {on, since (ms|null), reason: hook-degraded | roster-shrunk | disabled | null}; absent -> no card
+  };
+}
+async function getJson(fetcher, url, init = {}, ms = 4000) {   // init is passed as given: the cross-origin /health call sends no credentials, headers or cache option (node CORS: origin spacehunt.space only)
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null, t = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+  try { const r = await fetcher(url, { ...init, signal: ctrl ? ctrl.signal : undefined }); return r && r.ok ? await r.json() : null; } catch (_) { return null; } finally { if (t) clearTimeout(t); }
+}
+// rshunt XAH + EVR, read-only (account_info / account_lines), first RPC that answers.
+export async function readBank(fetcher, { rpcs = XAHAU_RPCS, account = ANCHOR_ACCOUNT, ms = ANCHOR_TIMEOUT_MS } = {}) {
+  const rpc = async (method, params) => { for (const u of rpcs) { const j = await getJson(fetcher, u, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method, params: [params] }) }, ms); if (j && j.result && j.result.status === 'success') return j.result; } return null; };
+  const [info, lines] = await Promise.all([rpc('account_info', { account, ledger_index: 'validated' }), rpc('account_lines', { account, ledger_index: 'validated' })]);
+  const drops = info && info.account_data ? Number(info.account_data.Balance) : NaN, evr = lines ? arr(lines.lines).find(l => l && l.currency === 'EVR') : null;
+  return { xah: Number.isFinite(drops) ? drops / 1e6 : null, evr: evr && Number.isFinite(Number(evr.balance)) ? Number(evr.balance) : null };
+}
+export async function fetchClusterStats({ fetcher, healthBase = null, served = null } = {}) {
+  const [status, health, fair, bank] = await Promise.all([
+    getJson(fetcher, '/cluster/status.json', { cache: 'no-store', credentials: 'same-origin' }),
+    healthBase ? getJson(fetcher, healthBase + '/health', { credentials: 'omit' }) : null,
+    getJson(fetcher, '/api/fair-play', { cache: 'no-store', credentials: 'same-origin' }),
+    readBank(fetcher).catch(() => null),
+  ]);
+  return adaptClusterStats({ status, health, fair, bank, served });
+}
+// The node that answered a node-routed fetch (sh-boot shim: r.url = node base + path) -> its discovery id; never a hostname on screen.
+function servedNode(url) {
+  try { const o = new URL(url).origin; const n = ((globalThis.SHBoot && globalThis.SHBoot.state && globalThis.SHBoot.state.nodes) || []).find(x => x && x.base && new URL(x.base).origin === o);
+    return n ? { id: n.id != null ? String(n.id) : null, base: n.base } : null; } catch (_) { return null; }
+}
+function firstNodeBase() { try { const n = ((globalThis.SHBoot && globalThis.SHBoot.state && globalThis.SHBoot.state.nodes) || []).find(x => x && x.base); return n ? n.base : null; } catch (_) { return null; } }
+const T = (k, p) => globalThis.SpaceHuntI18n.t(k, p);
+const dash = v => v == null ? '—' : String(v);
+const SV_REASONS = new Set(['hook-degraded', 'roster-shrunk', 'disabled']);
+const svReason = r => r == null ? '' : SV_REASONS.has(r) ? T('cstat.sv.' + r) : r.slice(0, 40);
+export function clusterSection(doc, c) {
+  const nodeCell = id => id == null ? '—' : '#' + id;
+  const kids = [cards(doc, [
+    [T('cstat.live'), c.live == null ? '—' : fmtNum(c.live) + ' / ' + (c.roster == null ? '—' : fmtNum(c.roster)), T('cstat.voting', { p0: fmtNum(c.voting), p1: fmtNum(c.signers) }), c.live != null && c.roster != null && c.live < c.roster ? 'saWarn' : ''],
+    [T('cstat.leader'), nodeCell(c.leader), T('cstat.next', { p0: nodeCell(c.nextLeader) }), c.leaderOk === false ? 'saBad' : ''],
+    [T('cstat.hunt'), dash(c.phase), T('cstat.seats', { p0: fmtNum(c.hunters), p1: fmtNum(c.seats), p2: fmtNum(c.cap), p3: fmtNum(c.online) })],
+    [T('cstat.keys'), fmtNum(c.keysSeq), T('cstat.settings', { p0: fmtNum(c.settingsV), p1: dash(c.rev), p2: dash(c.stage) })],
+    [T('cstat.lease'), c.minLeftH == null ? '—' : fmtNum(c.minLeftH, 1) + ' h', T('cstat.leaseSub'), c.minLeftH != null && c.minLeftH < 10 ? 'saWarn' : ''],
+    [T('cstat.tls'), !c.tls || c.tls.publicOk == null ? '—' : c.tls.publicOk ? T('cstat.tlsOk') : T('cstat.tlsBad'), c.tls ? dash(c.tls.issuer) + ' · ' + T('cstat.tlsUntil', { p0: c.tls.validTo == null ? '—' : fmtTime(c.tls.validTo) }) : T('cstat.tlsSub'), c.tls && c.tls.publicOk === false ? 'saBad' : ''],
+    [T('cstat.doomed'), c.doomed ? fmtNum(c.doomed.length) : '—', T('cstat.doomedSub'), c.doomed && c.doomed.length ? 'saWarn' : ''],
+    [T('cstat.bank'), (c.bankXah == null ? '—' : fmtNum(c.bankXah, 2)) + ' XAH', (c.bankEvr == null ? '—' : fmtNum(c.bankEvr, 2)) + ' EVR · ' + T('cstat.bankSub')],
+    [T('cstat.lastV'), c.lastV ? dash(c.lastV.state) : '—', c.lastV ? (c.lastV.at == null ? '—' : fmtTime(c.lastV.at)) : '—', c.lastV && c.lastV.state && c.lastV.state !== 'ok' ? 'saWarn' : ''],
+    [T('cstat.hunts'), fmtNum(c.hunts), T('cstat.huntsSub', { p0: c.huntsSince == null ? '—' : fmtTime(c.huntsSince), p1: fmtNum(c.paidXah, 2) })],
+    c.survivor ? [T('cstat.survivor'), c.survivor.on ? T('cstat.on') : T('cstat.off'), (c.survivor.since == null ? '—' : fmtTime(c.survivor.since)) + (c.survivor.reason ? ' · ' + svReason(c.survivor.reason) : ''), c.survivor.on ? 'saWarn' : ''] : null,
+  ].filter(Boolean))];
+  if (c.doomed && c.doomed.length) kids.push(table(doc, [T('cstat.node'), T('cstat.why')], c.doomed.map(d => [nodeCell(d.id), d.why || '—']), { caption: T('cstat.doomedCap'), userContent: [0, 1] }));
+  if (c.nodes.length) kids.push(table(doc, [T('cstat.node'), T('cstat.region'), T('cstat.role'), T('cstat.up'), T('cstat.leftH')],
+    c.nodes.map(n => [n.id, dash(n.region), dash(n.role), n.up == null ? '—' : (n.up ? '✓' : '✗'), n.leftH == null ? '—' : fmtNum(n.leftH, 1)]), { caption: T('cstat.nodesCap'), userContent: [0] }));
+  kids.push(mk(doc, 'p', { cls: 'saNote', text: T('cstat.note', { p0: dash(c.served) }) }));
+  return section(doc, T('cstat.title'), kids, 'i-hunter');
+}
 // ---------- controller ----------
 export function createServerAnalyticsUI({
   doc = globalThis.document, getAuth, fetcher = (...a) => globalThis.fetch(...a), mount = null, host = null, getToken = sessionBearer,
@@ -268,7 +352,7 @@ export function createServerAnalyticsUI({
     if (!r.ok) return { error: r.status };
     const j = await r.json();
     if (gen !== st.gen || keyOf(authNow()) !== keyOf(a)) return { stale: true };
-    return { data: j };
+    return { data: j, node: servedNode(r.url) };   // t2803: which node answered
   }
   // t1568u: acknowledgement only — does not refund or move money
   async function setReviewAck(hash, reviewed, inp) {
@@ -458,6 +542,7 @@ export function createServerAnalyticsUI({
           if (gen === st.gen && r2 && r2.data && Array.isArray(r2.data.suspects)) data = { ...data, _suspectCases: r2.data.suspects };
         } catch (_) {}
       }
+      if (data && typeof data === 'object') data = { ...data, _node: r.node || null };
       render(data, append); }
     if (!doc.hidden) st.timer = setTimer(() => load(), refreshMs);
   }
@@ -763,7 +848,7 @@ export function createServerAnalyticsUI({
       [globalThis.SpaceHuntI18n.t("m0869"), fmtNum(c.paidTickets), globalThis.SpaceHuntI18n.t("m0870")],
       [globalThis.SpaceHuntI18n.t("m0871"), c.seatLimit == null ? globalThis.SpaceHuntI18n.t("m0872") : fmtNum(c.seatLimit), c.seatLimit == null ? globalThis.SpaceHuntI18n.t("m0873") : globalThis.SpaceHuntI18n.t("m0874")],
       [globalThis.SpaceHuntI18n.t("m0875"), b && b.value != null ? fmtNum(b.value, 2) + ' ' + (b.unit === 'XAH' ? 'XAH' : '◉') : '—', b ? globalThis.SpaceHuntI18n.t("m1516",{p0:(b.source || '—')}) : globalThis.SpaceHuntI18n.t("m0877")],
-      [globalThis.SpaceHuntI18n.t("m0878"), c.freshnessMs == null ? globalThis.SpaceHuntI18n.t("m0879") : globalThis.SpaceHuntI18n.t("m1517",{p0:(fmtDur(c.freshnessMs))}), globalThis.SpaceHuntI18n.t("m1518",{p0:(d.uptimeSec == null ? '—' : fmtDur(d.uptimeSec * 1000))})],
+      [globalThis.SpaceHuntI18n.t("m0878"), c.freshnessMs == null ? globalThis.SpaceHuntI18n.t("m0879") : globalThis.SpaceHuntI18n.t("m1517",{p0:(fmtDur(c.freshnessMs))}), T('cstat.nodeUptime',{p0:(d._node && d._node.id) || '—',p1:(d.uptimeSec == null ? '—' : fmtDur(d.uptimeSec * 1000))})],
     ])], 'i-hunter'));
     const susp = (function () {   // t1636u: reviewed cases (wallet+lastSeen) do not raise overview tiles
       const cases = d._suspectCases || [];
@@ -783,19 +868,16 @@ export function createServerAnalyticsUI({
     if (acc) body.appendChild(acc);
     body.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0867"), unit: globalThis.SpaceHuntI18n.t("m0888"), points: d.series?.points, series: [{ key: 'h', label: globalThis.SpaceHuntI18n.t("m0889") }, { key: 's', label: globalThis.SpaceHuntI18n.t("m0890") }, { key: 'paid', label: globalThis.SpaceHuntI18n.t("m0891"), c: 3 }] }));
   }
-  function server(d) {
+  function server(d) {   // t2803: only node-measured fields (CPU, event loop, memory, overhead, storage); WS/hunt traffic/ping/FPS/sim/ingest were never wired on the cluster -> removed
     const grid = mk(doc, 'div', { cls: 'saChartGrid' });
-    const pts = d.series?.points, o = d.overhead || {}, c = d.counts || {};
-    body.appendChild(cards(doc, [[globalThis.SpaceHuntI18n.t("m0892"), fmtNum(c.connects)], [globalThis.SpaceHuntI18n.t("m0893"), fmtNum(c.closes)], [globalThis.SpaceHuntI18n.t("m0894"), fmtNum(c.errors), null, c.errors ? 'saBad' : '']]));
+    const pts = d.series?.points, o = d.overhead || {}, node = d._node || null;
+    const slot = mk(doc, 'div', { cls: 'saClusterSlot' });
+    body.appendChild(slot);
+    body.appendChild(mk(doc, 'p', { cls: 'saNote', text: T('cstat.served', { p0: (node && node.id) || '—' }) }));
     body.appendChild(grid);
     grid.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0895"), unit: globalThis.SpaceHuntI18n.t("m0896"), points: pts, series: [{ key: 'cpu', label: 'CPU' }] }));
     grid.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0897"), unit: globalThis.SpaceHuntI18n.t("m0898"), points: pts, series: [{ key: 'elP50', label: 'p50' }, { key: 'elP99', label: 'p99', c: 2 }, { key: 'elMax', label: globalThis.SpaceHuntI18n.t("m0899"), c: 4 }], note: globalThis.SpaceHuntI18n.t("m0900") }));
     grid.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0901"), unit: globalThis.SpaceHuntI18n.t("m0902"), points: pts, series: [{ key: 'rss', label: 'RSS' }, { key: 'heap', label: 'Heap', c: 1 }] }));
-    grid.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0903"), unit: globalThis.SpaceHuntI18n.t("m0904"), points: pts, series: [{ key: 'wsIn', label: globalThis.SpaceHuntI18n.t("m0905") }, { key: 'wsOut', label: globalThis.SpaceHuntI18n.t("m0906"), c: 1 }] }));
-    grid.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0907"), unit: globalThis.SpaceHuntI18n.t("m0908"), points: pts, series: [{ key: 'kbIn', label: globalThis.SpaceHuntI18n.t("m0909") }, { key: 'kbOut', label: globalThis.SpaceHuntI18n.t("m0910"), c: 1 }] }));
-    grid.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0911"), unit: globalThis.SpaceHuntI18n.t("m0898"), points: pts, series: [{ key: 'rttP95', label: globalThis.SpaceHuntI18n.t("m0912") }] }));
-    grid.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0913"), unit: globalThis.SpaceHuntI18n.t("m0914"), points: pts, series: [{ key: 'fpsP50', label: 'FPS p50' }], note: globalThis.SpaceHuntI18n.t("m0915") }));
-    grid.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0916"), unit: globalThis.SpaceHuntI18n.t("m0917"), points: pts, series: [{ key: 'guards', label: globalThis.SpaceHuntI18n.t("m0918") }, { key: 'bullets', label: globalThis.SpaceHuntI18n.t("m0919"), c: 2 }, { key: 'on', label: globalThis.SpaceHuntI18n.t("m0920"), c: 3 }] }));
     body.appendChild(section(doc, globalThis.SpaceHuntI18n.t("m0921"), [
       mk(doc, 'p', { cls: 'saNote', text: o.note || globalThis.SpaceHuntI18n.t("m0922") }),
       cards(doc, [
@@ -803,9 +885,13 @@ export function createServerAnalyticsUI({
         [globalThis.SpaceHuntI18n.t("m0924"), globalThis.SpaceHuntI18n.t("m1519",{p0:(fmtNum(o.lastSerializeMs, 2))}), globalThis.SpaceHuntI18n.t("m1521",{p0:(fmtNum(o.maxSerializeMs, 2)),p1:(fmtNum((o.lastSaveBytes || 0) / 1024, 0))})],
         [globalThis.SpaceHuntI18n.t("m0927"), globalThis.SpaceHuntI18n.t("m1519",{p0:(fmtNum(o.lastSaveMs, 1))}), globalThis.SpaceHuntI18n.t("m1522",{p0:(fmtNum(o.saves)),p1:(fmtNum(o.saveErrors))}), o.saveErrors ? 'saBad' : ''],
         [globalThis.SpaceHuntI18n.t("m0930"), globalThis.SpaceHuntI18n.t("m1519",{p0:(fmtNum(o.lastQueryMs, 2))}), globalThis.SpaceHuntI18n.t("m1523",{p0:(fmtNum(o.maxQueryMs, 2)),p1:(fmtNum(o.cacheHits)),p2:(fmtNum((o.queries || 0) + (o.cacheHits || 0)))})],
-        [globalThis.SpaceHuntI18n.t("m0933"), fmtNum(o.ingested), globalThis.SpaceHuntI18n.t("m1524",{p0:(fmtNum(o.dropped)),p1:(fmtNum(o.probeErrors))}), (o.dropped || o.probeErrors) ? 'saWarn' : ''],
         [globalThis.SpaceHuntI18n.t("m0936"), String(o.store || '—')],
       ])]));
+    const gen = st.gen, req = st.req;
+    fetchClusterStats({ fetcher, healthBase: (node && node.base) || firstNodeBase(), served: node && node.id }).then(c => {
+      if (gen !== st.gen || req !== st.req || !st.open) return;
+      clear(slot); slot.appendChild(clusterSection(doc, c));
+    }).catch(() => {});
   }
   function rounds(d) {
     const grid = mk(doc, 'div', { cls: 'saChartGrid' });

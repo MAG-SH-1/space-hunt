@@ -14,7 +14,8 @@ import { ckLeft, huntShownMs } from './hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-
 import { createSky } from './sky-bg.js?v=t1399-sky-b-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1399u: бесшовное небо
 import {createVolleyPlan,predictedVolley,createPlasmaView,createHitBudget} from './plasma-authority-ui.mjs?v=t1229-own-origin-v1-t1381-range1200-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1562-boostplasma-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2721u-s121-v3';   // t1381u: life cap 2→3 s (R_HIT 1200 / 540 = 2.22 s)
 import { ASSIST_CONE, ASSIST_BLEND, LOCK_CONE, LOCK_BREAK, TURN_ASSIST, nudgeDir, pickConeTarget, leadDir, lockStillValid } from './aim-assist.mjs?v=t1509-aimassist-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1509u: touch aim assist
-import {createServerAnalyticsUI} from './server-analytics-ui.mjs?v=t1449-ravendenied-v1-t1465-explorerlink-v1-t1467-walletnames-v1-t1506-signinplat-v1-t1509-aimassist-v1-t1527-mail-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1568-reviewack-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1629-adminstats-v1-t1631-suspectack-v1-t1632-sessionsmaponly-v1-t1633-scrollstyle-v1-t1636-suspectackoverview-v1-t1639-ticketclose-v1-t1641-lostbank-v1-t1642-sessmapfit-v1-t1643-statstrim-v1-t1644-sessmapsize-v1-t1644-sessmapsize-v1b-t1644-sessmapsize-v1c-t1645-hitflashB-v1-t1693-walletmint-v1-t1807-notestnet-v1-t2802v5';
+import { createUnloadAck, unloadDenyText } from './unload-ack.mjs?v=t2803v1-t2803v2';   // t2803
+import {createServerAnalyticsUI} from './server-analytics-ui.mjs?v=t1449-ravendenied-v1-t1465-explorerlink-v1-t1467-walletnames-v1-t1506-signinplat-v1-t1509-aimassist-v1-t1527-mail-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1568-reviewack-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1629-adminstats-v1-t1631-suspectack-v1-t1632-sessionsmaponly-v1-t1633-scrollstyle-v1-t1636-suspectackoverview-v1-t1639-ticketclose-v1-t1641-lostbank-v1-t1642-sessmapfit-v1-t1643-statstrim-v1-t1644-sessmapsize-v1-t1644-sessmapsize-v1b-t1644-sessmapsize-v1c-t1645-hitflashB-v1-t1693-walletmint-v1-t1807-notestnet-v1-t2802v5-t2803v1-t2803v2';
 import{createSectorFullUI}from'./sector-full-ui.mjs?v=t1578-palette-v1-t1580-gyrohide-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';
 import{createRavenGateUI}from'./raven-gate-ui.mjs?v=t1450-ravengate-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';
 import DOCK_NAMES_SNAPSHOT from './dock-names-snapshot.mjs?v=t1521-docknames-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2802v5';   // t1521u: dock name fallback until /api/dock-names is live   // t1450u: no-raven-licence popup
@@ -26,7 +27,7 @@ import { getOwnedShipIds, getOwnedShipCounts, ownershipNote, NFT_SHIP_OWNERSHIP_
 import { shipCardState, shipPickerBanner, canSelectShip } from './ship-picker-logic.mjs';   // t1117u: база всегда доступна; NFT — по владению
 import { fetchPlayerDock, dockView, watchDock } from './dock-wait-ui.mjs?v=t2802v5';   // t2802 item 1: node dock state (contract), map only on nodes without the route
 import { applyTempDocks } from './temp-docks.mjs?v=t2802v5';   // t2802 v3: the node's own temp-dock map function (byte copy)
-import { welcomeDocks, roleFor } from './hunt-docks.mjs?v=t2802v5';   // t2802 v3: welcome docks + no-dock role
+import { welcomeDocks, roleFor } from './hunt-docks.mjs?v=t2802v5-t2803v2';   // t2802 v3: welcome docks + no-dock role
 import { createVigSource } from './vig-source.mjs?v=t2802v5';   // t2802 items 7-8: one Vigilance source (live /api/starmap, world vig on old nodes)
 import { parseTicketInfo, payNoteFill } from './tickets-info.mjs?v=t2802v5';   // t2802 item 3: /api/tickets checked field by field
 const VIG = createVigSource(), vigOf = VIG.vigOf;
@@ -1799,9 +1800,10 @@ function localCheckCleared() {
   if (!(S.cargo > 0)) localTimeoutEnd();
 }
 // выгрузка трюма в банк корабля (S.balance) — только у родного ворона или Eye
+const unloadAck = createUnloadAck({ send: m => netSend(m), onLost: () => { const t = unloadDenyText(null); log(t, 'red'); showFlash(t); } });   // t2803
 function unloadCargo(ud) {
   const c = S.cargo; if (!c) return 0;
-  if (net.ok) { netSend({ t: 'unload', coins: c }); showFlash(globalThis.SpaceHuntI18n.t("m0051")); return 0; }
+  if (net.ok) { unloadAck.start(c); showFlash(globalThis.SpaceHuntI18n.t("m0051")); return 0; }   // t2803: acknowledged (unload-ack.mjs), never fire-and-forget
   S.balance += c; S.earned += c; S.unloaded += c; S.cargo = 0; dockKey = ''; lifeAdd('unloaded', c); sfx('unload');
   const where = ud && ud.isEye ? 'Eye' : globalThis.SpaceHuntI18n.t("m1389",{p0:(nm(HOME))});
   log(globalThis.SpaceHuntI18n.t("m0053",{p0:(c),p1:(where),p2:(S.balance)}), 'gold'); showFlash(globalThis.SpaceHuntI18n.t("m0054",{p0:(c),p1:(S.balance)}));
@@ -6231,8 +6233,8 @@ function applyNetClock(m, quiet) {
   if (m.phase) S.phase = m.phase;
   if (Array.isArray(m.roles)) {
     const me = m.roles.find(r => r.address === MY());
-    if (me && me.role) S.role = roleFor(me.role, MY(), TEMP, S.role);   // t2802 v3: 'no-dock' = paid without a provable dock: watch (ticket refunded in R) - unless the wallet has a temp dock in docks
-    if (me && me.role === 'no-dock' && roleFor('no-dock', MY(), TEMP, null) === 'spectator' && net.noDockFor !== net.session) { net.noDockFor = net.session; log(globalThis.SpaceHuntI18n.t('hunt.noDock'), 'gold'); }
+    if (me && me.role) S.role = roleFor(me.role, MY(), TEMP, S.role, paidLatch(m.session));   // t2802 v3: 'no-dock' = paid without a provable dock: watch (ticket refunded in R) - unless the wallet has a temp dock in docks
+    if (me && me.role === 'no-dock' && roleFor('no-dock', MY(), TEMP, null, paidLatch(m.session)) === 'spectator' && net.noDockFor !== net.session) { net.noDockFor = net.session; log(globalThis.SpaceHuntI18n.t('hunt.noDock'), 'gold'); }
     for (const r of m.roles) { const p = peers.get(r.address); if (p) p.role = r.role; }
   }
   syncTicketAdmission(m);
@@ -6494,9 +6496,9 @@ function onNet(m) {
       if(net.connectionRef!==m.connectionRef||net.plasmaRound!==m.session)plasmaUI.reset(m.session,m.connectionRef);
       net.seatCapacity={current:m.capacity,next:m.nextCapacity};if(m.refundStates?.length){const receiptSid=AUTH?.sid,lastRefund=m.refundStates.at(-1);setTimeout(()=>{if(net.ok&&net.epoch===m.epoch&&AUTH?.sid===receiptSid&&AUTH?.address===lastRefund.payer)refundPanelOpen({...lastRefund,...m.capacity,nextAvailable:!!m.nextCapacity&&!m.nextCapacity.full&&!m.nextCapacity.own},'welcome',lastRefund,{phase:m.phase,role:m.you?.role});},0);}net.plasmaRound=m.session;net.connectionRef=m.connectionRef;net.authoritativeNft=m.you?.nft||0;net.volleyPlan.merge(m.volleyPlan);net.clockAt=-Infinity;
       net.guardSnap=new Map();
-      if(net.rules?.authority>=2 && m.you){const e=[m.you.x,m.you.y,m.you.z].every(v=>typeof v==='number'&&Number.isFinite(v))?Math.hypot(C.wdelta(S.x,m.you.x),C.wdelta(S.y,m.you.y),m.you.z-S.z):Infinity;if(S.started&&!S.ended&&net.welcomeSeen===m.session&&e<CORR_SMALL){S.corr={x:m.you.x,y:m.you.y,z:m.you.z,left:CORR_BLEND_S};}else if(Number.isFinite(e)){S.x=m.you.x;S.y=m.you.y;S.z=m.you.z;S.vx=S.vy=S.vz=0;}net.welcomeSeen=m.session;S.cargo=m.you.cargo||0;}   // t2714u: re-welcome (failover/resume) blends, no snap
+      if(net.rules?.authority>=2 && m.you){const e=[m.you.x,m.you.y,m.you.z].every(v=>typeof v==='number'&&Number.isFinite(v))?Math.hypot(C.wdelta(S.x,m.you.x),C.wdelta(S.y,m.you.y),m.you.z-S.z):Infinity;if(S.started&&!S.ended&&net.welcomeSeen===m.session&&e<CORR_SMALL){S.corr={x:m.you.x,y:m.you.y,z:m.you.z,left:CORR_BLEND_S};}else if(Number.isFinite(e)){S.x=m.you.x;S.y=m.you.y;S.z=m.you.z;S.vx=S.vy=S.vz=0;}net.welcomeSeen=m.session;S.cargo=Math.max(0,Math.floor(+(m.you.held??m.you.cargo)||0));}   // t2714u: re-welcome (failover/resume) blends, no snap
       // t1097u: зритель/гость — камера у дока SignIn (или серверных you.xyz), не у MAG
-      const youRole = m.you && m.you.role ? roleFor(m.you.role, MY(), TEMP, S.role) : null;   // t2802 v3
+      const youRole = m.you && m.you.role ? roleFor(m.you.role, MY(), TEMP, S.role, paidLatch(m.session)) : null;   // t2802 v3
       if (ROLE === 'spectator' || (m.you && (m.you.guest || youRole === 'spectator'))) {
         if (ensureSignedHome()) { S.pin = { x: S.x, y: S.y, z: S.z }; S.vx = S.vy = S.vz = 0; }
         else if (m.you && [m.you.x, m.you.y, m.you.z].every(v => typeof v === 'number' && isFinite(v))) {
@@ -6711,12 +6713,25 @@ function onNet(m) {
       log(why, 'red'); showFlash(why); return;
     }
     case 'unloaded':
-      dockActAt = performance.now();
+      unloadAck.settle(); dockActAt = performance.now();
       S.earned += m.coins || 0; S.unloaded += m.coins || 0; S.cargo = 0; S.balance = m.balance; dockKey = ''; lifeAdd('unloaded', m.coins || 0); sfx('unload');
       log(globalThis.SpaceHuntI18n.t("m0414",{p0:(m.coins),p1:(S.balance)}), 'gold'); showFlash(globalThis.SpaceHuntI18n.t("m0054",{p0:(m.coins),p1:(S.balance)}));
       if (net.exitPending) finishDockExit('unloaded');   // t833u: выход в доке — выгрузили, теперь leave
       return;
-    case 'unloadDenied': if (net.exitPending) { setTimeout(() => finishDockExit('denied'), 0); } log(m.why === 'dock' ? globalThis.SpaceHuntI18n.t("m0415") : m.why === 'empty' ? globalThis.SpaceHuntI18n.t("m0043") : m.why === 'extract' ? globalThis.SpaceHuntI18n.t("m0416") : globalThis.SpaceHuntI18n.t("m0417"), 'dim'); return;
+    case 'unloadDenied': {   // t2803: the reason is shown on the HUD (unload-ack.mjs maps it); 'empty' after our resend with a higher node balance = the first unload landed, its 'unloaded' was lost
+      const ack = unloadAck.settle(), bal = typeof m.balance === 'number' && Number.isFinite(m.balance) ? m.balance : null, gain = bal == null ? 0 : bal - S.balance;
+      if (m.why === 'empty' && ack.resent && gain > 0) {
+        S.earned += gain; S.unloaded += gain; S.cargo = 0; S.balance = bal; dockKey = ''; lifeAdd('unloaded', gain); sfx('unload');
+        log(globalThis.SpaceHuntI18n.t("m0414",{p0:(gain),p1:(S.balance)}), 'gold'); showFlash(globalThis.SpaceHuntI18n.t("m0054",{p0:(gain),p1:(S.balance)}));
+        if (net.exitPending) finishDockExit('unloaded');
+        return;
+      }
+      if (bal != null) S.balance = bal;
+      if (m.why === 'empty') S.cargo = 0;
+      if (net.exitPending) { setTimeout(() => finishDockExit('denied'), 0); }
+      if (!ack.pending && m.why === 'empty') return;   // a late duplicate after 'unloaded' already arrived: nothing to tell
+      const t = unloadDenyText(m.why); log(t, 'dim'); showFlash(t); return;
+    }
     case 'spent':
       S.balance = m.balance; S.spent += m.coins || 0;
       if (m.why === 'upgrade') { net.pendingUpgrade = null; log(globalThis.SpaceHuntI18n.t("m0418"), 'dim'); }
@@ -8319,8 +8334,7 @@ function syncScreen() {
     ));
     let paidSeat = false;
     try {
-      const n = netNow();
-      paidSeat = !!(S && !S.guest && n && n.ok && S.started && !S.ended && (
+      paidSeat = !!(S && !S.guest && S.started && !S.ended && (   // t2803: no net.ok here - a socket blip keeps the paid seat (HUD) on screen
         ticketAdmittedHunter() ||
         (S.role === 'hunter' && (S.phase === 'hunt' || S.phase === 'extract'))   // t2560 bug2a: unpaid local 'pending' is not a paid seat
       ));
