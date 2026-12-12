@@ -17,7 +17,8 @@ export function cleanupPolicy(ops = {}) {
     silenceMs: n(ops.peerCleanupNms, 6 * 3600_000),                    // path 2: not on my mesh >= 6 h (token may still live: zombie host)
     cooldownMs: n(ops.peerCleanupCooldownMs, 6 * 3600_000),            // one removal per window
     minLive: n(ops.peerCleanupMinLive, 5),                             // live mesh peers left in the new list (never below M)
-    aloneMin: n(ops.aloneMin, 3) };
+    aloneMin: n(ops.aloneMin, 3),
+    outageCooldownMs: n(ops.peerCleanupOutageCooldownMs, 30 * 60_000) };   // t2838 zr (4): ledger outage (survivor mode) -> one removal per 30 min
 }
 // strict: a settings envelope is adopted (process exit -> every node restarts) only when no game is running and nobody holds a seat
 export function sessionIdle(s) {

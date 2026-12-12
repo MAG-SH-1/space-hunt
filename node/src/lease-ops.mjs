@@ -112,6 +112,7 @@ export class LeaseOps {
     this.pool20 = accountIdOf(this.pool); this.props = new Map(); this.events = []; this.seenAt = new Map(); this.done = new Set(); this.pending = null; this.localCands = []; this.acqBackoff = 0;
     this.budget = new AcqBudget(this.policy); this.penalty = new HostPenalty({ file: this.policy.penaltyFile }); this.deadLids = new Set(); this.degr = null;   // t2147
     this.rejSkip = new Map(); this.acqCheck = null; this.capBlock = null; this.busy = false; this.loadPending(); this.loadDead();   // t2228
+    { const n0 = this.budget.note.bind(this.budget); this.budget.note = (k, t) => { n0(k, t); this.saveAcq(); }; this.loadAcq(); }   // t2838 zr (2): A budget survives restarts
     // t2380: op C cooldown record (file next to deadFile); idle() = strict session idle (node-main); null = always idle (tests)
     { const df = this.policy.deadFile, cf = this.policy.cleanupFile !== undefined ? this.policy.cleanupFile : (df ? df.replace(/[^/]*$/, 'peer-cleanup.json') : null); this.cleanup = new CleanupState(cf); this.cleanupNote = new Map(); }
     // t2247: link watch (own mesh view + live peers' /health links). Never marks dead; used for replacement only when a lease slot is free.
@@ -187,28 +188,67 @@ export class LeaseOps {
     else this.ev('A refused on the ledger', res.result, why, '-> host skipped, next host next tick'); }
   live() { return [this.id, ...this.net.connected()]; }
   // t2017u: a node is DEAD only if (1) it is a settings peer, (2) not on my mesh for >= deadMs, and (3) its /health does not answer my probe now
-  async deadPeers() {
-    const pol = this.policy, live = this.live(), out = [];
-    if (live.length < (pol.aloneMin || 3)) return out;   // t2179f: alone / minority on the mesh -> never declare anyone dead (no stop-extend, no replacement)
+  async deadPeers(roster = null) {
+    const pol = this.policy, live = this.live(), out = [], alone = live.length < (pol.aloneMin || 3);
+    if (alone && !this.survivorOk(roster || await this.rosterCached())) return out;   // t2179f: alone / minority on the mesh -> never declare anyone dead (no stop-extend, no replacement); t2838: unless the LEDGER shows the outage (survivor mode)
     for (const p of (this.settings?.peers || [])) { if (p.id === this.id || live.includes(p.id)) continue;
       if (Date.now() - (this.seenAt.get(p.id) ?? Date.now()) < pol.deadMs) continue;
       let h = null; try { h = this.probe ? await this.probe(p.host, p.port) : null; } catch {}
       if (h && String(h.pub || '').toUpperCase() === String(p.pub).toUpperCase()) continue;
-      if (!(await this.majorityUnreachable(p, live))) continue;   // t2179f
+      if (!(await this.majorityUnreachable(p, live, alone))) continue;   // t2179f (t2838: survivor mode = every live node agrees)
       out.push(p); }
     return out;
   }
   // t2179f: dead only if a majority (>= deadVotes, default 3) of voting nodes report p unreachable: me + live peers whose own /health 'links' lack p.id
-  async majorityUnreachable(p, live) {
+  async majorityUnreachable(p, live, relax = false) {
     let votes = 1;
     for (const q of (this.settings?.peers || [])) { if (q.id === this.id || q.id === p.id || !live.includes(q.id)) continue;
       let h = null; try { h = this.probe ? await this.probe(q.host, q.port) : null; } catch {}
       if (h && Array.isArray(h.links) && !h.links.includes(p.id)) votes++; }
-    return votes >= (this.policy.deadVotes || 3);
+    return votes >= (relax ? Math.min(this.policy.deadVotes || 3, live.length) : (this.policy.deadVotes || 3));
   }
+  // t2838 zr (1/4/5) survivor mode: the outage is a LEDGER fact, the same on every node, so a minority partition cannot use it:
+  //   lease hook degraded (fewer than M roster keys signed an A/E within LIV) OR the roster was shrunk by DEATH-ops (n < 3, hook-proven deaths).
+  //   Only the lease / replacement / cleanup path uses it; the game quorum max(3,M) and the zq gateOf 'no-quorum' sales gate are untouched.
+  survivorOk(roster) { if (this.policy.survivorMode === false || !roster) return false; if (this.degr && this.degr.degraded) return true;
+    const n = Array.isArray(roster.keys) ? roster.keys.length : 5; return n > 0 && n < 3; }
+  // t2838 zr: lease hook degraded caps read from the ledger (DGP = LIV|DDC|DAQ, state 'L''d' = day|spent|acquires) - works with DAQ 2/DDC 1 and DAQ 4/DDC 3
+  async degrCaps() { if (!this.chain.degradedCaps) return null; const c = this.dcCache; if (c && Date.now() - c.at < 60_000) return c.v;
+    let v = null; try { v = await this.chain.degradedCaps(); } catch { return c ? c.v : null; } this.dcCache = { v, at: Date.now() }; return v; }
+  async degrCapWhy(kind, roster) { if (!(this.degr && this.degr.degraded) || !roster) return null; if (this.liveRosterSigners(roster) >= Math.max(1, roster.M || 1)) return null;   // >= M signers = normal mode, no degraded cap
+    const c = await this.degrCaps(); if (!c || !c.on) return null;
+    if (kind === 'A' && c.acq >= c.daq) return 'hook degraded cap DAQ ' + c.daq + '/day reached (' + c.acq + ' today, read from the hook)';
+    if (c.spent >= c.ddc - 1e-9) return 'hook degraded cap DDC ' + c.ddc + ' EVR/day used (' + Math.round(c.spent * 1e4) / 1e4 + ' today, read from the hook)';
+    return null; }
+  // t2838 zr (5): no E for a host whose registry heartbeat is older than the hook's HBW (the hook rejects it; fee saved). Unknown = extend as before.
+  async hbStaleWhy(r, hp, now) { if (!this.chain.hostHeartbeat || this.policy.hbSkip === false) return null;
+    const c = (this.hbCache ||= new Map()), e = c.get(r.host20); let hb;
+    if (e && Date.now() - e.at < 5 * 60_000) hb = e.v; else { try { hb = await this.chain.hostHeartbeat(r.host20); } catch { hb = null; } c.set(r.host20, { v: hb, at: Date.now() }); }
+    if (hb === null || hb === undefined || !Number.isFinite(Number(hb))) return null;
+    const hbw = Number(hp && hp.HBW) || 7200, age = now + BL.RIPPLE_EPOCH - Number(hb);
+    return age > hbw ? 'host heartbeat ' + Math.round(age / 60) + ' min old > HBW ' + Math.round(hbw / 60) + ' min (hook would reject)' : null; }
+  // t2838 zr (3): roster kept in sync with the longest-lived live nodes: live non-roster candidates ordered by their own lease prepaid-until (ledger), then highest id
+  async byLease(ps) { const out = [];
+    for (const p of ps) { let hz = 0; try { const sp = (this.settings?.peers || []).find(x => x.id === p.id), r = sp ? await this.rowOfDomain(sp.host) : null; if (r && this.chain.prepaid) hz = Number(await this.chain.prepaid(r.lid)) || 0; } catch {} out.push({ p, hz }); }
+    return out.sort((a, b) => b.hz - a.hz || b.p.id - a.p.id).map(x => x.p); }
+  rosterSyncOf(roster) { if (!roster || !Array.isArray(roster.keys)) return null; const keys = new Set([...roster.keys, ...(roster.standby || []), ...(roster.pending || [])].map(k => String(k.pubHex).toUpperCase())), live = this.live();
+    const idOf = pub => this.peers.find(x => String(x.pub).toUpperCase() === pub)?.id;
+    const deadSlots = [...roster.keys.map(k => ({ slot: k.slot, id: idOf(k.pubHex) })), ...(roster.standby || []).map(s => ({ slot: 0x10 + s.sslot, id: idOf(s.pubHex) }))].filter(x => x.id === undefined || !live.includes(x.id)).map(x => x.slot);
+    return { offRosterLive: live.filter(id => !keys.has(this.pubOf(id) || '')), deadSlots, emptyStandby: Math.max(0, this.standbyN() - (roster.standby || []).length), survivor: this.survivorOk(roster) }; }
   // t2067u: a dead standby's lease also stops being extended
-  async deadRosterPeers(roster) { const keys = new Set([...roster.keys.map(k => k.pubHex), ...(roster.standby || []).map(s => s.pubHex)]); return (await this.deadPeers()).filter(p => keys.has(String(p.pub).toUpperCase())); }
+  async deadRosterPeers(roster) { const keys = new Set([...roster.keys.map(k => k.pubHex), ...(roster.standby || []).map(s => s.pubHex)]); return (await this.deadPeers(roster)).filter(p => keys.has(String(p.pub).toUpperCase())); }
   acqCount() { const d = Date.now() - 86400_000; this.acqLog = (this.acqLog || []).filter(t => t > d); return this.acqLog.length; }
+  // t2838 zr (2): coordinator A budget (grow / repl) + signer-side acqLog / tags in one file (next to deadFile, or policy.acqFile); a restart or a
+  //   settings adoption no longer resets the 24 h limits. Atomic tmp + rename; unreadable file = empty (as before); future stamps clamp to now.
+  acqFileOf() { const df = this.policy.deadFile; return this.policy.acqFile !== undefined ? this.policy.acqFile : (df ? df.replace(/[^/]*$/, 'acq-budget.json') : null); }
+  loadAcq() { const f = this.acqFileOf(); if (!f) return; let s = null; try { s = JSON.parse(rdF(f, 'utf8')); } catch { return; } if (!s || typeof s !== 'object') return;
+    const now = Date.now(), d = now - 86400_000, ts = a => (Array.isArray(a) ? a : []).map(Number).filter(t => Number.isFinite(t) && t > d).map(t => Math.min(t, now)).slice(-200);
+    this.budget.log = { grow: ts(s.grow), repl: ts(s.repl) }; this.acqLog = ts(s.sign);
+    this.acqTagT = new Map((Array.isArray(s.tags) ? s.tags : []).filter(x => Array.isArray(x) && Number(x[1]) > d).map(x => [String(x[0]), Math.min(Number(x[1]), now)])); this.acqTags = new Set(this.acqTagT.keys());
+    const n = this.budget.log.grow.length + this.budget.log.repl.length + this.acqLog.length; if (n) this.ev('A budget restored after restart: grow ' + this.budget.log.grow.length + ', repl ' + this.budget.log.repl.length + ', signed ' + this.acqLog.length + ' (24 h)'); }
+  saveAcq() { const f = this.acqFileOf(); if (!f) return; const d = Date.now() - 86400_000, tt = this.acqTagT || new Map();
+    const s = { grow: this.budget.log.grow.filter(t => t > d), repl: this.budget.log.repl.filter(t => t > d), sign: (this.acqLog || []).filter(t => t > d), tags: [...tt].filter(([, t]) => t > d).slice(-200) };
+    try { wrF(f + '.tmp', JSON.stringify(s)); mvF(f + '.tmp', f); } catch (e) { this.ev('A budget file not written', e.message); } }
   // own-view: lids of live leases whose host registry rep is < MRP right now (used by signers; the coordinator also needs persistence)
   async lowRepLids(table) { const out = new Set(); if (!this.chain.hostRep) return out;
     for (const r of table) { const rep = await this.chain.hostRep(r.host20); if (rep !== null && rep < (this.policy.mrp || 200)) out.add(r.lid); } return out; }
@@ -412,7 +452,7 @@ export class LeaseOps {
       const v = await verifyAcquire(b.p, { pool: this.pool20, expectOwner: this.owner, hostKeyFromLedger: await ch.messageKey(b.host) });
       if (!v.ok) return { why: v.why };
       if (v.digest && b.p.lxp !== b.lxp) return { why: 'lxp mismatch' };
-      this.acqCount(); const tag = b.host + ':' + b.lxp; if (!(this.acqTags ||= new Set()).has(tag)) { this.acqTags.add(tag); this.acqLog.push(Date.now()); }
+      this.acqCount(); const tag = b.host + ':' + b.lxp; if (!(this.acqTags ||= new Set()).has(tag)) { this.acqTags.add(tag); this.acqLog.push(Date.now()); (this.acqTagT ||= new Map()).set(tag, Date.now()); this.saveAcq(); }   // t2838: persisted
       return { digest: v.digest, memo: v.memo };
     }
     if (kind === 'Q') {   // t2147 roster v6: pending key into a dead slot (degraded only)
@@ -507,7 +547,8 @@ export class LeaseOps {
     const roster = await ch.roster(), pub = String(p.pub).toUpperCase();
     if ((roster.keys || []).some(k => String(k.pubHex).toUpperCase() === pub)) return { why: 'roster key (rotation N, not cleanup)' };
     if ((roster.standby || []).some(k => String(k.pubHex).toUpperCase() === pub) || (roster.pending || []).some(k => String(k.pubHex).toUpperCase() === pub)) return { why: 'standby / pending roster key' };
-    const live = this.live(); if (live.length < cp.aloneMin) return { why: 'minority on my mesh (' + live.length + ' < ' + cp.aloneMin + ')' };
+    const live = this.live(), surv = this.survivorOk(roster) && this.liveRosterSigners(roster) >= Math.max(1, roster.M || 1);   // t2838 zr (4): ledger outage + I can still gather M roster signatures
+    if (live.length < cp.aloneMin && !surv) return { why: 'minority on my mesh (' + live.length + ' < ' + cp.aloneMin + ')' };
     if (live.includes(p.id)) return { why: 'peer is on my mesh' };
     if (this.idle && !this.idle()) return { why: 'game not idle (my view)' };
     const unseen = Date.now() - (this.seenAt.get(p.id) ?? Date.now());
@@ -516,12 +557,12 @@ export class LeaseOps {
     if (!((tokenGone && unseen >= cp.goneMs) || unseen >= cp.silenceMs)) return { why: 'not dead long enough (unseen ' + Math.round(unseen / 60_000) + ' min, token ' + (tokenGone ? 'gone' : 'live') + ')' };
     let h = null; try { h = await this.probe(p.host, p.port); } catch {}
     if (h && String(h.pub || '').toUpperCase() === pub) return { why: 'peer answers my /health probe with its key' };
-    if (coord && !(await this.majorityUnreachable(p, live))) return { why: 'no majority reports it unreachable' };
+    if (coord && !(await this.majorityUnreachable(p, live, surv && live.length < cp.aloneMin))) return { why: 'no majority reports it unreachable' };
     const next = withoutPeer(cur, p.id), now = await ch.now();
     const g = sGuardWhy(next, roster, now, this.policy.liv || null); if (g) return { why: g };
-    const liveLeft = next.peers.filter(x => live.includes(x.id)).length, floor = Math.max(roster.M || 0, cp.minLive);
+    const liveLeft = next.peers.filter(x => live.includes(x.id)).length, floor = surv ? Math.max(roster.M || 0, 1) : Math.max(roster.M || 0, cp.minLive);   // t2838 zr (4): minLive no longer blocks clearing dead peers in a ledger outage
     if (liveLeft < floor) return { why: 'live peers left ' + liveLeft + ' < ' + floor };
-    const digest = settingsDigest(next), cool = this.cleanup.coolWhy(digest.toString('hex'), cp.cooldownMs); if (cool) return { why: cool };
+    const digest = settingsDigest(next), cool = this.cleanup.coolWhy(digest.toString('hex'), surv ? Math.min(cp.cooldownMs, cp.outageCooldownMs) : cp.cooldownMs); if (cool) return { why: cool };
     return { digest, next, path: tokenGone ? 'token gone' : 'silent', unseen };
   }
   // t2380: coordinator side, at most ONE C in flight; lowest eligible id first (deterministic, like the shrink rule)
@@ -541,7 +582,7 @@ export class LeaseOps {
   async noteDropped(next) { try { const gone = (this.settings?.peers || []).filter(p => !next.peers.some(q => String(q.pub).toUpperCase() === String(p.pub).toUpperCase())); if (!gone.length) return;
     const t = await this.chain.table();
     for (const p of gone) for (const r of t) { const d = String(await this.chain.hostDomain?.(r.host20) || r.domain || '').toLowerCase(); if (d && d === String(p.host).toLowerCase()) this.markDead(r.lid, 'peer removed from settings v' + next.v + ' (dead node ' + p.id + ')'); } } catch (e) { this.ev('noteDropped error', e.message); } }
-  selfhealStatus() { const cp = cleanupPolicy(this.policy); return { cleanup: cp.on, silenceH: cp.silenceMs / 3600_000, goneMin: cp.goneMs / 60_000, cooldownH: cp.cooldownMs / 3600_000, minLive: cp.minLive, lastSigned: this.cleanup.status(), spare: Number(this.policy.spare || 0), leaseRows: Number(this.policy.leaseRows || 7), tls: this.tlsStatus() }; }
+  selfhealStatus() { const cp = cleanupPolicy(this.policy); return { cleanup: cp.on, silenceH: cp.silenceMs / 3600_000, goneMin: cp.goneMs / 60_000, cooldownH: cp.cooldownMs / 3600_000, minLive: cp.minLive, lastSigned: this.cleanup.status(), spare: Number(this.policy.spare || 0), leaseRows: Number(this.policy.leaseRows || 7), tls: this.tlsStatus(), rosterSync: this.rsync || null, acqBudget: { grow: this.budget.count('grow'), repl: this.budget.count('repl'), signed: this.acqCount() } }; }
   pkey(kind, b) { if (kind === 'X') return 'X:' + b.t1; return kind + ':' + (b.lid || b.host || (b.cand && b.cand.pub) || (b.drop && b.drop.pub) || b.slot) + ':' + (b.hz ?? b.epoch ?? b.v ?? b.lxp); }
   async propose(kind, b, akind = null) {
     const roster = await this.chain.roster(), k = this.pkey(kind, b);
@@ -699,7 +740,9 @@ export class LeaseOps {
       if (qp && qp.t1) { this.ev('restore request Q1 pending (t1 ' + qp.t1 + ') while the cluster is alive -> cancel'); const x = await this.propose('X', { t1: qp.t1 }); if (x) out.push(x); } }
     // t2017u: with autoReplace on, the lease of a DEAD roster node is no longer extended, so it expires and frees a slot (MXN 5)
     let deadDomains = new Set(), deadRoster = [];
-    if (pol.autoReplace) { deadRoster = await this.deadRosterPeers(roster); deadDomains = new Set(deadRoster.map(p => String(p.host).toLowerCase())); }
+    try { this.rsync = this.rosterSyncOf(roster); } catch {}
+    if (pol.autoReplace) { const rk = new Set([...roster.keys.map(k => k.pubHex), ...(roster.standby || []).map(s => s.pubHex)]), da = await this.deadPeers(roster);   // t2838 zr (5): no E for ANY dead peer (was: roster / standby only)
+      deadRoster = da.filter(p => rk.has(String(p.pub).toUpperCase())); deadDomains = new Set(da.map(p => String(p.host).toLowerCase())); }
     // t2247: a link-unstable host is NOT dead: its lease is still extended (deadDomains unchanged), it still signs E. It is a replacement
     // candidate only while a lease slot is free; at MXN it is only logged (no A, no N, no fee).
     let lnk = null; try { lnk = pol.autoReplace && doMain ? await this.linkState() : null; } catch (e) { this.ev('link state error', e.message); }
@@ -726,10 +769,12 @@ export class LeaseOps {
       if (this.pending && (() => { try { return hexU(accountIdOf(this.pending.host)) === r.host20; } catch { return false; } })()) { if (this.noExtNoted !== r.lid) { this.noExtNoted = r.lid; this.ev('not extending yet: host has not answered our acquire', r.lid.slice(0, 8)); } continue; }   // t2228b: an extend before evnAcquireSuccess got evnExtendError (16:22, 16:25 UTC): fee only
       { const eb = (this.extBack || new Map()).get(r.lid); if (eb && eb.until > Date.now()) { const hzNow = await this.chain.prepaid(r.lid); if (hzNow === eb.hz) { if (eb.noted !== eb.until) { eb.noted = eb.until; this.ev('not extending yet: hook refused the last E (' + eb.why + '), retry after ' + new Date(eb.until).toISOString(), r.lid.slice(0, 8)); } allHz.push({ lid: r.lid, hz: hzNow }); continue; } this.extBack.delete(r.lid); } }   // t2651 H3
       const hz = await this.chain.prepaid(r.lid), hp = await this.chain.hookParams();   // t2147: early + long renew
+      { const hw = await this.hbStaleWhy(r, hp, now); if (hw) { if ((this.hbNoted ||= new Map()).get(r.lid) !== hw.replace(/\d+/g, '#')) { this.hbNoted.set(r.lid, hw.replace(/\d+/g, '#')); this.ev('not extending: ' + hw, r.lid.slice(0, 8)); } continue; } }   // t2838 zr (5)
       const pl = extendPlan({ hz, now, msz: hp.MSZ, ahd: hp.AHD, mxm: hp.MXM, renewAtS: Math.max(pol.renewAtS || 0, pol.aheadS || 0), momMax: pol.momMax });
       if (hz) allHz.push({ lid: r.lid, hz });
       if (hz && pl.due) dueE.push({ r, hz, mom: pl.mom, msz: hp.MSZ || 3600 });
     }
+    { const dw = dueE.length ? await this.degrCapWhy('E', roster) : null; if (dw) { if (this.dcNoted !== dw) { this.dcNoted = dw; this.ev('E not proposed: ' + dw + ' -> next UTC day'); } dueE.length = 0; } }   // t2838 zr: fee saved
     if (dueE.length) { dueE.sort((a, b) => a.hz - b.hz); let n = 0;
       for (const d of dueE) { if (Number(pol.extPerTick) > 0 && n >= Number(pol.extPerTick)) break;
         const mom = this.staggerMom(d, allHz, now), sz0 = this.props.size + this.done.size, x = await this.propose('E', { lid: d.r.lid, mom, lxp, hz: d.hz }); if (x) out.push(x); if (x || this.props.size + this.done.size > sz0) { n++; (this.extTarget ||= new Map()).set(d.r.lid, { hz: Math.max(d.hz, now) + mom * d.msz, at: Date.now() }); } } }
@@ -776,6 +821,7 @@ export class LeaseOps {
       if (Date.now() < this.acqBackoff) skip.push('backoff until ' + new Date(this.acqBackoff).toISOString());
       if (this.acqCheck) skip.push('waiting for the ledger result of the last A');
       if (this.capActive(this.liveRosterSigners(roster) >= Math.max(1, roster.M || 1))) skip.push('hook cap (' + this.capBlock.why + ') until ' + new Date(this.capBlock.until).toISOString());
+      { const dw = await this.degrCapWhy('A', roster); if (dw) skip.push(dw); }   // t2838 zr: degraded DAQ / DDC read from the hook
       if (!this.settings) skip.push('no settings');
       else {
         // t2294: a full list of 9 must not block A only when some settings peer is droppable at the next S
@@ -872,7 +918,7 @@ export class LeaseOps {
     if (this.standbyN() > 0 && now - (roster.U || 0) >= (roster.RLB ?? 3600)) {
       const used = new Set([...roster.keys.map(k => k.pubHex), ...(roster.standby || []).map(s => s.pubHex)]);
       const okIds = new Set(); for (const p of this.peers) if (await this.leaseOk(this.settings?.peers?.find(x => x.id === p.id) || p)) okIds.add(p.id);   // t2230
-      const cand = [...this.peers].sort((a, b) => b.id - a.id).find(p => !used.has(String(p.pub).toUpperCase()) && this.live().includes(p.id) && okIds.has(p.id) && !(lnk && lnk.slotFree && p.id === lnk.peer.id));   // t2247
+      const cand = (await this.byLease(this.peers.filter(p => !used.has(String(p.pub).toUpperCase()) && this.live().includes(p.id) && okIds.has(p.id) && !(lnk && lnk.slotFree && p.id === lnk.peer.id))))[0];   // t2247; t2838 zr (3): longest own lease first
       if (cand) for (let j = 0; j < this.standbyN(); j++) { const cur = (roster.standby || []).find(s => s.sslot === j);
         const curId = cur && this.peers.find(x => String(x.pub).toUpperCase() === cur.pubHex)?.id;
         if (cur && curId !== undefined && (this.live().includes(curId) || Date.now() - (this.seenAt.get(curId) ?? Date.now()) < pol.deadMs)) continue;
@@ -892,14 +938,14 @@ export class LeaseOps {
     if (this.degr && this.degr.degraded && pol.rotate !== false) {
       const s = pendingTarget({ vt: this.degr.vt, roster, now, liv: pol.liv, dst: pol.dst });
       const used = new Set([...roster.keys.map(k => k.pubHex), ...(roster.pending || []).map(k => k.pubHex), ...(roster.standby || []).map(k => k.pubHex)]);
-      const cand = [...this.peers].sort((a, b) => b.id - a.id).find(p => !used.has(String(p.pub).toUpperCase()) && this.live().includes(p.id));
+      const cand = (await this.byLease(this.peers.filter(p => !used.has(String(p.pub).toUpperCase()) && this.live().includes(p.id))))[0];   // t2838 zr (3)
       if (s !== null && cand && now - (roster.u || 0) >= (roster.RLD ?? 1800)) { const x = await this.propose('Q', { slot: s, newKey: String(cand.pub).toUpperCase(), epoch: roster.P || 0 }); if (x) { out.push(x); return out; } }
       const mine = (roster.pending || []).find(q => q.pubHex === this.key.pubHex);
       if (mine && now - mine.at >= pol.prb) { const x = await this.propose('U', { slot: mine.slot, newKey: mine.pubHex, epoch: roster.E }); if (x) { out.push(x); return out; } }
     }
     if (pol.rotate || this.onceOk(pol.rotateOnce, roster)) {
       const inRoster = new Set(roster.keys.map(k => k.pubHex));
-      const spare = [...this.peers].sort((a, b) => b.id - a.id).find(p => !inRoster.has(String(p.pub).toUpperCase()) && this.live().includes(p.id));
+      const spare = (await this.byLease(this.peers.filter(p => !inRoster.has(String(p.pub).toUpperCase()) && this.live().includes(p.id))))[0];   // t2838 zr (3)
       if (spare) {
         const dead = roster.keys.find(k => { const id = this.peers.find(x => String(x.pub).toUpperCase() === k.pubHex)?.id; return id === undefined || (!this.live().includes(id) && Date.now() - (this.seenAt.get(id) ?? Date.now()) >= pol.deadMs); });
         const empty = [0, 1, 2, 3, 4].find(s => !roster.keys.some(k => k.slot === s));
@@ -956,7 +1002,15 @@ export function ledgerChain(rpc, pool, { govAccount, govNs } = {}) {
     token: async lid => { try { return (await rpc('ledger_entry', { uri_token: lid, ledger_index: 'validated' })).node; } catch { return null; } },
     spentToday: async () => { const h = await st(BL.LEASE_NS, '4C44' + '00'.repeat(30)); const now = Number((await rpc('ledger', { ledger_index: 'validated' })).ledger.close_time); return h && parseInt(h.slice(0, 8), 16) === Math.floor(now / 86400) ? BL.xflToNum(BigInt('0x' + h.slice(8, 24))) : 0; },
     hookParams: async () => { const lp = await hookParamMap(1);
-      const n = (k, d) => lp[k] ? parseInt(lp[k], 16) : d; return { PPC: n('PPC', 2700) / 1e6, DCP: n('DCP', 1000000) / 1e6, MXM: n('MXM', 1), MSZ: n('MSZ', 3600), AHD: n('AHD', 7200), MXN: n('MXN', 5) }; },
+      const n = (k, d) => lp[k] ? parseInt(lp[k], 16) : d; return { PPC: n('PPC', 2700) / 1e6, DCP: n('DCP', 1000000) / 1e6, MXM: n('MXM', 1), MSZ: n('MSZ', 3600), AHD: n('AHD', 7200), MXN: n('MXN', 5), HBW: n('HBW', 7200) }; },
+    // t2838 zr: degraded caps from the lease hook itself: DGP = LIV(4) | DDC(8, micro-EVR) | DAQ(1) [| Q block]; state 'L''d' = UTC day(4) | spent XFL(8) | acquires(1)
+    degradedCaps: async () => { const dg = String((await hookParamMap(1)).DGP || ''); if (dg.length < 26) return { on: false };
+      const liv = parseInt(dg.slice(0, 8), 16), ddc = Number(BigInt('0x' + dg.slice(8, 24))) / 1e6, daq = parseInt(dg.slice(24, 26), 16);
+      const h = await st(BL.LEASE_NS, '4C64' + '00'.repeat(30)), now = Number((await rpc('ledger', { ledger_index: 'validated' })).ledger.close_time), day = Math.floor(now / 86400);
+      let spent = 0, acq = 0; if (h && h.length >= 26 && parseInt(h.slice(0, 8), 16) === day) { spent = BL.xflToNum(BigInt('0x' + h.slice(8, 24))); acq = parseInt(h.slice(24, 26), 16); }
+      return { on: true, liv, ddc, daq, spent, acq, day }; },
+    // t2838 zr (5): registry heartbeat (unix seconds) of a host; null = unknown
+    hostHeartbeat: async host20 => { try { const r = BL.parseRegistry((await rpc('ledger_entry', { hook_state: { account: govAccount || GOV, key: BL.registryKey(Buffer.from(host20, 'hex')), namespace_id: govNs || GNS }, ledger_index: 'validated' })).node.HookStateData); return r ? r.heartbeat : null; } catch { return null; } },
     hostDomain: async host20 => { try { const d = (await rpc('account_info', { account: addressOfId(Buffer.from(host20, 'hex')), ledger_index: 'validated' })).account_data.Domain; return d ? Buffer.from(d, 'hex').toString() : null; } catch { return null; } },
     xahBalance: async a => { try { return Number((await rpc('account_info', { account: a, ledger_index: 'validated' })).account_data.Balance); } catch (e) { if (e.rpc === 'actNotFound') return 0; throw e; } },
     accountExists: async a => { try { await rpc('account_info', { account: a, ledger_index: 'validated' }); return true; } catch (e) { if (e.rpc === 'actNotFound') return false; throw e; } },

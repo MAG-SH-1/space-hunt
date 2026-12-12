@@ -25,7 +25,7 @@ const req = (path, { method = 'GET', headers = {} } = {}) => new Promise((res, r
 let h = null; for (let i = 0; i < 60 && !(h && h.api); i++) { await sleep(500); try { h = (await req('/health')).j; } catch {} }
 const A = h && h.api || {};
 ok('node-main boots with the zo wiring (process alive, /health.api)', exited === null && !!h && !!h.api, exited === null ? '' : logs.slice(-600));
-ok('/health api.parity.stage = t2400c5f2b4cwqehrzq', A.parity && A.parity.stage === 't2400c5f2b4cwqehrzq', A.parity && A.parity.stage);
+ok('/health api.parity.stage = t2400c5f2b4cwqehrzr', A.parity && A.parity.stage === 't2400c5f2b4cwqehrzr', A.parity && A.parity.stage);
 ok('/health: new fields sessions / extras / commsExtras / ops (mail:false) / dockNames / analytics', A.sessions && A.extras && A.commsExtras && A.ops && A.ops.mail === false && A.dockNames && 'analytics' in A, JSON.stringify(A.ops));
 const tk = await req('/api/tickets'); ok('/api/tickets answers 200 with the live tickets shape (cluster block)', tk.code === 200 && tk.j && 'live' in tk.j && tk.j.cluster && 'phase' in tk.j.cluster, tk.d.slice(0, 160));
 const sm = await req('/api/starmap'); ok('/api/starmap answers the frozen map (nodes) + vigAt', sm.code === 200 && sm.j && Array.isArray(sm.j.nodes) && sm.j.nodes.length > 0 && 'vigAt' in sm.j, String(sm.code));
