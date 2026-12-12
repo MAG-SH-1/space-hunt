@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { createCombat, weaponStats } from './live/hunt-combat.mjs';
 import { protocol, newAuthority, resetVelocity, spawnPosition } from './live/hunt-authority.mjs';
 import { movement } from './hunt-movement.mjs';   // t2370: longer burst allowance (new file, live hunt-authority.mjs untouched)
+import { applyTempDocks } from './temp-docks.mjs';   // t2835: temporary raven docks (one session)
 const require = createRequire(import.meta.url);
 export const C = require('./live/3d/cosmos.js');
 export const RM = require('./live/3d/roamers.js');
@@ -46,7 +47,7 @@ export function makeRng(s) {   // sfc32: state is 4 uint32 kept in the room → 
 export function createHunt(o) {
   const seed = o.seed || seedFor(o.sid, o.ledgerHash);
   const room = { session: null, sessionN: o.sessionN || 1, seed, world: null, phase: null, phaseUntil: 0, treasures: new Map(), peers: new Map(),
-    dead: new Set(), seats: new Map(), parked: new Map(), owed: new Map(), latePaid: new Set(), leaveBanked: 0, repairsGone: 0, roamers: null, roamAt: 0, endReason: null, tick: o.startTick || 0, result: null, banked: { death: 0, cargo: 0, sweep: 0 }, pool: null };
+    dead: new Set(), seats: new Map(), parked: new Map(), owed: new Map(), latePaid: new Set(), noDock: new Set(), leaveBanked: 0, repairsGone: 0, roamers: null, roamAt: 0, endReason: null, tick: o.startTick || 0, result: null, banked: { death: 0, cargo: 0, sweep: 0 }, pool: null };
   room.rngA = sfc32State('combat', seed); room.rngB = sfc32State('roam', seed);
   const rnd = o.rnd || makeRng(room.rngA), roamRnd = o.roamRnd || makeRng(room.rngB);
   const now = () => room.tick * TICK_MS;
@@ -198,11 +199,17 @@ export function createHunt(o) {
 
   // ---- start (= live skipLobby/finishBeginHunt with the paid roster fixed by the journal) ----
   function start() {
-    room.world = C.buildWorld(structuredClone(o.starmap), { seed });
+    // t2835: o.docks = payers whose raven licence the cluster proved on the K ledger (tickets.huntConfig, part of cfgHash) -> a TEMPORARY dock for THIS hunt
+    //   only (game/temp-docks.mjs: laid out last, baseline docks never move). Built once here = between hunts; nothing changes mid-hunt. No docks -> as before.
+    room.world = C.buildWorld(applyTempDocks(o.starmap, o.docks), { seed });
     room.session = o.session || (seed + '#' + room.sessionN);
     const players = o.players.slice();
     for (const [i, address] of players.entries()) {
-      const node = room.world.byAddr[address]; if (!node || !C.isRaven(room.world, address)) throw new Error('not a raven on this map: ' + address);
+      // t2835 (Lexx 00:36 12.12): a payer whose wallet is not a raven dock on this map (licence holder RVG=1/REG=1 missing from starmap-active.json) used to THROW here
+      //   -> createHunt failed on every node -> no hunt for ANY player. Now: no seat, no ship (a ship needs its own dock), listed in room.noDock; R refunds the ticket
+      //   (requireJoin sessions: refundRows counts noDock like a never-joined seat). Same result on every node (pure function of cfg.players + the map).
+      //   Sessions where every payer has a dock are byte-identical (state hash, events, rng untouched: seat index i, pool, roamer grid still use the full payer list).
+      const node = room.world.byAddr[address]; if (!node || !C.isRaven(room.world, address)) { room.noDock.add(address); note('no-dock', { a: address }); continue; }
       room.seats.set(address, { i });
       // o.requireJoin (cluster): every seat enters by its own signed {t:'_join'} (t1378 hub entry / t1328 late payer); else all present at start (bots, live-diff)
       if (o.requireJoin) room.latePaid.add(address); else room.peers.set(address, makePeer(address));

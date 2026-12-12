@@ -48,7 +48,7 @@ export function makeHuntEngine({ starmap, parity = true }) {
       const bal = new Map(res.payouts.map(p => [p.address, BigInt(Math.round(p.balance * 1e6))]));
       // t2656: from game.requireJoinFromSid (session boundary) a paid seat that never joined (still in room.latePaid at the end) gets its ticket
       //   back as an R row (hook v0.7.6: R PAY rows may pay any seat <= the session bank; no hook change). Refunds first, winners scaled into the rest.
-      if (w.refundNoJoinDrops > 0) return refundRows({ seats, latePaid: w.h.room.latePaid, balances: bal, refundDrops: w.refundNoJoinDrops, cap });
+      if (w.refundNoJoinDrops > 0) return refundRows({ seats, latePaid: new Set([...w.h.room.latePaid, ...(w.h.room.noDock || [])]), balances: bal, refundDrops: w.refundNoJoinDrops, cap });
       const rows = []; for (const s of [...seats].sort((a, b) => a.idx - b.idx)) { const d = bal.get(s.address); if (d && d > 0n) rows.push([s.idx, d]); }
       const sum = rows.reduce((a, r) => a + r[1], 0n);
       if (sum > BigInt(cap)) return rows.map(([i, d]) => [i, d * BigInt(cap) / sum]).filter(r => r[1] > 0n);

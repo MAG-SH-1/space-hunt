@@ -74,7 +74,7 @@ export class SessionManager {
   refundsList() { const out = [];
     try { for (const s of [...this.sessions.values()].sort((a, b) => b.sid - a.sid).slice(0, 5)) {
       const n = s.node, w = n && n.world; if (!w || !(w.refundNoJoinDrops > 0) || !n.result || !w.h || !w.h.room) continue;
-      const late = w.h.room.latePaid, seats = (s.cfg && s.cfg.pub && s.cfg.pub.seats) || [];
+      const late = new Set([...w.h.room.latePaid, ...(w.h.room.noDock || [])]), seats = (s.cfg && s.cfg.pub && s.cfg.pub.seats) || [];
       for (const [idx, d] of n.result.rows) { const st = seats.find(x => x.idx === idx); if (!st || !late.has(st.address)) continue;
         const ok = s.rTx && s.rTx.hash && (s.rTx.ok === true || /^tes/.test(String(s.rTx.engine_result || s.rTx.engine || '')));
         out.push({ sid: s.sid, address: st.address, drops: String(d), amountXah: Number(d) / 1e6, txHash: ok ? s.rTx.hash : null, state: s.phase === 'done' ? 'paid' : 'pending', reason: 'no-join' }); } }
@@ -416,7 +416,7 @@ export class SessionManager {
     if (s.phase === 'starting' || (s.phase === 'running' && this.isCoord())) {
       if (!s.cfg) {
         if (cur && cur.bonus === 0n && bonusAmount(v.G) > 0n) { s.phase = 'bonus'; return; }   // a node that saw no B yet waits for it
-        const c = await this.tickets.huntConfig(s.sid, { game: this.gameFor(s.sid), relayer: this.relayer.address, networkId: this.networkId }); if (c.error) { this.ev('config not ready', s.sid, c.error); return; }
+        const c = await this.tickets.huntConfig(s.sid, { game: this.gameFor(s.sid), relayer: this.relayer.address, networkId: this.networkId, mapDocks: this.mapDocks || null }); if (c.error) { this.ev('config not ready', s.sid, c.error); return; }
         s.cfg = c; this.ev('config', s.sid, c.cfgHash.slice(0, 12), 'seats', c.pub.seats.length, 'keys', Object.keys(c.pub.keys).length);
       }
       if (this.verifyLeft(s) > 0) return;   // t2283: verify window (only when verifyMs > 0)
@@ -493,7 +493,7 @@ export class SessionManager {
       const s = this.sess(m.sid);
       if (this.L().publicOnly && s.ackedTo === null && !this.LV().ok(from) && (this.ids || []).some(i => this.LV().ok(i))) { this.LS().startRefused++; return this.ev('start refused: leader not public', m.sid, 'from', from); }   // t2656
       if (s.ackedTo !== null && s.ackedTo !== from) return;   // one coordinator per session
-      if (!s.cfg) { const c = await this.tickets.huntConfig(m.sid, { game: this.gameFor(m.sid), relayer: this.relayer.address, networkId: this.networkId }); if (c.error) return this.ev('cannot verify start', m.sid, c.error); s.cfg = c; }
+      if (!s.cfg) { const c = await this.tickets.huntConfig(m.sid, { game: this.gameFor(m.sid), relayer: this.relayer.address, networkId: this.networkId, mapDocks: this.mapDocks || null }); if (c.error) return this.ev('cannot verify start', m.sid, c.error); s.cfg = c; }
       if (s.cfg.cfgHash !== m.cfgHash) { this.ev('start refused: config mismatch', m.sid, 'from', from); if (!s.node) s.cfg = null; return; }
       s.ackedTo = from; this.net.send(this.id, from, { t: 'start!', sid: m.sid, cfgHash: m.cfgHash });
       if (!s.node) this.launch(s, false);

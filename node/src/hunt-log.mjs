@@ -34,6 +34,7 @@ export function createHuntLog({ log = () => {}, id = null, now = () => Date.now(
     if (pk) return pk.until === 0 ? 'final' : 'parked(' + Math.max(0, pk.until - t) + 'ms)';
     if (room.dead && room.dead.has(a)) return 'dead';
     if (room.latePaid && room.latePaid.has(a)) return 'notJoined';
+    if (room.noDock && room.noDock.has(a)) return 'noDock';
     return 'gone';
   }
   // called by the leader gateway after every streamed entry: logs seat transitions (join, grace on/off, park, final, death, gone)

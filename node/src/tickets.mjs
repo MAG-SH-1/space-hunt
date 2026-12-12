@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto';
 import { accountIdOf, addressOfId, strOf } from './xahau.mjs';
 import { hullsAt, MAINNET_SHIP_ISSUER } from './ship-hulls.mjs';   // t2758
+import { ledgerDockProof } from './dock-proof.mjs';   // t2835
 export const BANK_NS = createHash('sha256').update('sh-evr-bank').digest('hex').toUpperCase();
 export const ST = { OPEN: 1, CLOSED: 2 };
 export const SESSION_MEMO = 'sh-evr/session';
@@ -97,7 +98,7 @@ export class XahauTickets {
     return null;
   }
   // everything a node needs to take part in a session, read on its own; cfgHash must match the leader's proposal
-  async huntConfig(sid, { minLedger = -1, game = {}, relayer, networkId = 21337 } = {}) {
+  async huntConfig(sid, { minLedger = -1, game = {}, relayer, networkId = 21337, mapDocks = null } = {}) {
     const s = await this.session(sid); if (!s) return { error: 'no session' };
     if (s.status !== ST.CLOSED) return { error: 'sales not closed', session: s };
     // t2141: rshunt has >> scanLimit (400) historical txs; a default scan from genesis never reaches this sid's K/ticket.
@@ -113,14 +114,22 @@ export class XahauTickets {
     // t2758 (settings game.nftHullsFromSid N: sessions sid >= N): owned official hulls of every seat at the K ledger -> pub.hulls (cfgHash) -> core o.hulls.
     //   RPC failure = 'config not ready' (retried next poll); a node whose answer differs refuses the start (cfgHash mismatch), as for keys.
     //   Absent / sid < N -> pub and cfgHash byte-identical to before.
+    // t2835: payers that hold a raven licence on the LEDGER but have no dock on the frozen map get one for THIS hunt: proof pinned to the K ledger (same on every
+    //   node), result in pub.docks (cfgHash). Only when mapDocks is given (cluster node), game.autoDocks !== false and at least one payer qualifies -> otherwise
+    //   pub / cfgHash are byte-identical to before. RPC trouble = 'config not ready' (retried), never a negative proof.
+    if (mapDocks && game.autoDocks !== false) {
+      const need = [...new Set(seats.map(x => x.address))].filter(a => !mapDocks.has(a)).sort(), docks = [];
+      for (const a of need) { try { if ((await ledgerDockProof(this.rpc, a, Number(close.ledgerIndex))).ok) docks.push(a); } catch (e) { return { error: 'dock proof: ' + String((e && e.message) || e).slice(0, 80) }; } }
+      if (docks.length) pub.docks = docks;
+    }
     const hullsOn = Number.isInteger(game.nftHullsFromSid) && sid >= game.nftHullsFromSid;
     if (hullsOn) { try { pub.hulls = await hullsAt(this.rpc, pub.seats.map(x => x.address), Number(close.ledgerIndex), { issuers: Array.isArray(game.shipIssuers) && game.shipIssuers.length ? game.shipIssuers : [MAINNET_SHIP_ISSUER] }); } catch (e) { return { error: 'hulls not ready: ' + String(e && e.message || e).slice(0, 60) }; } }
-    const { nftHullsFromSid: _h, shipIssuers: _i, ...gameRest } = game;
+    const { nftHullsFromSid: _h, shipIssuers: _i, autoDocks: _ad, ...gameRest } = game;
     const cfgHash = createHash('sha256').update('SHEVR-CFG1|' + JSON.stringify(pub)).digest('hex');
     const hunt = {
       sid, networkId, cfgHash, pool: this.pool, poolAddress: this.poolAddress, relayer, cap: s.bank,
       seats: pub.seats, playerKeys: Object.fromEntries(Object.entries(keys).map(([a, k]) => [a, Buffer.from(k, 'hex')])),
-      game: { sid: 'S' + sid, ledgerHash: close.ledgerHash, players: pub.seats.map(x => x.address), treasureXah: Number(s.bank) / 1e6, mode: 'hookG', ...gameRest, ...(hullsOn ? { hulls: pub.hulls } : {}) },
+      game: { sid: 'S' + sid, ledgerHash: close.ledgerHash, players: pub.seats.map(x => x.address), treasureXah: Number(s.bank) / 1e6, mode: 'hookG', ...gameRest, ...(hullsOn ? { hulls: pub.hulls } : {}), ...(pub.docks ? { docks: pub.docks } : {}) },
     };
     return { hunt, pub, cfgHash };
   }

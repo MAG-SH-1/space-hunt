@@ -13,7 +13,8 @@ const isAddr = a => typeof a === 'string' && R_ADDR.test(a);
 const s = (v, n) => typeof v === 'string' ? v.slice(0, n) : null;
 const normMsg = m => ({ id: +m.id, ch: s(m.ch, 24), a: m.a, body: s(m.body, 4000) || '', at: +m.at || 0, reply: Number.isInteger(m.reply) ? m.reply : null,
   men: Array.isArray(m.men) ? m.men.filter(isAddr).slice(0, 10) : [], kind: s(m.kind, 24), edAt: +m.edAt || 0, ec: +m.ec || 0, edBy: isAddr(m.edBy) ? m.edBy : null,
-  pinOn: !!m.pinOn, pinAt: +m.pinAt || 0, pinBy: isAddr(m.pinBy) ? m.pinBy : null, del: !!m.del, delAt: +m.delAt || 0 });
+  pinOn: !!m.pinOn, pinAt: +m.pinAt || 0, pinBy: isAddr(m.pinBy) ? m.pinBy : null, del: !!m.del, delAt: +m.delAt || 0,
+  ...(Array.isArray(m.atts) && m.atts.length ? { atts: m.atts.filter(x => typeof x === 'string' && /^[0-9a-f]{32}$/.test(x)).slice(0, 3) } : {}) });   // t2835 item 4: picture ids (comms-extras)
 export class CommsStore {
   constructor({ file = null, id = 0, seed = null, now = () => Date.now(), log = () => {}, maxMsgs = 20000 } = {}) {
     Object.assign(this, { file, id, now, log, maxMsgs });
@@ -40,6 +41,7 @@ export class CommsStore {
       else {   // merge a full record (dump)
         if (m.edAt > cur.edAt) { Object.assign(cur, { body: m.body, men: m.men, edAt: m.edAt, ec: m.ec, edBy: m.edBy }); ch = true; if (!quiet) this.emit({ t: 'edit', id: m.id }); }
         if (m.pinAt > cur.pinAt) { Object.assign(cur, { pinOn: m.pinOn, pinAt: m.pinAt, pinBy: m.pinBy }); ch = true; if (!quiet) this.emit({ t: 'pin', id: m.id }); }
+        if (m.atts && m.atts.length && !(cur.atts && cur.atts.length)) { cur.atts = m.atts; ch = true; }   // t2835: a copy that passed an older node first
         if (m.del && !cur.del) { cur.del = true; cur.delAt = m.delAt; ch = true; if (!quiet) this.emit({ t: 'del', id: m.id }); }
       }
     } else if (op.o === 'edit') { const cur = this.msgs.get(+op.id); if (cur && +op.at > cur.edAt) { Object.assign(cur, { body: s(op.body, 4000) || '', men: (op.men || []).filter(isAddr).slice(0, 10), edAt: +op.at, ec: cur.ec + 1, edBy: isAddr(op.by) ? op.by : null }); ch = true; if (!quiet) this.emit({ t: 'edit', id: cur.id, newMen: op.newMen || [], by: op.by }); } }

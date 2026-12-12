@@ -28,12 +28,14 @@ const quiet = text => {   // true = suppress this line
     e.n++; return true; }
   return false;
 };
-const log = (...a) => {
+const log = (...a0) => {
+  const a = a0.map(x => typeof x === 'string' && x.includes('token=') ? x.replace(/token=[^&\s"']+/g, 'token=***') : x);   // t2835: /watch carries ?token= (EventSource); never log it
   const noisyText = (a[0] === 'keys' || a[0] === 'ops') ? a.join(' ') : null, q = noisyText === null ? false : quiet(noisyText); if (q === true) return;
   if (q && q.sup) console.log(new Date().toISOString(), '[node]', ...a, '(+' + q.sup + ' repeats suppressed in last ' + (NOISY_WIN_MS / 60000) + ' min)');
   else console.log(new Date().toISOString(), '[node]', ...a);   // unchanged for every other line
-  if (a[0] === 'hunt-log' || a[1] === 'hunt-log') huntTee(new Date().toISOString() + ' [node] ' + a.join(' '));
+  if (a[0] === 'hunt-log' || a[1] === 'hunt-log') { huntTee(new Date().toISOString() + ' [node] ' + a.join(' ')); if (logTap) try { logTap(a); } catch {} }   // t2835 item 6: kill/death -> wallet events
 };
+let logTap = null;
 const key = loadOrCreateNodeKey(process.env.SHEVR_KEY_DIR);
 const port = Number(process.env.PORT || 36525), host = process.env.HOST || '0.0.0.0';
 // t1995: the running settings = owner cluster.json OR a majority-signed settings envelope with a higher v (cluster-settings.mjs)
@@ -118,7 +120,21 @@ if (!me) {
     rules: () => ({ ticketPriceXah: TICKET_PRICE, lobbyMs: pMgr ? pMgr.lobbyMs : (pcs.lobbyMs || 60000), verifyMs: pMgr ? pMgr.verifyMs : (pcs.verifyMs || 0), huntMs: CZ.HUNT_MS || 1500000, extractMs: CZ.EXTRACT_MS || 60000, jackpotShare: 0.2, jackpotMinPoolXah: 100, reserveXah: 10 }) });
   const dockWatch = createDockWatch({ mapDocks: () => mapDocks, idle: pIdle, log: (...a) => log('docks', ...a) });
   if (!(cluster.web && cluster.web.dockWatch === false)) dockWatch.start();
-  const playerApi = new PlayerApi({ auth: new XamanAuth({ appKey: (cluster.web && cluster.web.xamanAppKey) || undefined, shSessionKeys: (cluster.web && Array.isArray(cluster.web.shSessionKeys)) ? cluster.web.shSessionKeys : undefined, log: (...a) => log('auth', ...a) }), store: players, log: (...a) => log('players', ...a) });
+  // t2835 (captain 00:47): items 2 (one session per wallet), 4 (chat extras), 5 (ops notices: log + file only, NO mail / messages), 6 (staff analytics),
+  //   7 (dock names refresh), 8 (/api/starmap with live Vigilance) + 1/3 node routes (extras-api). Display/ops only: never part of hunt-core or the state hash.
+  const { AuthSessions } = await import('../src/auth-sessions.mjs'), { CommsExtras } = await import('../src/comms-extras.mjs'), { createOpsAlerts } = await import('../src/ops-alerts.mjs');
+  const { createDockNames } = await import('../src/dock-names.mjs'), { createExtrasApi } = await import('../src/extras-api.mjs'), { createClusterAnalytics } = await import('../src/analytics/cluster-analytics.mjs');
+  const { maintenanceState } = await import('../src/public-api.mjs'), { rankOf: cmRankOf } = await import('../src/comms-api.mjs'), { STAFF: PL_STAFF } = await import('../src/player-store.mjs');
+  const { sign: edSignSc } = await import('node:crypto');   // t2835: signed session-status proof for the Pages worker
+  const authSessions = new AuthSessions({ file: join(plDir, 'auth-sessions.json'), id: me.id, log: (...a) => log('auth-sessions', ...a) });
+  const opsAlerts = createOpsAlerts({ dir: join(plDir, 'ops'), nodeId: me.id, log: (...a) => log(...a), digestStats: () => { try { const q = pMgr && pMgr.summary(); return q ? { lastSid: q.lastSid || null, phase: q.phase } : null; } catch { return null; } } });
+  if (!(cluster.web && cluster.web.opsAlerts === false)) { opsAlerts.start(); process.once('exit', () => { try { opsAlerts.stop(); } catch {} }); }
+  const dockNames = createDockNames({ file: join(plDir, 'dock-names.json'), docks: () => [...mapDocks], registry: () => { try { return dockWatch.live().names; } catch { return new Map(); } },
+    snapshot: (() => { try { return JSON.parse(readFileSync(new URL('../src/public-api-snapshot.json', import.meta.url), 'utf8')).dockNames || null; } catch { return null; } })(),
+    profileNameOf: a => { try { const g = players.get(a); return g && g.name || null; } catch { return null; } }, log: (...a) => log('dock-names', ...a) });
+  const curSession = () => { try { const v = pMgr && pMgr.view; return v && v.lastSid && pMgr.sessions.has(v.lastSid) ? pMgr.sessions.get(v.lastSid) : null; } catch { return null; } };
+  const curRoom = () => { const s = curSession(); try { return s && s.node && s.node.world && s.node.world.h ? s.node.world.h.room : null; } catch { return null; } };
+  const playerApi = new PlayerApi({ auth: new XamanAuth({ appKey: (cluster.web && cluster.web.xamanAppKey) || undefined, shSessionKeys: (cluster.web && Array.isArray(cluster.web.shSessionKeys)) ? cluster.web.shSessionKeys : undefined, log: (...a) => log('auth', ...a) }), store: players, sessions: authSessions, dockNames, log: (...a) => log('players', ...a) });
   const leadersSync = new LeadersSync({ id: me.id, net: { tap: (...a) => net.tap(...a), send: (...a) => net.send(...a), broadcast: (...a) => net.broadcast(...a) }, leaders, maps: sessionMaps, idle: pIdle, settings: cluster.leadersSync, log: (...a) => log('leaders-sync', ...a) });
   const parityApi = createParityApi({ who: q => playerApi.who(q), maps: sessionMaps, fairPlay, txFeed, ledgerHash, ledgerIndexOf, ravenCheck: createRavenCheck({ isDock: a => mapDocks.has(a) }), leaders, dockWatch, sync: leadersSync, log: (...a) => log(...a) });
   // t2124 stage 3: chat (/api/comms/*, /ws/comms) on every node, state replicated over the mesh ('_cm')
@@ -129,7 +145,18 @@ if (!me) {
   const { AvatarStore } = await import('../src/avatar-store.mjs'), { makeAvatar } = await import('../src/avatar-codec.mjs'), { STAFF: AV_STAFF } = await import('../src/player-store.mjs');
   const avatars = cluster.web && cluster.web.avatars === false ? null : new AvatarStore({ dir: join(plDir, 'avatars'), id: me.id, staff: AV_STAFF, log: (...a) => log(...a),
     seed: (() => { try { return JSON.parse(readFileSync(new URL('../src/avatars-seed/avatars-map.json', import.meta.url), 'utf8')); } catch { return null; } })(), seedDir: (await import('node:url')).fileURLToPath(new URL('../src/avatars-seed/', import.meta.url)) });
-  const commsApi = new CommsApi({ avatars, makeAvatar: avatars ? makeAvatar : null, store: comms, tokens: new CommsTokens({ id: me.id, priv: key.priv, roster: cluster.peers.map(p => ({ id: p.id, pub: p.pub })) }), auth: playerApi.auth, players, licenses: () => playerApi.licenses(), log: (...a) => log('comms', ...a) });
+  const commsExtras = new CommsExtras({ dir: join(plDir, 'comms-extras'), id: me.id, staff: PL_STAFF, raven: a => commsApi.raven(a), pub: a => commsApi.pub(a), ls: a => (comms.cprof.get(a) || {}).ls || 0,
+    rankOf: cmRankOf, notify: (t, p) => opsAlerts.notify(t, p), log: (...a) => log('comms-extras', ...a) });
+  const commsApi = new CommsApi({ sessions: authSessions, extras: commsExtras, notify: (t, p) => opsAlerts.notify(t, p), avatars, makeAvatar: avatars ? makeAvatar : null, store: comms, tokens: new CommsTokens({ id: me.id, priv: key.priv, roster: cluster.peers.map(p => ({ id: p.id, pub: p.pub })) }), auth: playerApi.auth, players, licenses: () => playerApi.licenses(), log: (...a) => log('comms', ...a) });
+  const clusterAnalytics = cluster.web && cluster.web.analytics === false ? null : createClusterAnalytics({ dir: join(plDir, 'analytics'), sessions: authSessions, summary: () => (huntView ? huntView() : null), room: curRoom,
+    nameOf: a => { try { const g = players.get(a); return g && g.name || null; } catch { return null; } }, log: (...a) => log(...a) });
+  if (clusterAnalytics) { clusterAnalytics.start(); logTap = clusterAnalytics.tapLog; }
+  const extrasApi = createExtrasApi({ rpc: prpc, mapDocks, tempDocks: () => { const s = curSession(); return s && s.cfg && s.cfg.pub && Array.isArray(s.cfg.pub.docks) ? s.cfg.pub.docks : []; },
+    auth: playerApi.auth, sessions: authSessions, starmap: require('../game/live/3d/fixtures/starmap-active.json'), live: () => dockWatch.live(), hunt: () => (huntView ? huntView() : null),
+    web: () => cluster.web || {}, maintenance: maintenanceState, ticket: { price: TICKET_PRICE, pool: POOL, networkId: pNet, rpc: pcs.rpc || RPC }, analytics: clusterAnalytics, ops: opsAlerts, signer: { id: me.id, pubHex: key.pubHex, sign: b => edSignSc(null, b, key.priv) }, log: (...a) => log('extras', ...a) });
+  let gwRef = null;   // late binding: the gateway exists only once the session runner started
+  authSessions.on((a, keepSid, endedSid) => { let n = 0; try { if (gwRef) n += gwRef.revokeWallet(a, keepSid) || 0; } catch {} try { n += commsApi.revoke(a, keepSid) || 0; } catch {} try { n += extrasApi.watchers(a, keepSid, endedSid) || 0; } catch {}
+    log('auth-sessions', 'revoked older session(s) of', a.slice(0, 6) + '…', 'closed', n); });
   const tcp = process.env.SHEVR_TLS_CERT || me.tlsCert, tkp = process.env.SHEVR_TLS_KEY || me.tlsKey;
   const tlsPaths = tcp && tkp ? [{ cert: tcp, key: tkp }, ...HOST_TLS_PATHS] : HOST_TLS_PATHS;
   const ht = cluster.web && cluster.web.hostTls === false ? { cert: null, publicOk: false, why: 'off' } : loadHostTls({ paths: tlsPaths, host: me.host });
@@ -137,6 +164,7 @@ if (!me) {
   net = new WsNet({ id: me.id, port, host, key, peers, tls, hbMs: (cluster.timing && cluster.timing.hbMs) || 1000, log: (...a) => log(...a) });
   const origins = originList(cluster.web); net.originOk = o => originAllowed(o, origins);
   await net.listen(); health.tls = { ...net.tlsInfo, publicOk: !!ht.publicOk, why: ht.why || null };
+  authSessions.attach(net); commsExtras.attach(net); { const t = setInterval(() => { try { authSessions.tick(); } catch {} try { commsExtras.tick(); } catch {} }, 60_000); t.unref?.(); }   // t2835: '_as' + '_cx' mesh sync
   // t2656: the watcher ALWAYS runs (was: only when a host cert loaded at boot). A node that booted with EACCES / missing / self-signed files picks up
   //   the host's fixed cert by itself (setSecureContext, no restart) - checked every 60 s while not public, hourly once public. tls.diag = stat of the
   //   cert dir/files + process uid (no contents). pubOk(): this node may lead / be a player entry only with a valid CA cert for its host right now.
@@ -152,9 +180,9 @@ if (!me) {
     const path = (q.url || '/').split('?')[0]; s.setHeader('content-type', 'application/json'); s.setHeader('cache-control', 'no-store');
     if (path === '/api/settings') return s.end(JSON.stringify(settingsView(cluster, { from: settingsFrom, envelope: settingsEnv })));   // t2758: running settings, redacted
     if (path === '/peers') { if (!peersBook) { s.writeHead(503); return s.end('{"error":"peers not ready"}'); } return s.end(JSON.stringify(peersBook.envelope())); }
-    if (path.startsWith('/api/')) return void (path.startsWith('/api/comms/') ? commsApi.handle(q, s) : parityApi.handle(q, s).then(d => d || playerApi.handle(q, s))).then(done => { if (!done) handlePublicApi(q, s, { web: cluster.web, hunt: huntView, ravenStats, leaders }); },
+    if (path.startsWith('/api/')) return void extrasApi.handle(q, s).then(x => x || (path.startsWith('/api/comms/') ? commsApi.handle(q, s) : parityApi.handle(q, s).then(d => d || playerApi.handle(q, s)))).then(done => { if (!done) handlePublicApi(q, s, { web: cluster.web, hunt: huntView, ravenStats, leaders }); },
       e => { log('api error', e.message); try { if (!s.headersSent) s.writeHead(500); s.end('{"error":"internal"}'); } catch {} });   // t2120 stage 2 first, then stage 1 public reads
-    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzm', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats } }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
+    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzp', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats }, sessions: authSessions.info(), extras: extrasApi.info(), commsExtras: commsExtras.info(), ops: opsAlerts.info(), dockNames: dockNames.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
   { const { attachSettingsCatchup } = await import('../src/settings-catchup.mjs');   // t2123: a member that missed a settings broadcast gets the envelope
     health.settingsCatchup = attachSettingsCatchup({ net, myId: me.id, v: cluster.v || 0, readEnv: () => existsSync(sf) ? JSON.parse(readFileSync(sf, 'utf8')) : null, log: (...a) => log(...a) }).stats; }
   leadersSync.attach().start();   // t2300
@@ -197,6 +225,7 @@ if (!me) {
     }
     const mgr = new SessionManager({ funder, fundMs: (cluster.funder && cluster.funder.everyMs) || 60000, id: me.id, ids: peers.map(p => p.id), key, roster: peers.map(p => ({ keyIndex: p.id, pub: p.pub })), net, tickets, relayer,
       engine: makeHuntEngine({ starmap: require('../game/live/3d/fixtures/starmap-active.json') }), timing: cluster.timing || {}, game: cs.game || {}, lobbyMs: cs.lobbyMs || 60000, verifyMs: Number.isInteger(cs.verifyMs) && cs.verifyMs >= 0 && cs.verifyMs <= 120000 ? cs.verifyMs : 0, lobbyFrom: cs.lobbyFrom === 'firstTicket' ? 'firstTicket' : 'open', volleyPlanFromSid: Number.isInteger(cs.volleyPlanFromSid) && cs.volleyPlanFromSid > 0 ? cs.volleyPlanFromSid : null, ops: cs.ops || {}, lead: cs.lead || {}, pubOk: pubOkNow, tlsTo: () => (health.tls && health.tls.publicOk && health.tls.validTo) || null, autoOpen: cs.observe !== true && (cs.openSales === true || OPEN_SALES), openUntilSid: Number.isInteger(cs.openSalesUntilSid) ? cs.openSalesUntilSid : null, keyIndex: null, slotOf: () => null, rTries: 6, rWaitMs: 90_000, resendMs: 60_000, observe: cs.observe === true, pollMs: cs.pollMs || (cs.observe === true ? 5000 : 2000), networkId: cs.networkId || 21337, log: (...a) => log('session', ...a) });
+    mgr.mapDocks = mapDocks;   // t2835: docks of the frozen cluster map; payers outside it are checked for a ledger raven licence (dock-proof.mjs)
     mgr.onHuntEnd = (sid, world) => { if (world && world.h && leaders.recordHunt(sid, world.h)) log('leaders: hunt', sid, 'counted');   // t2290
       try { const ss = mgr.sessions.get(sid), cl = ss && ss.cfg && ss.cfg.pub ? ss.cfg.pub.ledgerIndex : null;   // t2300: session map (display only)
         const rec = world && world.h ? recordFromHunt(sid, world.h, { tickMs: TICK_MS, closeLedger: cl, profileNameOf: a => { try { const g = players.get(a); return g && g.name || null; } catch { return null; } } }) : null;
@@ -205,6 +234,7 @@ if (!me) {
     pMgr = mgr;
     const gw = new PlayerGateway({ mgr, net, log: (...a) => log(...a), urls: Object.fromEntries(cluster.peers.map(p => [p.id, p.playUrl || `wss://${p.host}:${p.port}/play`])) });
     mgr.presence = () => gw.presence(); mgr.urls = gw.urls;
+    gw.auth = playerApi.auth; gw.sessions = authSessions; gwRef = gw;   // t2835 item 2: /play auth frame may carry the sh-session token; revoked -> close 4011
     try { Object.defineProperty(health, 'lead', { enumerable: true, configurable: true, get: () => { try { return mgr.leadHealth(); } catch (e) { return { error: String(e.message).slice(0, 80) }; } } }); } catch {}   // t2656 /health.lead   // t2656: live player sockets per sid -> lead gossip (presence gate)
     // ledger roster -> my slot + every node's slot (by public key) + KM; refreshed every 60 s; until loaded this node signs nothing
     const { ledgerChain } = await import('../src/lease-ops.mjs'); const chainR = ledgerChain(rpc, tickets.poolAddress);

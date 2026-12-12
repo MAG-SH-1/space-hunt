@@ -95,9 +95,15 @@ export class PlayerGateway {
       const k = c.sid + '|' + c.address, a = (this.replaced.get(k) || []).filter(t => now - t < REPLACE_WIN_MS);
       if (a.length >= REPLACE_MAX) { this.stats.hb.replaceSkipped++; this.replaced.set(k, a); continue; }
       a.push(now); this.replaced.set(k, a); this.stats.hb.replaced++; this.hl.line(c.sid, 'replaced', { a: c.address, hold: !!c.hold });
-      this.players.delete(o); o.live = false; o.holding = false; try { o.ws.close(4009, 'replaced'); } catch {}
+      this.players.delete(o); o.live = false; o.holding = false; this.send(o, { t: 'revoked', reason: 'replaced' }); try { o.ws.close(4009, 'replaced'); } catch {}   // t2835 item 2: + revoked
     }
   }
+  // t2835 item 2: a newer sign-in of this wallet (auth-sessions) -> every hunt socket bound to another sign-in gets revoked (+ DO authRevoked) and closes 4011.
+  //   Sockets without a session token (older clients) are left to replaceOlder. Gateway only: a closed socket is an ordinary disconnect (hash-neutral).
+  revokeWallet(a, keepSid) { let n = 0; for (const c of [...this.players]) if (c.address === a && c.authSid && c.authSid !== keepSid) { n++; this.hl.line(c.sid, 'auth-revoked', { a });
+      this.send(c, { t: 'revoked', reason: 'session-superseded' }); this.send(c, { t: 'authRevoked', reason: 'Вход этим кошельком выполнен на другом устройстве' }); this.players.delete(c); c.live = false;
+      setTimeout(() => { try { c.ws.close(4011, 'revoked'); } catch {} }, 200); }
+    return n; }
   onConn(ws) {
     const c = { ws, nonce: randomBytes(16).toString('hex'), authed: false, seenAt: Date.now(), at0: Date.now() }; this.stats.conns++;
     ws.on('pong', () => { c.seenAt = Date.now(); });   // t2641: browsers answer ws ping frames by themselves
@@ -124,6 +130,9 @@ export class PlayerGateway {
     if (m.t === 'auth' && !c.authed) {
       const sid = Number(m.sid), keys = await this.keysFor(sid), pub = keys && keys[m.address];
       if (!pub || !edOk(Buffer.from(pub, 'hex'), playAuthMsg(sid, this.mgr.id, c.nonce, m.address), m.sig)) { this.stats.authFail++; this.hl.line(sid, 'auth-fail', { a: typeof m.address === 'string' ? m.address.slice(0, 36) : null, keys: !!keys }); this.send(c, { t: 'error', why: 'auth' }); return c.ws.close(4003, 'auth'); }
+      // t2835 item 2: optional sh-session token in the auth frame -> this socket belongs to that sign-in; an older sign-in of the wallet is closed (4011)
+      if (typeof m.session === 'string' && m.session && this.auth) { let v = null; try { v = await this.auth.verify(m.session); } catch {}
+        if (v && v.address === m.address && v.sid) { c.authSid = v.sid; if (this.sessions && this.sessions.see(v) === 'revoked') { this.stats.revoked = (this.stats.revoked || 0) + 1; this.hl.line(sid, 'auth-revoked', { a: m.address }); this.send(c, { t: 'revoked', reason: 'session-superseded' }); return c.ws.close(4011, 'revoked'); } } }
       Object.assign(c, { authed: true, sid, address: m.address, pub: Buffer.from(pub, 'hex'), fromSeq: Math.max(0, m.fromSeq | 0), view: m.feed === 'view', hold: m.hold === true }); this.stats.authOk++; this.hl.line(sid, 'auth', { a: m.address, view: m.feed === 'view', hold: m.hold === true, leaderHere: this.leaderHere(sid) });   // t2715   // t2360b: hold = warm standby link
       this.players.add(c); this.replaceOlder(c); return this.admit(c);
     }
@@ -177,10 +186,10 @@ export class PlayerGateway {
       const idl = this.idleInfo(s, h, c.address);   // t2638: node's real idle countdown (hunt time), gateway-level only: not in the core welcome, hash, core events or journal
       // t2656 (Игра t2655 (4)(5)): you.role only when the core already has the seat as a peer (= its own signed _join arrived over an authenticated
       //   socket); seat {address, role, joined} always. role: hunter | pending (paid, not joined yet) | parked | spectator. Display only, not hashed.
-      const rm = h.room, role = rm.peers.has(c.address) ? 'hunter' : rm.latePaid.has(c.address) ? 'pending' : rm.parked.has(c.address) ? 'parked' : rm.seats.has(c.address) ? 'pending' : 'spectator';
+      const rm = h.room, role = rm.peers.has(c.address) ? 'hunter' : rm.latePaid.has(c.address) ? 'pending' : rm.parked.has(c.address) ? 'parked' : rm.seats.has(c.address) ? 'pending' : rm.noDock && rm.noDock.has(c.address) ? 'no-dock' : 'spectator';   // t2835: no-dock = paid, no dock on the map (refund)
       this.hl.line(c.sid, 'admit', { a: c.address, to: 'welcome', role, tick: rm.tick, phase: rm.phase });   // t2715
       const seatInfo = { seat: { address: c.address, role, joined: role === 'hunter' }, ...(w && w.you ? { you: { ...w.you, address: w.you.address || c.address, role } } : {}) };
-      this.send(c, { ...w, ...seatInfo, ...(rs ? { roamers: RM.snap(rs, h.now()), roamRules: { grid: rs.grid || Math.round(Math.sqrt(rs.length)) } } : {}), ...(idl ? { idle: idl } : {}), sid: c.sid, node: this.mgr.id, seq: this.deliver === 'flush' ? n.journal.length : n.commitSeq, ...this.standbyOf(n) });
+      this.send(c, { ...w, ...seatInfo, docks: (s.cfg.hunt.game && s.cfg.hunt.game.docks) || [],   /* t2835: temporary docks of THIS session (game/temp-docks.mjs) */ ...(rs ? { roamers: RM.snap(rs, h.now()), roamRules: { grid: rs.grid || Math.round(Math.sqrt(rs.length)) } } : {}), ...(idl ? { idle: idl } : {}), sid: c.sid, node: this.mgr.id, seq: this.deliver === 'flush' ? n.journal.length : n.commitSeq, ...this.standbyOf(n) });
       // t2360: one-shot 'hull' (game/parity.mjs, emitted once at the peer's first tick) can be streamed before this socket is live now that
       // events go out at flush; re-send it from the peer state on every view welcome (display only: nft authority + hp/max, idempotent in main.js)
       const p = h.room.peers.get(c.address); if (p) this.send(c, { t: 'ev', seq: n.journal.length, list: [{ t: 'hull', nft: p.nft || 0, max: p.max, hp: p.hp, denied: 0 }] });

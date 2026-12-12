@@ -12,8 +12,8 @@ const SNAP = JSON.parse(readFileSync(new URL('./public-api-snapshot.json', impor
 const LICENSES = 'https://odinseyes.io/api/registry/licenses';
 const txt = v => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f<>"`]/g, '').slice(0, 128) : v;
 export class PlayerApi {
-  constructor({ auth, store, fetchImpl = globalThis.fetch, now = () => Date.now(), licTtlMs = 5 * 60_000, log = () => {} }) {
-    Object.assign(this, { auth, store, fetchImpl, now, licTtlMs, log }); this.lic = null; this.licAt = 0; this.licP = null; this.stats = { authOk: 0, authBad: 0, writes: 0, licLive: 0, licFail: 0 };
+  constructor({ auth, store, fetchImpl = globalThis.fetch, now = () => Date.now(), licTtlMs = 5 * 60_000, log = () => {}, sessions = null, dockNames = null }) {
+    Object.assign(this, { auth, store, fetchImpl, now, licTtlMs, log, sessions, dockNamesSrc: dockNames }); this.lic = null; this.licAt = 0; this.licP = null; this.stats = { authOk: 0, authBad: 0, writes: 0, licLive: 0, licFail: 0 };
   }
   async licenses() {
     if (this.lic && this.now() - this.licAt < this.licTtlMs) return this.lic;
@@ -28,11 +28,15 @@ export class PlayerApi {
     return this.licP;
   }
   dockNames() {
+    if (this.dockNamesSrc) { try { const v = this.dockNamesSrc.names(); if (v && v.names) return v; } catch (e) { this.log('dock-names', e.message); } }   // t2835 item 7: live refresh (dock-names.mjs)
     const base = SNAP.dockNames || { v: 1, names: {} }, names = { ...(base.names || {}) };
     for (const [a, n] of Object.entries(this.store.names4dock())) if (names[a]) names[a] = { name: n, src: a === 'rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN' ? 'captain' : 'game' };
     return { v: 1, at: this.now(), names };
   }
-  async who(q) { const tok = bearerOf(q); if (!tok) return null; const v = await this.auth.verify(tok); if (v) this.stats.authOk++; else this.stats.authBad++; return v; }
+  async who(q) { const tok = bearerOf(q); if (!tok) return null; const v = await this.auth.verify(tok); if (v) this.stats.authOk++; else this.stats.authBad++;
+    // t2835 item 2: a sh-session token of a wallet that signed in again elsewhere (or ended the session) is refused everywhere (q._revoked -> 401 reason)
+    if (v && this.sessions && v.via === 'sh-session' && this.sessions.see(v) === 'revoked') { q._revoked = true; this.stats.revoked = (this.stats.revoked || 0) + 1; return null; }
+    return v; }
   // -> true when answered
   async handle(q, s) {
     const u = new URL(q.url || '/', 'https://node.invalid'), p = u.pathname.replace(/\/+$/, '');
@@ -50,7 +54,7 @@ export class PlayerApi {
     const claimed = String((p === '/api/player-profile' ? (q.method === 'GET' ? u.searchParams.get('address') : body.address) : q.headers['x-hunt-address']) || '').trim();
     if (p === '/api/player-profile' && !isAddr(claimed)) return send(400, { error: 'bad-address' });
     const id = await this.who(q);
-    if (!id || id.address !== claimed) return send(401, { error: 'auth-required' });
+    if (!id || id.address !== claimed) return send(401, q._revoked ? { error: 'auth-required', reason: 'revoked' } : { error: 'auth-required' });
     const a = id.address;
     if (p === '/api/player-profile') {
       if (q.method === 'GET') return send(200, { ok: true, profile: this.store.get(a) });

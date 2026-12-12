@@ -50,7 +50,7 @@ export class XamanAuth {
       const key = this.shKeys.get(hdr.kid); if (!key) return null;
       if (!edVerify(null, Buffer.from(hs + '.' + ps), key, Buffer.from(ss, 'base64url'))) return null;
       if (p.iss !== SH_SESSION_ISS || p.aud !== SH_SESSION_AUD || !isAddr(p.sub) || !Number.isFinite(+p.exp)) return null;
-      this.stats.sh = (this.stats.sh || 0) + 1; return { address: p.sub, sid: typeof p.sid === 'string' ? p.sid : '', exp: expMs, via: 'sh-session' };
+      this.stats.sh = (this.stats.sh || 0) + 1; return { address: p.sub, sid: typeof p.sid === 'string' ? p.sid : '', exp: expMs, via: 'sh-session', aat: Number.isFinite(+p.aat) && +p.aat > 0 ? Math.floor(+p.aat) : (Number.isFinite(+p.iat) ? Math.floor(+p.iat) : 0) };   // t2835: aat = original sign-in (single-session order)
     }
     if (hdr.alg === 'RS256' && hdr.kid) {
       const k = (await this.keys()).find(x => x.kid === hdr.kid && x.kty === 'RSA');

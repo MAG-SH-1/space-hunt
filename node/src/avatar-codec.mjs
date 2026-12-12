@@ -91,3 +91,26 @@ export async function makeAvatar(buf) {
     return { out };
   } catch (e) { return { error: 'The file is damaged or not an image', code: 415, why: String(e && e.message).slice(0, 80) }; }
 }
+// t2835 item 4: chat / ticket picture -> {out:{full:Buffer, thumb:Buffer, w, h, tw, th}} | {error, code}. Always re-encoded to WebP (EXIF / GPS /
+// metadata dropped, as DO sharp did), longest side <= IMG.maxSide, thumb longest side <= IMG.thumb. Same codecs as the avatars (WASM, no native).
+export const IMG = { types: ['image/png', 'image/jpeg', 'image/webp'], maxBytes: 5 * 1024 * 1024, perMsg: 3, perDay: 10, maxSide: 1600, thumb: 360, maxPixels: 16e6 };
+const fit = (w, h, max) => { const k = Math.min(1, max / Math.max(w, h)); return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))]; };
+export async function makeImage(buf) {
+  if (!buf || !buf.length) return { error: 'Empty file', code: 400 };
+  if (buf.length > IMG.maxBytes) return { error: 'Image is larger than 5 MB', code: 413 };
+  const kind = sniffImage(buf); if (!kind) return { error: 'PNG, JPEG or WebP only', code: 415 };
+  const dm = dimsOf(buf, kind.fmt); if (!dm || !dm.w || !dm.h || dm.w * dm.h > IMG.maxPixels) return { error: 'The file is damaged or not an image', code: 415 };
+  let m; try { m = await initCodecs(); } catch (e) { return { error: 'Images are temporarily unavailable', code: 503, why: String(e && e.message).slice(0, 80) }; }
+  try {
+    let img = kind.fmt === 'png' ? m.png.decode(new Uint8Array(buf)) : kind.fmt === 'jpeg' ? m.djpeg.decode(new Uint8Array(buf), true) : m.dwebp.decode(new Uint8Array(buf));
+    if (!img || !img.width || !img.height) return { error: 'The file is damaged or not an image', code: 415 };
+    const src = new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength), out = { w: 0, h: 0, tw: 0, th: 0 };
+    for (const [k, max] of [['full', IMG.maxSide], ['thumb', IMG.thumb]]) {
+      const [W, H] = fit(img.width, img.height, max), px = W === img.width && H === img.height ? src : m.rs.resize(src, img.width, img.height, W, H, 3, true, true);
+      const r = m.enc.encode(px, W, H, ENC); if (!r) throw new Error('encode');
+      out[k] = Buffer.from(r.buffer ? new Uint8Array(r.buffer, r.byteOffset, r.byteLength) : r);
+      if (k === 'full') { out.w = W; out.h = H; } else { out.tw = W; out.th = H; }
+    }
+    return { out };
+  } catch (e) { return { error: 'The file is damaged or not an image', code: 415, why: String(e && e.message).slice(0, 80) }; }
+}
