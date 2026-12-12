@@ -66,7 +66,7 @@ export class SessionManager {
       ...(s && phase === 'lobby' && this.lobbyBase(s) != null ? { leftMs: Math.max(0, this.lobbyMs - (Date.now() - this.lobbyBase(s))) } : {}), ...(s && this.verifyLeft(s) > 0 ? { verifyLeftMs: this.verifyLeft(s) } : {}),
       ...(s ? this.timesOf(s) : { serverNow: Date.now() }), ...(Number.isFinite(hl.leftMs) ? { huntEndsAt: Date.now() + hl.leftMs } : {}) };   // t2283; t2721: absolute epoch-ms times
   }
-  gateNow(w = null) { try { return gateOf({ coord: this.coord(), selfId: this.id, ids: this.ids || [], connected: this.net.connected(), info: i => this.LV().info(i), urls: this.urls || {}, window: w }); } catch (e) { return { gate: { ok: false, code: 'leader', reason: 'gate error' }, nextLeader: null, nextLeaderUrl: null, nextLeaderPublicOk: false }; } }
+  gateNow(w = null) { try { return gateOf({ coord: this.coord(), selfId: this.id, ids: this.ids || [], connected: this.net.connected(), info: i => this.LV().info(i), urls: this.urls || {}, window: w, quorum: this.quorum }); } catch (e) { return { gate: { ok: false, code: 'leader', reason: 'gate error' }, nextLeader: null, nextLeaderUrl: null, nextLeaderPublicOk: false }; } }
   // node-side sales gate (settings lead.salesGate + publicOnly): sellable=false with the gate reason whenever cluster.gate is not ok
   // t2656 (Игра t2655 (3)): per-seat ticket refunds of paid seats that never joined (R rows, game.requireJoinFromSid sessions only).
   //   state 'pending' until the session is gone from the ledger after this node's hunt finished ('paid'); txHash = this node's own accepted R

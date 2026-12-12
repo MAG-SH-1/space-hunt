@@ -83,13 +83,15 @@ export const GATE_REASONS = Object.freeze({
   tls: 'The game server that would lead the next hunt has no public certificate. Ticket sales are paused and reopen by themselves.',
   cert: 'The game server that would lead the next hunt has a certificate about to expire. Ticket sales are paused and reopen by themselves.',
   unreach: 'The game server that would lead the next hunt is not reachable. Ticket sales are paused and reopen by themselves.',
+  'no-quorum': 'Too few game servers are online to run a hunt. Ticket sales are paused and reopen by themselves.',   // t2836 (Lexx 08:33)
 });
-export function gateOf({ coord, selfId, ids = [], connected = [], info, urls = {}, now = Date.now(), certMarginMs = 2 * 3600e3, window = null }) {
+export function gateOf({ coord, selfId, ids = [], connected = [], info, urls = {}, now = Date.now(), certMarginMs = 2 * 3600e3, window = null, quorum = 0 }) {   // t2836: quorum = max(3, M) (node-main slots), 0 = off
   const all = [...new Set([selfId, ...ids, ...connected])].filter(Number.isInteger).sort((a, b) => a - b), reach = i => i === selfId || connected.includes(i);
   const pub = all.filter(i => reach(i) && info(i).ok);
   const id = coord && Number.isInteger(coord.id) ? coord.id : null, ni = id === null ? { known: false, ok: false, to: null } : info(id);
   const base = { nextLeader: id, nextLeaderUrl: id === null ? null : (urls[id] || null), nextLeaderPublicOk: id === null ? false : ni.ok === true };
   const no = (code, reason) => ({ ...base, gate: { ok: false, code, reason: reason || GATE_REASONS[code], retryAfterMs: GATE_RETRY_MS[code] || 15000 } });
+  if (quorum > 0 && 1 + connected.filter(i => i !== selfId).length < quorum) return no('no-quorum', GATE_REASONS['no-quorum'] + ' (' + (1 + connected.filter(i => i !== selfId).length) + '/' + quorum + ' on the mesh)');   // t2836: same notion as isCoord / node-main quorum
   if (!pub.length) return no('no-entry');
   if (id === null || (coord && coord.leaderOk === false)) return no('leader');
   if (!ni.ok) return no('tls', ni.known ? null : GATE_REASONS.tls + ' (no fresh status from it)');
@@ -99,6 +101,6 @@ export function gateOf({ coord, selfId, ids = [], connected = [], info, urls = {
   return { ...base, gate: { ok: true, code: null, reason: null } };
 }
 // t2656 (Игра t2655 (1)): when to poll again after ok:false (gossip period 15 s; cert/no-entry need a host fix -> 60 s)
-export const GATE_RETRY_MS = Object.freeze({ 'no-entry': 60000, leader: 15000, tls: 30000, cert: 60000, unreach: 15000, playable: 30000 });
+export const GATE_RETRY_MS = Object.freeze({ 'no-quorum': 30000, 'no-entry': 60000, leader: 15000, tls: 30000, cert: 60000, unreach: 15000, playable: 30000 });
 // t2656 (Игра t2655 (2)): reconnect jitter window to a new leader = seats x 25 ms, 250 ms .. 4 s (same rule as the client default)
 export const spreadMsFor = seats => Math.max(250, Math.min(4000, (Number(seats) | 0) * 25));

@@ -85,7 +85,7 @@ if (!me) {
   // tlsCert / tlsKey; the key file is read by the node only, never logged or reported (health shows public cert facts only).
   // t2091 (PLAN §19.3): default = the HOST's own CA cert inside the instance (/contract/cfg/tlscert.pem + tlskey.pem), checked
   // (parses, key matches, valid now, covers me.host) and re-read hourly + on file change (setSecureContext, no restart).
-  const { loadHostTls, HostTlsWatcher, HOST_TLS_PATHS, tlsDiag } = await import('../src/host-tls.mjs');
+  const { loadHostTls, HostTlsWatcher, HOST_TLS_PATHS, tlsDiag, tlsVerify } = await import('../src/host-tls.mjs');   // t2836: + tlsVerify
   const { originAllowed, originList, applyCors } = await import('../src/web-policy.mjs');
   const { handlePublicApi, apiStats } = await import('../src/public-api.mjs');
   // t2283 (draft): /api/raven-stats — read-only account_tx over the node's own RPC client, pool = rshunt
@@ -174,17 +174,23 @@ if (!me) {
     onChange: n => { health.tls = { source: 'provided', ...n.info, publicOk: n.publicOk, why: n.why, reloadedAt: new Date().toISOString(), ...(n.publicOk ? {} : { diag: tlsDiagNow() }) }; log('host tls: publicOk', n.publicOk); } });
   if (htw) { htw.start(); if (!ht.publicOk) { const t = setInterval(() => { if (!health.tls || !health.tls.publicOk) { htw.check(); if (!health.tls.publicOk) health.tls.diag = tlsDiagNow(); } }, 60e3); t.unref?.(); } }
   const pubOkNow = () => { const t = health.tls; if (!t || t.publicOk !== true) return false; const to = Date.parse(t.validTo || ''); return !Number.isFinite(to) || to > Date.now(); };
-  let peersBook = null, huntView = null, coreView = null;
+  let peersBook = null, huntView = null, coreView = null, nodeKeys = null;   // t2836: + nodeKeys
   net.https.on('request', (q, s) => {
     if (applyCors(q, s, origins)) return;
     const path = (q.url || '/').split('?')[0]; s.setHeader('content-type', 'application/json'); s.setHeader('cache-control', 'no-store');
     if (path === '/api/settings') return s.end(JSON.stringify(settingsView(cluster, { from: settingsFrom, envelope: settingsEnv })));   // t2758: running settings, redacted
+    if (path === '/api/node-keys') { if (!nodeKeys) { s.writeHead(503); return s.end('{"error":"node-keys not ready","reason":"booting"}'); } return nodeKeys.serve(s, q.url); }   // t2836 (?since=<seq>)
     if (path === '/peers') { if (!peersBook) { s.writeHead(503); return s.end('{"error":"peers not ready"}'); } return s.end(JSON.stringify(peersBook.envelope())); }
     if (path.startsWith('/api/')) return void extrasApi.handle(q, s).then(x => x || (path.startsWith('/api/comms/') ? commsApi.handle(q, s) : parityApi.handle(q, s).then(d => d || playerApi.handle(q, s)))).then(done => { if (!done) handlePublicApi(q, s, { web: cluster.web, hunt: huntView, ravenStats, leaders }); },
       e => { log('api error', e.message); try { if (!s.headersSent) s.writeHead(500); s.end('{"error":"internal"}'); } catch {} });   // t2120 stage 2 first, then stage 1 public reads
-    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzp', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats }, sessions: authSessions.info(), extras: extrasApi.info(), commsExtras: commsExtras.info(), ops: opsAlerts.info(), dockNames: dockNames.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
+    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzq', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats }, sessions: authSessions.info(), extras: extrasApi.info(), commsExtras: commsExtras.info(), ops: opsAlerts.info(), dockNames: dockNames.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
   { const { attachSettingsCatchup } = await import('../src/settings-catchup.mjs');   // t2123: a member that missed a settings broadcast gets the envelope
     health.settingsCatchup = attachSettingsCatchup({ net, myId: me.id, v: cluster.v || 0, readEnv: () => existsSync(sf) ? JSON.parse(readFileSync(sf, 'utf8')) : null, log: (...a) => log(...a) }).stats; }
+  { const { NodeKeys } = await import('../src/node-keys.mjs');   // t2836: signed node-key record (quorum chain from genesis seq 84), GET /api/node-keys
+    const { ledgerChain: lcNK } = await import('../src/lease-ops.mjs'), { rpcClient: rcNK } = await import('../src/xahau.mjs'); const nkChain = lcNK(rcNK(RPC, { timeoutMs: 10_000 }), POOL);   // rule B anchor: read-only ledger
+    const nkRoster = async () => { const ro = await nkChain.roster(), ct = await nkChain.now(); return { keys: ro.keys.map(k => k.pubHex), M: ro.M, closeMs: (Number(ct) + 946684800) * 1000 }; };
+    nodeKeys = new NodeKeys({ net, myId: me.id, key, roster: nkRoster, settings: cluster, file: process.env.SHEVR_KEY_DIR ? process.env.SHEVR_KEY_DIR + '/node-keys.json' : null, log: (...a) => log(...a) }).start();
+    Object.defineProperty(health, 'nodeKeys', { enumerable: true, get: () => { try { return nodeKeys.status(); } catch { return null; } } }); }
   leadersSync.attach().start();   // t2300
   comms.attach(net); net.onCommsUpgrade = (q, sk, hd) => commsApi.upgrade(q, sk, hd); if (avatars) { avatars.attach(net); setInterval(() => avatars.tick(), 30_000).unref(); setTimeout(() => avatars.tick(), 9_000).unref(); setInterval(() => avatars.gc(), 3600_000).unref(); }
   setInterval(() => comms.tick(), 30_000).unref(); setTimeout(() => comms.tick(), 7_000).unref(); setInterval(() => commsApi.heartbeat(), 30_000).unref();
@@ -306,7 +312,7 @@ if (!me) {
     const evrCaps = new EvrCaps({ rpcs: evrRpcs, pool: POOL, ops: cluster.ops, isCoord: async () => !!opsRef && (await opsRef.coordId()) === me.id, file: process.env.SHEVR_KEY_DIR ? process.env.SHEVR_KEY_DIR + '/evr-spend.json' : null,
       startDelayMs: 15_000 + ((Number(me.id) || 0) % 10) * 15_000,
       everyMs: Number(cluster.ops.evrCapsEveryMs) > 60_000 ? Number(cluster.ops.evrCapsEveryMs) : 600_000, log: (...a) => log(...a) });
-    const ops = new LeaseOps({ id: me.id, key, net, peers: peersPub, chain, pool: POOL, owner: cluster.ops.owner || null, caps: evrCaps,
+    const ops = new LeaseOps({ id: me.id, key, net, peers: peersPub, chain, pool: POOL, owner: cluster.ops.owner || null, caps: evrCaps, tlsVerify: (h, p) => tlsVerify(h, p),
       secrets, hp: await hotpocketAdapter(), contractDir: process.env.SHEVR_CONTRACT_DIR || dirname(cf), payloadDir: process.env.SHEVR_PAYLOAD_DIR || null, pickHost: cluster.ops.acquire === false ? null : pickHost, picker,
       relayer: opsRelayer, networkId: (cluster.session && cluster.session.networkId) || 21337,
       settings: cluster, probe, push, idle: () => settingsIdle(), onEnvelope: env => adoptWhenIdle(env, chain).then(r => log('settings', r)), policy: { penaltyFile: process.env.SHEVR_KEY_DIR ? process.env.SHEVR_KEY_DIR + '/host-penalty.json' : null, pendingFile: process.env.SHEVR_KEY_DIR ? process.env.SHEVR_KEY_DIR + '/acq-pending.json' : null, deadFile: process.env.SHEVR_KEY_DIR ? process.env.SHEVR_KEY_DIR + '/lease-dead.json' : null, ...cluster.ops }, log: (...a) => log('ops', ...a) });

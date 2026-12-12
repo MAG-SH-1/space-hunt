@@ -8,6 +8,7 @@
 // The key is read by this process only; it is never logged or reported (info = public certificate facts only).
 import { readFileSync, existsSync, watch, statSync, accessSync, constants as fsConstants } from 'node:fs';
 import { dirname } from 'node:path';
+import { connect as tlsConnect, checkServerIdentity } from 'node:tls';   // t2836
 import { X509Certificate, createPrivateKey, createPublicKey } from 'node:crypto';
 export const HOST_TLS_PATHS = [{ cert: '/contract/cfg/tlscert.pem', key: '/contract/cfg/tlskey.pem' }];
 const pubDer = k => (k.type === 'public' ? k : createPublicKey(k)).export({ format: 'der', type: 'spki' }).toString('hex');
@@ -66,3 +67,19 @@ export class HostTlsWatcher {
   }
   stop() { clearInterval(this.timer); for (const w of this.watchers) try { w.close(); } catch {} }
 }
+// t2836 (captain 08:12 12.12 via Lexx): browser-equivalent TLS check of host:port = chain to a public CA + host name (like curl without -k).
+//   -> { ok: true|false|null, code, subject, issuer, validTo }; ok null = network error (unknown, not a TLS verdict). Public cert facts only.
+export function tlsVerify(host, port, { timeoutMs = 8000, connect = tlsConnect } = {}) {
+  return new Promise(res => { let s = null, done = false;
+    const fin = v => { if (done) return; done = true; try { s && s.destroy(); } catch {} res(v); };
+    try { s = connect({ host, port: Number(port), servername: host, rejectUnauthorized: false, ALPNProtocols: ['http/1.1'] }); } catch (e) { return fin({ ok: null, code: e.code || 'connect' }); }
+    s.setTimeout(timeoutMs, () => fin({ ok: null, code: 'timeout' }));
+    s.once('error', e => fin({ ok: null, code: e.code || 'error' }));
+    s.once('secureConnect', () => { let c = {}; try { c = s.getPeerCertificate() || {}; } catch {}
+      const info = { subject: c.subject ? c.subject.CN || null : null, issuer: c.issuer ? [c.issuer.O, c.issuer.CN].filter(Boolean).join(' ') : null, validTo: c.valid_to || null };
+      let code = s.authorized ? null : String(s.authorizationError || 'UNAUTHORIZED');
+      if (!code) { let e = null; try { e = checkServerIdentity(host, c); } catch (x) { e = x; } if (e) code = e.code || 'ERR_TLS_CERT_ALTNAME_INVALID'; }
+      fin({ ok: !code, code, ...info }); }); });
+}
+// t2836: a node's own /health says its player TLS is not public (ephemeral self-signed: host files EACCES / missing / wrong host / expired) -> reason; else null
+export function healthTlsBad(h) { const t = h && h.tls; if (!t || typeof t !== 'object' || t.publicOk !== false) return null; return 'self-signed, host cert not usable (' + String(t.why || 'publicOk false').slice(0, 80) + ')'; }

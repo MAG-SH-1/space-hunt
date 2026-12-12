@@ -19,7 +19,8 @@ import { settingsDigest, withNewPeer, verifyEnvelope, settingsWhy, peerDropWhy, 
 import { replyInfo, uploadBundle, newRequirement, EVT_KEY, hostExcluded, EXCLUDE_HOSTS } from './autolease.mjs';
 import { HARD_MAX_EVR } from '../picker/host-picker.mjs';   // t2764
 import { addressOfId, addressOfPub } from './xahau.mjs';
-import { LinkWatch } from './link-watch.mjs';   // t2247 link-stability rule
+import { LinkWatch } from './link-watch.mjs';
+import { healthTlsBad } from './host-tls.mjs';   // t2836   // t2247 link-stability rule
 import { brandOf, extendPlan, extendVerdict, AcqBudget, HostPenalty, hostFilter, degradedState, pendingTarget, standbyVerdict } from './autonomy-policy.mjs';   // t2147 autonomy
 import { withoutPeer, cleanupPolicy, acqCap, CleanupState } from './selfheal-policy.mjs';   // t2380 self-healing step 1
 export { acqCap, HARD_MAX_SPARE } from './selfheal-policy.mjs';   // t2250 tests import it from here
@@ -216,7 +217,38 @@ export class LeaseOps {
     if (doomed && !e.armed) { e.armed = true; this.acqBackoff = 0; }   // t2219: start A at once while the token is still prepaid
     return doomed; }
   doomedLids() { const p = this.policy; const out = new Set([...(this.repLow || new Map())].filter(([, e]) => e.n >= (p.doomChecks || 3) && Date.now() - e.first >= (p.doomMs ?? 600_000)).map(([l]) => l));
+    for (const [l, e] of (this.tlsLow || new Map())) if (e.armed) out.add(l);   // t2836: TLS-doomed
     for (const l of this.abandoned()) out.add(l); for (const l of this.deadLids) out.add(l); return out; }
+  // t2836 (captain 08:12 12.12 via Lexx «меняй три узла и добавь проверку сертификата в код»): a live peer whose player TLS is not browser-trusted
+  //   (host cert files unreadable -> ephemeral self-signed; tls.why EACCES / missing / wrong host / expired, or a failed browser-equivalent verify) is
+  //   DEGRADED. After tlsDoomChecks fresh reads over >= tlsDoomMs its lease is DOOMED like a low-rep lease: no more extends, host penalised (never picked
+  //   again), replaced by the normal A/S path (ceiling, blacklist, idle-gated settings adoption) when the row lapses. ONE at a time: a degraded lease is
+  //   armed only while no other doomed/dead lease is still in the table. A host that fixes its files (watcher reloads, publicOk) un-dooms it before the lapse.
+  async tlsBadOf(p) { const c = (this.tlsCache ||= new Map()), e = c.get(p.id); if (e && Date.now() - e.at < (this.policy.tlsProbeMs ?? 5 * 60_000)) return e;
+    let h = null; try { h = this.probe ? await this.probe(p.host, p.port) : null; } catch {}
+    let v; if (!h || String(h.pub || '').toUpperCase() !== String(p.pub || '').toUpperCase()) v = undefined;   // not answering = the dead path, not a TLS verdict
+    else { v = healthTlsBad(h); if (!v && this.tlsVerify) { let r = null; try { r = await this.tlsVerify(p.host, p.port); } catch {} if (r && r.ok === false) v = 'TLS verify ' + r.code; } }
+    const n = { v, at: Date.now() }; c.set(p.id, n); return n; }
+  tlsPenal(r, why, undo = false) { let a = null; try { a = addressOfId(Buffer.from(r.host20, 'hex')); } catch { return; }
+    for (let i = 0; i < 2; i++) { if (undo) this.penalty.undoLoss(a); else this.penalty.noteLoss(a, { why: 'player TLS not browser-trusted: ' + why }); } }
+  async tlsScan() { const pol = this.policy; if (!pol.autoReplace || pol.tlsDoom === false || !this.probe || !this.chain.table || !this.chain.hostDomain) return;
+    if (this.live().length < (pol.aloneMin || 3)) return;   // alone / minority: never doom anyone
+    const m = (this.tlsLow ||= new Map()), t = await this.chain.table(), lids = new Set(t.map(r => r.lid));
+    for (const l of [...m.keys()]) if (!lids.has(l)) m.delete(l);   // lapsed / gone
+    const byHost = new Map((this.settings?.peers || []).map(p => [String(p.host || '').toLowerCase(), p]));
+    for (const r of t) { const d = String(await this.domainOf(r.host20) || '').toLowerCase(), p = d ? byHost.get(d) : null; if (!p) continue;
+      const rd = await this.tlsBadOf(p); if (rd.v === undefined) continue;
+      if (!rd.v) { const e = m.get(r.lid); if (e) { if (e.armed) { this.tlsPenal(r, '', true); this.ev('TLS fixed on node ' + p.id + ' (' + d + '): lease no longer doomed, extends resume', r.lid.slice(0, 8)); } m.delete(r.lid); } continue; }
+      const e = m.get(r.lid) || { first: Date.now(), n: 0, id: p.id, host: d, seen: 0 }; if (rd.at !== e.seen) { e.n++; e.seen = rd.at; } e.why = rd.v; m.set(r.lid, e);
+      if (e.armed || e.n < (pol.tlsDoomChecks ?? 3) || Date.now() - e.first < (pol.tlsDoomMs ?? 30 * 60_000)) continue;
+      const busy = [...this.doomedLids()].find(l => l !== r.lid && lids.has(l));
+      if (busy) { if (e.waitNoted !== busy) { e.waitNoted = busy; this.ev('TLS degraded node ' + p.id + ' (' + d + ') waits: lease ' + busy.slice(0, 8) + ' is being replaced first (one at a time)'); } continue; }
+      e.armed = true; e.armedAt = Date.now(); this.acqBackoff = 0; this.tlsPenal(r, rd.v);
+      this.ev('lease DOOMED (node ' + p.id + ' ' + d + ' player TLS not browser-trusted: ' + rd.v + '): no more extends, replaced when it lapses', r.lid.slice(0, 8)); } }
+  tlsStatus() { return [...(this.tlsLow || new Map())].map(([l, e]) => ({ lid: l.slice(0, 8), node: e.id, host: e.host, why: e.why, reads: e.n, since: new Date(e.first).toISOString(), doomed: !!e.armed })); }
+  async rowOfDomain(dom) { const d0 = String(dom || '').toLowerCase(); for (const r of (this.lastTable || [])) { const d = String(r.domain || await this.domainOf(r.host20) || '').toLowerCase(); if (d && d === d0) return r; } return null; }
+  async candTlsWhy(c, h) { let why = healthTlsBad(h); if (why || !this.tlsVerify) return why;
+    let r = null; try { r = await this.tlsVerify(c.host, c.port); } catch {} return r && r.ok === true ? null : 'TLS verify ' + (r ? r.code : 'error'); }
   // t2061u: owner-listed leases to ABANDON (cluster.ops.abandonLids, LID prefixes >= 8 hex): never extended, counted as doomed -> replaced when it lapses
   abandonedOps(table = null) { const pre = (this.policy.abandonLids || []).map(x => String(x).toUpperCase()).filter(x => /^[0-9A-F]{8,64}$/.test(x)); if (!pre.length) return [];
     const lids = table ? table.map(r => r.lid) : [...(this.lastTable || [])].map(r => r.lid); return lids.filter(l => pre.some(x => String(l).toUpperCase().startsWith(x))); }
@@ -447,6 +479,8 @@ export class LeaseOps {
       if (cur.peers.some(p => p.pub.toUpperCase() === String(b.cand.pub).toUpperCase())) return { why: 'already a peer' };
       let h = null; try { h = await this.probe(b.cand.host, b.cand.port); } catch {}
       if (!h || String(h.pub).toUpperCase() !== String(b.cand.pub).toUpperCase()) return { why: 'candidate key not confirmed by my probe' };
+      if (this.policy.tlsDoom !== false) { const tb = healthTlsBad(h); if (tb) return { why: 'candidate player TLS not browser-trusted: ' + tb };   // t2836
+        if (this.tlsVerify) { let tv = null; try { tv = await this.tlsVerify(b.cand.host, b.cand.port); } catch {} if (tv && tv.ok === false) return { why: 'candidate TLS verify ' + tv.code }; } }
       const rs = await ch.roster(), table = await ch.table();
       const now = await ch.now(), liv = (this.policy && this.policy.liv) || null;
       for (const r of table) { try { r.domain = String(await ch.hostDomain?.(r.host20) || r.domain || ''); } catch {} }
@@ -507,7 +541,7 @@ export class LeaseOps {
   async noteDropped(next) { try { const gone = (this.settings?.peers || []).filter(p => !next.peers.some(q => String(q.pub).toUpperCase() === String(p.pub).toUpperCase())); if (!gone.length) return;
     const t = await this.chain.table();
     for (const p of gone) for (const r of t) { const d = String(await this.chain.hostDomain?.(r.host20) || r.domain || '').toLowerCase(); if (d && d === String(p.host).toLowerCase()) this.markDead(r.lid, 'peer removed from settings v' + next.v + ' (dead node ' + p.id + ')'); } } catch (e) { this.ev('noteDropped error', e.message); } }
-  selfhealStatus() { const cp = cleanupPolicy(this.policy); return { cleanup: cp.on, silenceH: cp.silenceMs / 3600_000, goneMin: cp.goneMs / 60_000, cooldownH: cp.cooldownMs / 3600_000, minLive: cp.minLive, lastSigned: this.cleanup.status(), spare: Number(this.policy.spare || 0), leaseRows: Number(this.policy.leaseRows || 7) }; }
+  selfhealStatus() { const cp = cleanupPolicy(this.policy); return { cleanup: cp.on, silenceH: cp.silenceMs / 3600_000, goneMin: cp.goneMs / 60_000, cooldownH: cp.cooldownMs / 3600_000, minLive: cp.minLive, lastSigned: this.cleanup.status(), spare: Number(this.policy.spare || 0), leaseRows: Number(this.policy.leaseRows || 7), tls: this.tlsStatus() }; }
   pkey(kind, b) { if (kind === 'X') return 'X:' + b.t1; return kind + ':' + (b.lid || b.host || (b.cand && b.cand.pub) || (b.drop && b.drop.pub) || b.slot) + ':' + (b.hz ?? b.epoch ?? b.v ?? b.lxp); }
   async propose(kind, b, akind = null) {
     const roster = await this.chain.roster(), k = this.pkey(kind, b);
@@ -658,6 +692,7 @@ export class LeaseOps {
     const roster = await this.chain.roster(); await this.refreshDegraded(roster);
     // t2651 H4: main coordinator (everything) and extend renewer (E + keepalive only) may be two nodes; a node that is neither does nothing
     const doMain = await this.isCoord(roster), doExt = await this.isExtCoord(roster); if (!doMain && !doExt) return [];
+    try { await this.tlsScan(); } catch (e) { this.ev('tls scan error', e.message); }   // t2836
     const now = await this.chain.now(), pol = this.policy, out = [], lxp = now + pol.lxpAheadS;
     // t2560 mini-B: a captain restore request (lease v5q 'Q''P') while the cluster is alive is cancelled by >= M node signatures (QOP C)
     if (doMain && pol.qCancel !== false && this.chain.qPending) { let qp = null; try { qp = await this.chain.qPending(); } catch (e) { this.ev('Q pending read failed', e.message); }
@@ -687,6 +722,7 @@ export class LeaseOps {
         if (this.noteRep(r.lid, low)) this.ev('lease DOOMED (host reputation ' + rep + ' < MRP ' + (pol.mrp || 200) + ')', r.lid.slice(0, 8));
         if (low) { this.ev('not extending: host reputation ' + rep + ' < MRP, the hook would reject (fee saved)', r.lid.slice(0, 8)); continue; } }
       if (this.deadLids.has(r.lid)) continue;
+      { const te = this.tlsLow && this.tlsLow.get(r.lid); if (te && te.armed) { if (te.extNoted !== r.lid) { te.extNoted = r.lid; this.ev('not extending: node ' + te.id + ' player TLS not browser-trusted (' + te.why + ')', r.lid.slice(0, 8)); } continue; } }   // t2836
       if (this.pending && (() => { try { return hexU(accountIdOf(this.pending.host)) === r.host20; } catch { return false; } })()) { if (this.noExtNoted !== r.lid) { this.noExtNoted = r.lid; this.ev('not extending yet: host has not answered our acquire', r.lid.slice(0, 8)); } continue; }   // t2228b: an extend before evnAcquireSuccess got evnExtendError (16:22, 16:25 UTC): fee only
       { const eb = (this.extBack || new Map()).get(r.lid); if (eb && eb.until > Date.now()) { const hzNow = await this.chain.prepaid(r.lid); if (hzNow === eb.hz) { if (eb.noted !== eb.until) { eb.noted = eb.until; this.ev('not extending yet: hook refused the last E (' + eb.why + '), retry after ' + new Date(eb.until).toISOString(), r.lid.slice(0, 8)); } allHz.push({ lid: r.lid, hz: hzNow }); continue; } this.extBack.delete(r.lid); } }   // t2651 H3
       const hz = await this.chain.prepaid(r.lid), hp = await this.chain.hookParams();   // t2147: early + long renew
@@ -802,6 +838,12 @@ export class LeaseOps {
           const row = (this.lastTable || []).find(r => r.domain === c.host); if (row) this.markDead(row.lid, 'new instance never answered');
           this.ev('new node did not come up in time, host penalised, replacing', c.host); continue; } }
       if (h && h.pub && h.state === 'standby' && !this.settings.peers.some(p => p.pub.toUpperCase() === String(h.pub).toUpperCase())) {
+        { const tb = pol.tlsDoom === false ? null : await this.candTlsWhy(c, h);   // t2836: a new node joins only with a browser-trusted cert
+          if (tb) { c.tlsBadAt ||= Date.now();
+            if (this.localCands.includes(c) && Date.now() - c.tlsBadAt >= (pol.tlsCandMs ?? 15 * 60_000)) { this.localCands = this.localCands.filter(x => x !== c);
+              const row = await this.rowOfDomain(c.host); if (row) this.markDead(row.lid, 'new instance player TLS not browser-trusted: ' + tb); this.ev('new node TLS not browser-trusted, host penalised, replacing', c.host, tb); }
+            else if (c.tlsNoted !== tb) { c.tlsNoted = tb; this.ev('candidate waits for a browser-trusted TLS cert (no S yet)', c.host, tb); }
+            continue; } }
         const x = await this.propose('S', { cand: { host: c.host, port: c.port, pub: String(h.pub).toUpperCase(), ...(c.ref ? { ref: c.ref } : {}) }, v: (this.settings.v || 0) + 1 }); if (x) out.push(x); break; }
       else if (this.localCands.includes(c) && !this.settings.peers.some(p => c.host && String(p.host).toLowerCase() === String(c.host).toLowerCase())) {
         const why = !h ? 'no /health' : !h.pub ? 'health has no pub' : this.settings.peers.some(p => p.pub && h.pub && p.pub.toUpperCase() === String(h.pub).toUpperCase()) ? 'pub already a peer' : ('health state ' + (h.state || 'unknown') + ' (need standby to join via S)');

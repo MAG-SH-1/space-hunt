@@ -25,13 +25,15 @@ const req = (path, { method = 'GET', headers = {} } = {}) => new Promise((res, r
 let h = null; for (let i = 0; i < 60 && !(h && h.api); i++) { await sleep(500); try { h = (await req('/health')).j; } catch {} }
 const A = h && h.api || {};
 ok('node-main boots with the zo wiring (process alive, /health.api)', exited === null && !!h && !!h.api, exited === null ? '' : logs.slice(-600));
-ok('/health api.parity.stage = t2400c5f2b4cwqehrzp', A.parity && A.parity.stage === 't2400c5f2b4cwqehrzp', A.parity && A.parity.stage);
+ok('/health api.parity.stage = t2400c5f2b4cwqehrzq', A.parity && A.parity.stage === 't2400c5f2b4cwqehrzq', A.parity && A.parity.stage);
 ok('/health: new fields sessions / extras / commsExtras / ops (mail:false) / dockNames / analytics', A.sessions && A.extras && A.commsExtras && A.ops && A.ops.mail === false && A.dockNames && 'analytics' in A, JSON.stringify(A.ops));
 const tk = await req('/api/tickets'); ok('/api/tickets answers 200 with the live tickets shape (cluster block)', tk.code === 200 && tk.j && 'live' in tk.j && tk.j.cluster && 'phase' in tk.j.cluster, tk.d.slice(0, 160));
 const sm = await req('/api/starmap'); ok('/api/starmap answers the frozen map (nodes) + vigAt', sm.code === 200 && sm.j && Array.isArray(sm.j.nodes) && sm.j.nodes.length > 0 && 'vigAt' in sm.j, String(sm.code));
 const pd = await req('/api/player-dock?address=rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN'); ok('/api/player-dock without a session -> 401 auth-required (not a crash)', pd.code === 401 && pd.j && pd.j.error === 'auth-required', pd.d.slice(0, 100));
 const rc = await req('/api/raven-check?address=rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN'); ok('/api/raven-check -> 200 dock info', rc.code === 200 && rc.j && rc.j.address === 'rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN' && 'dock' in rc.j, rc.d.slice(0, 160));
 const an = await req('/api/admin-analytics/capability', { headers: { 'x-hunt-address': 'rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN', 'x-hunt-sid': 'abc' } }); ok('/api/admin-analytics: x-hunt-* headers alone -> 401 (staff bearer only)', an.code === 401, an.d.slice(0, 100));
+const nk = await req('/api/node-keys'); ok('t2836 /api/node-keys wired: settings v3 < genesis 84 -> 503 booting (no crash)', nk.code === 503 && nk.j && nk.j.reason === 'booting', nk.d.slice(0, 100));
+ok('t2836 /health.nodeKeys status present', h.nodeKeys && h.nodeKeys.seq === 3, JSON.stringify(h.nodeKeys));
 const oa = await req('/api/ops-alerts'); ok('/api/ops-alerts without a session -> 401', oa.code === 401, oa.d.slice(0, 100));
 const ci = await req('/api/comms/info'); ok('/api/comms/info answers (chat + extras wired)', ci.code === 200 && ci.j && ci.j.ok === true, ci.d.slice(0, 120));
 ok('no wiring error in the log', !/session runner failed|api error|TypeError|ReferenceError/.test(logs), (logs.match(/.*(failed|Error).*/) || [''])[0].slice(0, 200));
