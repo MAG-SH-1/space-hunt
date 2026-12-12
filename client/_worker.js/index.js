@@ -139,23 +139,20 @@ var bearer = /* @__PURE__ */ __name((req) => {
 //   Rules, in this order:
 //     no proof, header x-sh-session-check: unavailable (no node had the route or none answered: rollout / all nodes down) -> issue (fail-open)
 //     no proof otherwise                                  -> refuse 'proof-required'
-//     proof.pub not in NODE_KEYS (a replaced / new node)  -> issue (same as "no node answered"), logged
+//     proof.pub not in the effective keys: a VALID record newer than the seed (seq > 84) is held -> refuse 'unknown-node-key' (t2802 v5 strict, Lexx);
+//       seed alone, or the record expired / bad / seq 84   -> issue (same as "no node answered"), logged
 //     proof.pub known, signature / node id wrong          -> refuse 'bad-proof'
 //     status revoked | ended, or address / sid differ from the old token -> refuse 'session-revoked'
 //     ts older than 60 s or more than 5 s in the future   -> refuse 'stale-proof'
 //     status current                                      -> issue
-//   The ONLY place the node public keys live (settings v84 peers[].pub; update here when a node is replaced).
-var NODE_KEYS = [
-  { id: 20, pub: "ED686FBF486C7D2F7FC52A8782A15E1C5D60E5EA75106DC9C5BF4DDD9F838BDBE2" },
-  { id: 21, pub: "ED2527E2BDFD1960304277E5EDF04383D2BE939EB479CC953CD462C333373A551A" },
-  { id: 23, pub: "EDEE61F45EB09191EA1301905E71DDCD93544AF75FF68A0515F9F2905E5B1EF7B5" },
-  { id: 24, pub: "EDC80B7340005594FBF719F6A79F7135E29AFD225D11F4D89CA9C4F785C55B2B37" },
-  { id: 27, pub: "ED579C8CDB4A5E62F06348BE5EC6136764C5B42819F4138D2EAAB3DB68412A1D66" },
-  { id: 28, pub: "EDF2FB7B190D927E3FABB5FE5900A66079AFA0A46EBF3A99460E4790283B9828A0" },
-  { id: 29, pub: "ED6686DCEFDA292B97A57592635AF9B93842E8CAE6B57BE84182B1C03F0E6053C8" },
-  { id: 30, pub: "EDD6784A94D177E9DC84BADB63BE145C55AC7CF81977553F768E6E529BEEB3DDA3" },
-  { id: 31, pub: "ED76408545E1936ECD8245EE17DFA136AE3EE965D2D1644C63661FB6EF10FF9837" },
-];
+//   The node public keys: node-keys.mjs (SEED = settings v84, the root of trust) + the signed record the browser passes in x-sh-node-keys
+//   (base64url JSON = the GET /api/node-keys body incl. chain). verifyRecord checks the quorum chain from the seed; any failure -> the seed alone.
+//   Rule B (ledger anchor): a record that fails the chain is still accepted when >= max(1, M) keys of the rshunt hook roster (read from public Xahau RPC by node-keys.mjs,
+//   only then) signed it; if the RPC fails or the ledger is stale, B fails -> seed. B judges a link against TODAY's roster (current-state only).
+//   The worker is stateless: a record is covered by the chain (> half of the previous record's nodes) and its validUntil (ts + 72 h); it does NOT stop an
+//   older, still-valid record from being replayed inside its own validity window (the browser refuses lower (seq,ts)).
+import { SEED, verifyRecord, keysOf, makeAnchor } from "./node-keys.mjs";
+var anchorReader = makeAnchor();   // rule B (ledger anchor): public Xahau JSON-RPC reads, only when a record fails the quorum chain; memo <= 60 s
 var PROOF_MAX_AGE_MS = 60e3, PROOF_SKEW_MS = 5e3, SESSCHK = "SHEVR-SESSCHK1";
 var hexBytes = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16));
 async function sessionCurrent(env, request, who) {
@@ -163,7 +160,14 @@ async function sessionCurrent(env, request, who) {
   if (!raw) return request.headers.get("x-sh-session-check") === "unavailable" ? { ok: true, via: "unavailable" } : { ok: false, reason: "proof-required" };
   let p = null; try { p = raw.length <= 1500 ? JSON.parse(raw) : null; } catch {}
   if (!p || typeof p !== "object" || typeof p.m !== "string" || typeof p.pub !== "string" || typeof p.sig !== "string" || p.m.length > 400) return { ok: false, reason: "bad-proof" };
-  const pub = p.pub.toUpperCase(), known = NODE_KEYS.find((k) => k.pub === pub);
+  let keys = SEED.nodes, strict = false; const nk = request.headers.get("x-sh-node-keys");
+  if (nk) {
+    let rec = null; try { rec = nk.length <= 16000 ? JSON.parse(new TextDecoder().decode(unb64u(nk))) : null; } catch {}
+    const v = rec ? await verifyRecord(rec, { anchor: anchorReader }) : { ok: false, why: "bad-header" };
+    if (v.ok) { keys = keysOf(v); strict = v.seq > SEED.seq; } else { try { console.warn("[session-check] node-keys record rejected (" + v.why + (v.anchorWhy ? ", ledger anchor: " + v.anchorWhy : "") + "): the seed keys apply"); } catch {} }
+  }
+  const pub = p.pub.toUpperCase(), known = keys.find((k) => k.pub === pub);
+  if (!known && strict) return { ok: false, reason: "unknown-node-key" };
   if (!known) { try { console.warn("[session-check] proof signed by an unknown node key (" + String(p.node).slice(0, 8) + " " + pub.slice(0, 10) + "): no verdict, issuing"); } catch {} return { ok: true, via: "unknown-key" }; }
   const f = p.m.split("|");
   let good = false;
@@ -782,7 +786,7 @@ __name(createMintPriceGate, "createMintPriceGate");
 
 // _lib/mint.js
 var RPC = "https://xahau.network";
-var CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "authorization, x-hunt-sid, x-mint-prev-uuid, x-xaman-user-token, x-sh-session-proof, x-sh-session-check" };
+var CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "authorization, x-hunt-sid, x-mint-prev-uuid, x-xaman-user-token, x-sh-session-proof, x-sh-session-check, x-sh-node-keys" };
 var mintInstruction = /* @__PURE__ */ __name((lang, xah = SHIP_MINT_XAH) => lang === "ru" ? `\u041C\u0438\u043D\u0442 NFT \u043A\u043E\u0440\u0430\u0431\u043B\u044F Space Hunt \xB7 ${xah} XAH \xB7 \u0445\u0443\u043A \u0441\u043C\u0438\u043D\u0442\u0438\u0442 \u043A\u043E\u0440\u0430\u0431\u043B\u044C \u0441\u043B\u0443\u0447\u0430\u0439\u043D\u043E\u0439 \u0440\u0435\u0434\u043A\u043E\u0441\u0442\u0438` : `Mint a Space Hunt NFT ship \xB7 ${xah} XAH \xB7 random-rarity ship minted by the Hook`, "mintInstruction");
 var MINT_INSTRUCTION = { en: mintInstruction("en"), ru: mintInstruction("ru") };
 function buildShipMintPayload({ account, drops }) {

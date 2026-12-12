@@ -155,6 +155,16 @@
       return next();
     });
   }
+  // t2802 v5 strict: the QR module asks ONE named node for its session proof when the Function refused another node's proof (sh-xaman-qr sessionFetch)
+  nodeFetch.bases = function () { return S.ready.then(function () { return live().map(function (n) { return n.base; }); }); };
+  nodeFetch.at = function (base, path, init) {
+    return S.ready.then(function () {
+      var opts = Object.assign({}, init || {}); delete opts.credentials; opts.mode = 'cors';
+      var hd = new Headers(opts.headers || {}), tok = S.pkce && S.pkce.bearer ? S.pkce.bearer() : null;
+      if (tok && !hd.get('authorization')) hd.set('authorization', 'Bearer ' + tok); opts.headers = hd;
+      return NativeFetch(base + path, opts);
+    });
+  };
   // WebSocket look-alike that opens the real socket once a node is known (and on failure of the first try, the next node)
   function DeferredSocket(path, protocols, maker) {
     var self = this; self.readyState = 0; self.url = path; self.protocol = ''; self.binaryType = 'blob'; self.bufferedAmount = 0;
@@ -207,8 +217,10 @@
     if (tok && !h.get('authorization')) h.set('authorization', 'Bearer ' + tok); if (ut && !h.get('x-xaman-user-token')) h.set('x-xaman-user-token', ut);
     var lp = q && q.licenceProof ? q.licenceProof() : null; if (lp && !h.get('x-sh-licence-proof')) h.set('x-sh-licence-proof', lp);   // t2802 v2: 24 h licence proof (used only when the ledger is unreadable)
     // t2802 v4: a new ticket / mint payload carries the node's signed session verdict (sh-xaman-qr sessionCheck); the Function cannot reach the nodes
-    var pth = String(path).split('?')[0], need = String(o.method || 'GET').toUpperCase() === 'POST' && (pth === '/api/xaman-pay/ticket' || pth === '/api/ship-mint') && q && q.sessionCheck;
-    return Promise.resolve(need ? q.sessionCheck() : null).then(function (sc) { if (sc) for (var k in sc) if (!h.get(k)) h.set(k, sc[k]); o.headers = h; return NativeFetch(path, o); });
+    var pth = String(path).split('?')[0], need = String(o.method || 'GET').toUpperCase() === 'POST' && (pth === '/api/xaman-pay/ticket' || pth === '/api/ship-mint') && q && q.sessionFetch;
+    if (!need) { o.headers = h; return NativeFetch(path, o); }
+    // t2802 v5 strict: sessionFetch adds the headers and, on 401 unknown-node-key, retries once per other node with that node's proof
+    return q.sessionFetch(function (sc) { var hh = new Headers(h); for (var k in sc) if (!hh.get(k)) hh.set(k, sc[k]); return NativeFetch(path, Object.assign({}, o, { headers: hh })); });
   }
   function ShimES(url, cfg) {
     var r = route(url);
@@ -267,7 +279,7 @@
         NativeFetch(base + 'sh-roster.seed.json').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })])
         .then(function (a) {
           var cfg = a[0], D = a[1];
-          import(base + 'sh-xaman-qr.js?v=t2320-t2330-t2320-xaman-v1-t2350-finish-smooth-v1-t2716u-refresh-v1-t2802v4').then(function (m) { api.setPkce(m.makeQr({ fetchImpl: NativeFetch, nodeFetch: nodeFetch, nodeEventSource: function (p) { return new DeferredES(p); } })); }).catch(function () { api.setPkce(null); });   // t2320: QR sign-in (DO flow), no PKCE
+          import(base + 'sh-xaman-qr.js?v=t2320-t2330-t2320-xaman-v1-t2350-finish-smooth-v1-t2716u-refresh-v1-t2802v5').then(function (m) { api.setPkce(m.makeQr({ fetchImpl: NativeFetch, nodeFetch: nodeFetch, nodeEventSource: function (p) { return new DeferredES(p); } })); }).catch(function () { api.setPkce(null); });   // t2320: QR sign-in (DO flow), no PKCE
           return D.discover({ fetchImpl: NativeFetch, seed: a[2], rosterSeed: a[3], ns: cfg.bankNs, rpcs: cfg.rpcs, storage: root.localStorage });
         })
         .then(function (res) { root.SH_DISCOVERY = { from: res.from, sv: res.sv, trace: res.trace, nodes: res.nodes.map(function (n) { return { id: n.id, base: n.base, up: n.up, ms: n.ms, publicOk: n.publicOk }; }) }; api.setNodes(res.nodes, res); return res; })
