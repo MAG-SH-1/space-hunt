@@ -13,6 +13,8 @@ const enc = new TextEncoder();
 const hexOf = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 // t2350: sids the player finished (dock exit / "finish hunt" leave final, or the gateway said 'finished'); kept per tab session, newest 8
 const FIN_KEY = 'hunt.finishedSids';
+// t2802 item 2: the sh-session token rides in the hunt auth frame (optional field 'session'; nodes before cwqehrzo ignore it)
+function sessionToken() { try { const p = globalThis.SHBoot && globalThis.SHBoot.state && globalThis.SHBoot.state.pkce; const t = p && p.bearer ? p.bearer() : null; return typeof t === 'string' && t.length < 4096 ? t : undefined; } catch { return undefined; } }
 export function loadFinished(st = globalThis.sessionStorage) { try { return new Set((JSON.parse(st.getItem(FIN_KEY) || '[]') || []).map(Number).filter(Boolean)); } catch { return new Set(); } }
 export function markFinished(sid, st = globalThis.sessionStorage) { const n = Number(sid); if (!n) return; const s = loadFinished(st); s.add(n); try { st.setItem(FIN_KEY, JSON.stringify([...s].slice(-8))); } catch {} }
 const CONTROL = new Set(['join', 'leave', 'ticket-request', 'pay-next', 'spectate']);
@@ -75,7 +77,7 @@ export class ClusterSocket {
     clearInterval(this.dog); this.dog = setInterval(() => { if (mine() && Date.now() - this.lastMsg > (this.live ? this.liveSilentMs : this.silentMs)) { const was = this.live; this.ws = null; this.live = false; const p0 = this.pendingLeader; if (p0 && p0.url === url && !p0.got) this.leaderFailed(p0); try { ws.close(); } catch {} this.lost(was); } }, 250);   // half-open link / dead node
     const pl = this.pendingLeader && this.pendingLeader.url === url ? this.pendingLeader : null;   // t2655: this socket follows a redirect
     ws.onmessage = ev => { this.lastMsg = Date.now(); if (this.live) { const hs = this.leaderHealth; (hs.ok || (hs.ok = new Map())).set(url, this.lastMsg); } if (pl && !pl.got) { pl.got = true; markLeaderOk(url, this.leaderHealth); } if (mine()) this.onNode(JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data))).catch(() => {}); };
-    ws.onclose = () => { if (pl && !pl.got) this.leaderFailed(pl); if (!mine()) return; const was = this.live; this.ws = null; this.live = false; if (!this.closed) this.lost(was); };
+    ws.onclose = ev => { if (pl && !pl.got) this.leaderFailed(pl); if (!mine()) return; if (ev && ev.code === 4011) this.revoked({ t: 'revoked', reason: 'session-superseded' }); const was = this.live; this.ws = null; this.live = false; if (!this.closed) this.lost(was); };
     ws.onerror = () => {};
   }
   lost(wasLive) {   // t2360c: a live hunt link died -> wait for the warm standby link's welcome, else reconnect fast (standby node first)
@@ -91,7 +93,7 @@ export class ClusterSocket {
     this.dropHold(); let ws; try { ws = new this.WebSocketImpl(sb.url); } catch { return; }
     const h = this.hold = { ws, url: sb.url, node: sb.node, ready: false }, mine = () => this.hold === h;
     ws.onmessage = ev => { if (!mine()) return; let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); } catch { return; } this.onHold(h, m).catch(() => {}); };
-    ws.onclose = () => { if (!mine()) return; this.hold = null; if (this.live && !this.closed) setTimeout(() => this.live && this.standby && this.openHold(this.standby), 2000); };
+    ws.onclose = ev => { if (!mine()) return; if (ev && ev.code === 4011) this.revoked({ t: 'revoked', reason: 'session-superseded' }); this.hold = null; if (this.live && !this.closed) setTimeout(() => this.live && this.standby && this.openHold(this.standby), 2000); };
     ws.onerror = () => {};
   }
   leaderFailed(pl) {   // t2655: the redirect target closed before any message (TLS refused / down)
@@ -100,10 +102,22 @@ export class ClusterSocket {
     if (r && r.fails >= LEADER_BAD_AFTER) this.status('leader-unreachable', { leader: pl.leader, url: pl.url, fails: r.fails });
   }
 
+  // t2802 item 2 (CONTRACTS §2): the node revoked this sign-in (newer sign-in of the wallet) -> no reconnect, the page is told once
+  //   (main.js 'kicked' + event 'sh-session-revoked' for sh-xaman-qr.js, the session owner). {t:'revoked', reason:'replaced'} = this
+  //   socket was replaced by a newer socket of the same sid (4009, as before): nothing to do here.
+  revoked(m) {
+    if (m.t === 'revoked' && m.reason !== 'session-superseded') return;
+    if (this.revokedOnce) return; this.revokedOnce = true;
+    this.closed = true; clearInterval(this.dog); this.dropHold(); this.status('revoked', {});
+    try { globalThis.dispatchEvent && globalThis.dispatchEvent(new CustomEvent('sh-session-revoked', { detail: { reason: 'superseded' } })); } catch {}
+    const reason = (globalThis.SpaceHuntI18n && globalThis.SpaceHuntI18n.t && globalThis.SpaceHuntI18n.t('auth.loss.elsewhere')) || 'Signed in elsewhere.';
+    this.onmessage && this.onmessage({ data: JSON.stringify({ t: 'kicked', reason }) });
+  }
   dropHold() { const h = this.hold; this.hold = null; clearTimeout(this.holdT); if (h) try { h.ws.onclose = null; h.ws.close(); } catch {} }
   async onHold(h, m) {
-    if (m.t === 'hello') { const sig = await this.key.sign(enc.encode(`SHEVR-PLAY1|${this.sid}|${m.node}|${m.nonce}|${this.address}`)); try { h.ws.send(JSON.stringify({ t: 'auth', sid: this.sid, address: this.address, fromSeq: this.feedSeq, feed: 'view', hold: true, sig })); } catch {} return; }
+    if (m.t === 'hello') { const sig = await this.key.sign(enc.encode(`SHEVR-PLAY1|${this.sid}|${m.node}|${m.nonce}|${this.address}`)); try { h.ws.send(JSON.stringify({ t: 'auth', sid: this.sid, address: this.address, fromSeq: this.feedSeq, feed: 'view', hold: true, sig, session: sessionToken() })); } catch {} return; }
     if (m.t === 'hold') { h.ready = true; return; }
+    if (m.t === 'revoked' || m.t === 'authRevoked') return this.revoked(m);   // t2802 item 2: standby link too
     if (m.t === 'welcome') {   // this node became the leader: promote the standby link to primary, drop the old one
       const old = this.ws; this.hold = null; clearTimeout(this.holdT); this.stats.promoted = (this.stats.promoted || 0) + 1;
       this.attach(h.ws, h.url); if (old && old !== h.ws) try { old.onclose = null; old.close(); } catch {}
@@ -128,10 +142,11 @@ export class ClusterSocket {
       if (!sid) { this.status('lobby', { waiting: 'session' }); setTimeout(() => this.ws && this.ws.close(), 3000); return; }
       this.sid = sid;
       const sig = await this.key.sign(enc.encode(`SHEVR-PLAY1|${sid}|${m.node}|${m.nonce}|${this.address}`));
-      this.raw({ t: 'auth', sid, address: this.address, fromSeq: this.feedSeq, feed: 'view', sig });
+      this.raw({ t: 'auth', sid, address: this.address, fromSeq: this.feedSeq, feed: 'view', sig, session: sessionToken() });
       return;
     }
     if (m.t === 'error' && m.why === 'auth') { this.status('auth-failed', {}); return; }
+    if (m.t === 'revoked' || m.t === 'authRevoked') return this.revoked(m);   // t2802 item 2
     if (m.t === 'redirect') { this.stats.redirects++; this.status('leader-changed', { leader: m.leader }); const w = this.ws; this.ws = null; try { w.close(); } catch {}
       if (!m.url) return this.later();
       // t2655: a leader URL this tab could not open recently is not followed again (no hammering a dead / TLS-refused leader): re-resolve

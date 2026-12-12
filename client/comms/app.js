@@ -14,6 +14,12 @@ const lastSeen = {};   // ch → максимальный id, показанны
 const chInfo = id => INFO.channels.find(c => c.id === id) || null;
 const HIDDEN_CH = new Set(['trophies', 'ships']); // t1531: hide unused COMMS sections; server channels unchanged
 const chHidden = id => HIDDEN_CH.has(id);
+// t2802 item 4: chat extras (reports, mute, slow mode, ideas, tickets, images; CONTRACTS §4) only where the node serves them.
+//   One switch: /api/comms/info extras:true (cwqehrzo). Nodes before it send no flag -> off -> no buttons that answer 501.
+const extrasOn = info => !!(info && info.extras === true);
+// t2802 v2: tickets show as #ST-<id> (node 'no'; ids are long, shown whole)
+const ticketNo = t => (t && typeof t.no === 'string' && t.no) ? t.no : '#ST-' + String(t && t.id != null ? t.id : '?');
+const imagesOn = info => !!(extrasOn(info) && info.img && info.img.enabled === true);
 
 // t1255u: channel / action icons (SVG). Rank glyphs + reaction emoji unchanged.
 const canEditMsg = m => !!(ME && m && !m.deleted && !m.kind && m.from && m.from.address === ME.address && (ME.staff || (Date.now() - m.at) <= ((INFO && INFO.editWindowMs) || 86400000)));
@@ -375,10 +381,10 @@ function open(ch) {
   setChTitle(c); $('chDesc').textContent = L(c.desc);
   $('vChat').hidden = c.kind !== 'chat'; $('vIdeas').hidden = ch !== 'ideas'; $('vTickets').hidden = ch !== 'tickets';
   const tools = $('chTools'); tools.textContent = '';
-  if (ME.staff) { const rb = icLabeled('btn sm ghost' + (REPORTS ? ' warn' : ''), 'report', String(REPORTS), T('chat.reportsTitle'), openReports, 18); rb.id = 'repBtn'; tools.append(rb); }
+  if (ME.staff && extrasOn(INFO)) { const rb = icLabeled('btn sm ghost' + (REPORTS ? ' warn' : ''), 'report', String(REPORTS), T('chat.reportsTitle'), openReports, 18); rb.id = 'repBtn'; tools.append(rb); }
   if (c.kind === 'chat') {
     if (c.faq) tools.append(icLabeled('btn sm', 'faq', T('faq.menu'), T('faq.menu-aria'), openFaq, 18));
-    if (ME.staff) {
+    if (ME.staff && extrasOn(INFO)) {
       const sel = el('select', 'btn sm ghost'); sel.title = T('chat.slowTitle'); sel.setAttribute('aria-label', T('chat.slowTitle'));
       for (const s of [0, 5, 10, 30, 60, 300]) { const o = el('option', null, s ? '🐢 ' + T('chat.slowSec', { p0: s }) : '🐢 ' + T('chat.slowOff')); o.value = s; sel.append(o); }
       sel.value = String([0, 5, 10, 30, 60, 300].includes(c.slow || 0) ? c.slow || 0 : 0);
@@ -403,7 +409,7 @@ function applyPerms() {
   const c = chInfo(CH) || chInfo('general');
   const w = canWrite(c); $('composer').hidden = !w; $('roNote').hidden = w;
   $('roNote').textContent = ME.mutedUntil ? T("m1550", { p0: (tm(ME.mutedUntil)) }) : c.write === 'staff' ? T('chat.roNews') : T('m1170');
-  $('attBtn').hidden = !(c.images && INFO.img && INFO.img.enabled !== false);
+  $('attBtn').hidden = !(c.images && imagesOn(INFO));
   $('slowNote').hidden = !(c.slow > 2 && !ME.staff); if (c.slow > 2) { const sn = $('slowNote'); sn.textContent = ''; sn.append(icEl('slow', 18), document.createTextNode(' ' + T('chat.slowNote', { p0: c.slow }))); }
   $('inp').placeholder = c.id === 'general' ? T('m1179') : c.images && !matchMedia('(pointer:coarse)').matches ? T('chat.phImg') : T('chat.ph');
   $('ideaForm').hidden = !ME.canPost; $('ideaRo').hidden = ME.canPost;
@@ -446,11 +452,11 @@ function msgNode(m) {
   if (ME.canPost || ME.staff) { const rb = icBtn('ac acReact', 'react', T('chat.react'), null); rb.onclick = ev => { ev.stopPropagation(); pickEmoji(m, d, rb); }; acts.append(rb); }
   if (canEditMsg(m)) acts.append(icBtn('ac', 'edit', T('chat.edit'), () => startEdit(m, d)));
   if (ME.staff && m.editCount) acts.append(icBtn('ac', 'history', T('chat.editHistory'), () => showEditHistory(m.id, false)));
-  if (m.from.address !== ME.address) acts.append(icBtn('ac', 'report', T('chat.report'), () => reportMsg(m)));
+  if (m.from.address !== ME.address && extrasOn(INFO)) acts.append(icBtn('ac', 'report', T('chat.report'), () => reportMsg(m)));
   if (ME.staff) {
     acts.append(icBtn('ac', m.pinned ? 'unpin' : 'pin', m.pinned ? T('chat.unpin') : T('chat.pin'), async () => { try { await api('/pin', { method: 'POST', body: { id: m.id, on: !m.pinned } }); } catch (e) { toast(e.message, true); } }));
     // t1263u: экипаж удаляет любое сообщение (в т.ч. чужие / с картинками) — на PC и mobile
-    acts.append(icBtn('ac mod', 'delete', T("m1109"), async () => { if (!confirm(T("m1110"))) return; try { await api('/mod/delete', { method: 'POST', body: { id: m.id } }); } catch (e) { toast(e.message, true); } }));
+    acts.append(icBtn('ac mod', 'delete', T("m1109"), async () => { if (!confirm(T("m1110"))) return; try { await api('/mod/delete?id=' + encodeURIComponent(m.id), { method: 'POST', body: {} }); } catch (e) { toast(e.message, true); } }));
   }
   meta.append(acts); d.append(meta);
   if (m.reply) {
@@ -606,7 +612,7 @@ function addMsg(m) {
 }
 async function reportMsg(m) {
   const reason = prompt(T('chat.reportAsk'), ''); if (reason === null) return;
-  try { const j = await api('/report', { method: 'POST', body: { id: m.id, reason } }); toast(j.already ? T('chat.reportAlready') : T('chat.reportSent')); } catch (e) { toast(e.message, true); }
+  try { const j = await api('/report?id=' + encodeURIComponent(m.id), { method: 'POST', body: { reason } }); toast(j.already ? T('chat.reportAlready') : T('chat.reportSent')); } catch (e) { toast(e.message, true); }
 }
 
 // ---- жалобы (экипаж) ----
@@ -621,7 +627,7 @@ async function openReports() {
     if (r.m) { const mm = el('div', 'msg'); const mt = el('div', 'meta'); mt.append(whoBtn(r.m.from), el('time', null, tm(r.m.at))); mm.append(mt); const bb = el('div', 'body'); if (r.m.deleted) bb.append(el('i', 'dim', T('chat.replyDeleted'))); else if (r.m.kind === 'auto_unload') bb.append('🏆 ' + T('chat.autoUnload', { p0: r.m.body })); else bb.append(richText(r.m.body || '')); mm.append(bb); if (r.m.atts && r.m.atts.length) mm.append(attGrid(r.m.atts)); it.append(mm); }
     for (const x of r.by) { const l = el('div', 'repBy'); l.append(userEl('span', 'nm', x.from.name), ': ', userEl('span', null, x.reason || '—')); it.append(l); }
     const row = el('div', 'staffRow');
-    const act = a => async () => { try { await api('/mod/report', { method: 'POST', body: { id: r.msgId, action: a } }); openReports(); } catch (e) { toast(e.message, true); } };
+    const act = a => async () => { try { await api('/mod/report?id=' + encodeURIComponent(r.msgId), { method: 'POST', body: { action: a } }); openReports(); } catch (e) { toast(e.message, true); } };
     if (r.m && !r.m.deleted) row.append(btn('btn sm warn', T('chat.reportDelete'), null, act('delete')));
     row.append(btn('btn sm ghost', T('chat.reportDismiss'), null, act('dismiss')));
     it.append(row); box.append(it);
@@ -650,14 +656,14 @@ function ideaNode(i) {
   const d = el('div', 'idea'); d.dataset.id = i.id;
   const v = el('button', 'vote' + (i.mine ? ' on' : '')); v.type = 'button'; v.title = ME.canPost ? T("m1117") : T("m1118");
   v.append(el('b', null, '▲'), el('span', 'n', String(i.votes))); v.disabled = !ME.canPost;
-  v.onclick = async () => { try { const j = await api('/ideas/vote', { method: 'POST', body: { id: i.id, on: !v.classList.contains('on') } }); v.classList.toggle('on', j.idea.mine); v.querySelector('.n').textContent = j.idea.votes; } catch (e) { toast(e.message, true); } };
+  v.onclick = async () => { try { const j = await api('/ideas/vote?id=' + encodeURIComponent(i.id), { method: 'POST', body: { on: !v.classList.contains('on') } }); v.classList.toggle('on', j.idea.mine); v.querySelector('.n').textContent = j.idea.votes; } catch (e) { toast(e.message, true); } };
   const t = el('div', 'txt'); const meta = el('div', 'meta'); meta.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:3px';
   meta.append(whoBtn(i.from), el('span', 'st ' + i.status, ST_RU[i.status] || i.status), el('time', 'mono dim', tm(i.at)));
   t.append(meta); const b = el('div'); b.append(richText(i.body)); t.append(b);
   if (ME.staff) {
     const r = el('div', 'staffRow');
-    for (const [s, l] of [['accepted', T("m1119")], ['done', T("m1120")], ['rejected', T("m1121")], ['new', '↺']]) { if (s === i.status) continue; r.append(btn('btn sm ghost', l, null, async () => { try { await api('/ideas/status', { method: 'POST', body: { id: i.id, status: s } }); loadIdeas(); } catch (e) { toast(e.message, true); } })); }
-    r.append(btn('btn sm warn', T("m1109"), null, async () => { if (!confirm(T("m1122"))) return; try { await api('/ideas/delete', { method: 'POST', body: { id: i.id } }); d.remove(); } catch (e) { toast(e.message, true); } }));
+    for (const [s, l] of [['accepted', T("m1119")], ['done', T("m1120")], ['rejected', T("m1121")], ['new', '↺']]) { if (s === i.status) continue; r.append(btn('btn sm ghost', l, null, async () => { try { await api('/ideas/status?id=' + encodeURIComponent(i.id), { method: 'POST', body: { status: s } }); loadIdeas(); } catch (e) { toast(e.message, true); } })); }
+    r.append(btn('btn sm warn', T("m1109"), null, async () => { if (!confirm(T("m1122"))) return; try { await api('/ideas/delete?id=' + encodeURIComponent(i.id), { method: 'POST', body: {} }); d.remove(); } catch (e) { toast(e.message, true); } }));
     t.append(r);
   }
   d.append(v, t); return d;
@@ -688,7 +694,7 @@ async function loadTickets() {
   if (!j.tickets.length) l.append(el('div', 'empty', ME.staff ? T("m1129") : T("m1130")));
   for (const t of j.tickets) {
     const b = el('button', 'tk'); b.type = 'button';
-    const l1 = el('div', 'l1'); l1.append(el('span', 'no', t.no), el('span', 'st ' + t.status, TST_RU[t.status] || t.status), el('span', 'dim', L(t.catName)));
+    const l1 = el('div', 'l1'); l1.append(el('span', 'no', ticketNo(t)), el('span', 'st ' + t.status, TST_RU[t.status] || t.status), el('span', 'dim', L(t.catName)));
     if (ME.staff) l1.append(el('span', 'dim', '·'), nameEl(t.from));
     l1.append(el('time', 'mono dim', tm(t.updated))); l1.lastChild.style.marginLeft = 'auto';
     b.append(l1, userEl('div', 'l2', t.subject)); b.onclick = () => openTicket(t.id); l.append(b);
@@ -698,26 +704,26 @@ function newTicket() {
   if (CH !== 'tickets') open('tickets');
   $('tList').hidden = true; $('tView').hidden = true; $('tNew').hidden = false;
   const s = $('tCat'); if (!s.options.length) for (const [k, v] of Object.entries(INFO.cats)) { const o = el('option', null, L(v)); o.value = k; s.append(o); }
-  $('tNewAttBtn').hidden = !(INFO.img && INFO.img.enabled !== false);
+  $('tNewAttBtn').hidden = !imagesOn(INFO);
   $('tSubj').focus();
 }
 $('tCancel').onclick = () => { tNewAtt.clear(); loadTickets(); };
 $('tSend').onclick = async () => {
   if (tNewAtt.busy()) return toast(T('chat.attWait'));
   try { const ids = tNewAtt.ids(); const j = await api('/tickets', { method: 'POST', body: { category: $('tCat').value, subject: $('tSubj').value, body: $('tBody').value, tx: $('tTx').value, atts: ids.length ? ids : null } });
-    $('tSubj').value = $('tBody').value = $('tTx').value = ''; tNewAtt.clear(); toast(T("m1551", { p0: (j.ticket.no) })); openTicket(j.ticket.id); } catch (e) { toast(e.message, true); }
+    $('tSubj').value = $('tBody').value = $('tTx').value = ''; tNewAtt.clear(); toast(T("m1551", { p0: (ticketNo(j.ticket)) })); openTicket(j.ticket.id); } catch (e) { toast(e.message, true); }
 };
 async function openTicket(id) {
-  let j; try { j = await api('/ticket?id=' + id); } catch (e) { toast(e.message, true); return loadTickets(); }
+  let j; try { j = await api('/ticket?id=' + encodeURIComponent(id)); } catch (e) { toast(e.message, true); return loadTickets(); }
   if (curTicket !== id) tRepAtt.clear();
   curTicket = id; const t = j.ticket;
   $('tList').hidden = true; $('tNew').hidden = true; $('tView').hidden = false;
-  $('tRepAttBtn').hidden = !(INFO.img && INFO.img.enabled !== false);
+  $('tRepAttBtn').hidden = !imagesOn(INFO);
   const inf = $('tInfo'); inf.textContent = ''; inf.append(userEl('b', null, t.subject));
-  const sub = el('span', 'mono dim', `${t.no} · ${L(t.catName)} · `); inf.append(sub, el('span', 'st ' + t.status, TST_RU[t.status]));
+  const sub = el('span', 'mono dim tno', `${ticketNo(t)} · ${L(t.catName)} · `); inf.append(sub, el('span', 'st ' + t.status, TST_RU[t.status]));
   if (t.tx) { const a = el('a', 'mono', ' tx ' + t.tx.slice(0, 8) + '…'); a.href = EXPL + '/tx/' + t.tx; a.target = '_blank'; a.rel = 'noopener'; inf.append(a); }
   const acts = $('tActs'); acts.textContent = '';
-  const st = async (status, bug) => { try { await api('/ticket/status', { method: 'POST', body: { id, status, bug } }); openTicket(id); } catch (e) { toast(e.message, true); } };
+  const st = async (status, bug) => { try { await api('/ticket/status?id=' + encodeURIComponent(id), { method: 'POST', body: { status, bug } }); openTicket(id); } catch (e) { toast(e.message, true); } };
   if (t.status !== 'closed') acts.append(btn('btn sm ghost', T("m0734"), null, () => st('closed')));
   else acts.append(btn('btn sm ghost', T("m1133"), null, () => st('reopen')));
   if (ME.staff && t.category === 'bug') acts.append(btn('btn sm ghost', T("m1134"), null, () => st('closed', true)));
@@ -733,7 +739,7 @@ async function openTicket(id) {
     const acts = el('span', 'acts');
     if (canEditTicketMsg(m)) acts.append(icBtn('ac', 'edit', T('chat.edit'), () => startTicketEdit(m, d, tNames)));
     if (ME.staff && m.editCount) acts.append(icBtn('ac', 'history', T('chat.editHistory'), () => showEditHistory(m.id, true)));
-    if (ME.staff && !m.deleted) acts.append(icBtn('ac mod', 'delete', T("m1109"), async () => { if (!confirm(T("m1110"))) return; try { await api('/mod/delete', { method: 'POST', body: { id: m.id, ticket: true } }); openTicket(curTicket); } catch (e) { toast(e.message, true); } }));
+    if (ME.staff && !m.deleted) acts.append(icBtn('ac mod', 'delete', T("m1109"), async () => { if (!confirm(T("m1110"))) return; try { await api('/mod/delete?id=' + encodeURIComponent(m.id), { method: 'POST', body: { ticket: true } }); openTicket(curTicket); } catch (e) { toast(e.message, true); } }));
     meta.append(acts); d.append(meta);
     if (m.deleted) { const b = el('div', 'body'); b.append(el('i', 'dim', T('chat.replyDeleted'))); d.append(b); }
     else if (m.body) { const b = el('div', 'body'); b.append(richText(m.body, tNames)); d.append(b); }
@@ -749,7 +755,7 @@ $('tReplyInp').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.prev
 $('tReply').onsubmit = async e => {
   e.preventDefault(); const t = $('tReplyInp').value.trim(), ids = tRepAtt.ids(); if ((!t && !ids.length) || !curTicket) return;
   if (tRepAtt.busy()) return toast(T('chat.attWait'));
-  try { await api('/ticket/reply', { method: 'POST', body: { id: curTicket, body: t, atts: ids.length ? ids : null } }); $('tReplyInp').value = ''; tRepAtt.clear(); openTicket(curTicket); } catch (er) { toast(er.message, true); }
+  try { await api('/ticket/reply?id=' + encodeURIComponent(curTicket), { method: 'POST', body: { body: t, atts: ids.length ? ids : null } }); $('tReplyInp').value = ''; tRepAtt.clear(); openTicket(curTicket); } catch (er) { toast(er.message, true); }
 };
 
 // ---- карточка профиля ----
@@ -813,7 +819,7 @@ async function openCard(address) {
   fetch('/api/ship-nfts?address=' + encodeURIComponent(p.address)).then(r => r.json()).then(s => { sh.textContent = ''; const ids = (s.ships || []).map(x => x.id).filter(Boolean); if (!ids.length) sh.append(el('span', 'dim', s.error === 'offline' ? T("m1152") : T("m1065"))); ids.slice(0, 24).forEach(id => sh.append(el('span', null, '#' + String(id).padStart(4, '0')))); if (ids.length > 24) sh.append(el('span', 'dim', '+' + (ids.length - 24))); }).catch(() => { sh.textContent = '—'; });
   if (p.address === ME.address) {
     box.append(el('div', 'dim', T("m1153")));
-  } else if (ME.staff && !p.staff) {
+  } else if (ME.staff && !p.staff && extrasOn(INFO)) {
     const f = el('div', 'row'); f.style.marginTop = '10px';
     if (p.mutedUntil) box.append(el('div', 'dim', T("m1553", { p0: (tm(p.mutedUntil)) })));
     for (const [m, l] of [[60, T("m1155")], [1440, T("m0799")], [10080, T("m0800")], [0, T("m1156")]]) f.append(btn('btn sm ' + (m ? 'warn' : 'ghost'), l, null, async () => { try { await api('/mod/mute', { method: 'POST', body: { address: p.address, minutes: m } }); toast(m ? T("m1157") : T("m1158")); openCard(p.address); } catch (e) { toast(e.message, true); } }));
@@ -854,7 +860,7 @@ function connect() {
     if (m.t === 'report' && ME.staff) { REPORTS = m.n; const rb = $('repBtn'); if (rb) { rb.textContent = ''; rb.append(icEl('report', 18), document.createTextNode(' ' + REPORTS)); rb.classList.toggle('warn', !!REPORTS); } }
     if (m.t === 'idea' || m.t === 'ideaDel') { if (CH === 'ideas') loadIdeas(); else if (m.t === 'idea' && m.idea && m.idea.from.address !== ME.address && m.idea.status === 'new' && m.idea.votes === 0) bumpUnread('ideas', false); }
     if (m.t === 'vote' && CH === 'ideas') { const n = document.querySelector(`#ideas [data-id="${m.id}"] .n`); if (n) n.textContent = m.votes; }
-    if (m.t === 'ticket') { if (CH === 'tickets') { curTicket === m.id ? openTicket(m.id) : (!curTicket && $('tNew').hidden && loadTickets()); } else bumpUnread('tickets', false); if (m.reply && m.staff && !ME.staff) toast(T("m1555", { p0: (m.no) })); }
+    if (m.t === 'ticket') { if (CH === 'tickets') { curTicket === m.id ? openTicket(m.id) : (!curTicket && $('tNew').hidden && loadTickets()); } else bumpUnread('tickets', false); if (m.reply && m.staff && !ME.staff) toast(T("m1555", { p0: (ticketNo(m)) })); }
     if (m.t === 'mute' && m.address === ME.address) refreshMe();
     if (m.t === 'avatar' && m.address) avatarChanged(m.address, m.avatar || null);
   };
@@ -1026,7 +1032,7 @@ boot();
 // t1263u: ticket inline edit + crew edit-history viewer
 async function showEditHistory(id, ticket) {
   try {
-    const j = await api('/mod/edits?id=' + id + (ticket ? '&ticket=1' : ''));
+    const j = await api('/mod/edits?id=' + encodeURIComponent(id) + (ticket ? '&ticket=1' : ''));
     const box = el('div', 'cardPad');
     box.append(el('div', 'cardTitle', T('chat.editHistory')));
     if (!j.edits || !j.edits.length) box.append(el('div', 'dim', T('chat.editHistoryEmpty')));
@@ -1053,7 +1059,7 @@ function startTicketEdit(m, d, tNames) {
   const save = async () => {
     const text = ta.value;
     try {
-      const j = await api('/ticket/edit', { method: 'POST', body: { id: m.id, body: text } });
+      const j = await api('/ticket/edit?id=' + encodeURIComponent(m.id), { method: 'POST', body: { body: text } });
       editBox = null; openTicket(curTicket);
     } catch (e) { toast(e.message, true); }
   };
@@ -1069,7 +1075,7 @@ function ticketMsgNode(m, tNames) {
   const acts = el('span', 'acts');
   if (canEditTicketMsg(m)) acts.append(icBtn('ac', 'edit', T('chat.edit'), () => startTicketEdit(m, d, tNames)));
   if (ME.staff && m.editCount) acts.append(icBtn('ac', 'history', T('chat.editHistory'), () => showEditHistory(m.id, true)));
-  if (ME.staff && !m.deleted) acts.append(icBtn('ac mod', 'delete', T("m1109"), async () => { if (!confirm(T("m1110"))) return; try { await api('/mod/delete', { method: 'POST', body: { id: m.id, ticket: true } }); openTicket(curTicket); } catch (e) { toast(e.message, true); } }));
+  if (ME.staff && !m.deleted) acts.append(icBtn('ac mod', 'delete', T("m1109"), async () => { if (!confirm(T("m1110"))) return; try { await api('/mod/delete?id=' + encodeURIComponent(m.id), { method: 'POST', body: { ticket: true } }); openTicket(curTicket); } catch (e) { toast(e.message, true); } }));
   meta.append(acts); d.append(meta);
   if (m.deleted) { const b = el('div', 'body'); b.append(el('i', 'dim', T('chat.replyDeleted'))); d.append(b); }
   else if (m.body) { const b = el('div', 'body'); b.append(richText(m.body, tNames || [])); d.append(b); }

@@ -202,9 +202,11 @@ function table(doc, head, rows, { caption, onRow, minWidth = 0, nowrap = [], row
 }
 const section = (doc, title, kids, iconId,userContent=false) => mk(doc, 'section', { cls: 'saSec' }, [mk(doc, 'h3', {}, [iconId ? icon(doc, iconId) : null, mk(doc, 'span', { text: title, 'data-user-content':userContent })]), ...kids]);
 
+// t2802 item 6: default staff token = the sh-session bearer held by sh-xaman-qr.js (via sh-boot)
+function sessionBearer() { try { const p = globalThis.SHBoot && globalThis.SHBoot.state && globalThis.SHBoot.state.pkce; return p && p.bearer ? p.bearer() : null; } catch (_) { return null; } }
 // ---------- controller ----------
 export function createServerAnalyticsUI({
-  doc = globalThis.document, getAuth, fetcher = (...a) => globalThis.fetch(...a), mount = null, host = null,
+  doc = globalThis.document, getAuth, fetcher = (...a) => globalThis.fetch(...a), mount = null, host = null, getToken = sessionBearer,
   onOpen = null, onClose = null, setTimer = (f, ms) => setTimeout(f, ms), clearTimer = id => clearTimeout(id), refreshMs = REFRESH_MS,
 } = {}) {
   const st = { req: 0, gen: 0, key: '', capable: false, reviewAck: false, hideReviewed: false, lastSuspicious: null, open: false, tab: 'overview', period: '24h', filters: {}, detail: null, wallet: null, timer: null, ctrl: null, loading: false, eventsMore: [] };
@@ -245,6 +247,8 @@ export function createServerAnalyticsUI({
 
   const authNow = () => { let a = null; try { a = getAuth && getAuth(); } catch (_) {} return a && typeof a.address === 'string' && typeof a.sid === 'string' && a.sid && !a.sid.startsWith('ended-') ? a : null; };
   const keyOf = a => a ? a.address + '|' + a.sid : '';
+  // t2802 item 6: staff auth = the player's sh-session token (CONTRACTS §6: Authorization Bearer; replaces x-hunt-address/x-hunt-sid)
+  const authHdr = (extra = {}) => { let t = null; try { t = getToken(); } catch (_) {} return t ? { ...extra, authorization: 'Bearer ' + t } : { ...extra }; };
   const setBtn = on => { st.capable = on; btn.hidden = !on; btn.style.display = on ? '' : 'none'; };
   function stopTimer() { if (st.timer != null) clearTimer(st.timer); st.timer = null; }
   function abort() { try { st.ctrl && st.ctrl.abort(); } catch (_) {} st.ctrl = null; }
@@ -257,7 +261,7 @@ export function createServerAnalyticsUI({
   }
   async function call(path, a, gen) {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null; abort(); st.ctrl = ctrl;
-    const r = await fetcher(path, { method: 'GET', cache: 'no-store', credentials: 'same-origin', signal: ctrl ? ctrl.signal : undefined, headers: { 'x-hunt-address': a.address, 'x-hunt-sid': a.sid } });
+    const r = await fetcher(path, { method: 'GET', cache: 'no-store', credentials: 'same-origin', signal: ctrl ? ctrl.signal : undefined, headers: authHdr() });
     if (gen !== st.gen || keyOf(authNow()) !== keyOf(a)) return { stale: true };
     if (r.status === 401 || r.status === 403) { reset(); return { denied: r.status }; }
     if (r.status === 429) return { rate: true };
@@ -266,30 +270,6 @@ export function createServerAnalyticsUI({
     if (gen !== st.gen || keyOf(authNow()) !== keyOf(a)) return { stale: true };
     return { data: j };
   }
-  // t1527u: admin test email (separate from GET call() so a send does not abort a refresh)
-  async function sendTestMail(input, btn, statusEl) {
-    const a = authNow(); if (!a) return;
-    const to = String(input && input.value || '').trim() || 'admin@spacehunt.space';
-    if (btn) btn.disabled = true;
-    if (statusEl) statusEl.textContent = 'Sending…';
-    try {
-      const r = await fetcher('/api/admin/mail-test', {
-        method: 'POST', cache: 'no-store', credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'x-hunt-address': a.address, 'x-hunt-sid': a.sid },
-        body: JSON.stringify({ to }),
-      });
-      if (r.status === 401 || r.status === 403) { reset(); return; }
-      let j = {}; try { j = await r.json(); } catch { j = {}; }
-      if (statusEl) {
-        if (r.status === 429 || j.error === 'rate') statusEl.textContent = 'Rate limit reached. Try later.';
-        else if (j.error === 'disabled') statusEl.textContent = 'Mail is not configured.';
-        else if (j.error === 'bad-to') statusEl.textContent = 'Enter a valid email address.';
-        else if (!r.ok || !j.ok) statusEl.textContent = 'Send failed.';
-        else statusEl.textContent = 'Test email sent.';
-      }
-    } catch (_) { if (statusEl) statusEl.textContent = 'Send failed.'; }
-    finally { if (btn) btn.disabled = false; }
-  }
   // t1568u: acknowledgement only — does not refund or move money
   async function setReviewAck(hash, reviewed, inp) {
     const a = authNow(); if (!a) return;
@@ -297,7 +277,7 @@ export function createServerAnalyticsUI({
     try {
       const r = await fetcher('/api/admin-analytics/review-ack', {
         method: 'POST', cache: 'no-store', credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'x-hunt-address': a.address, 'x-hunt-sid': a.sid },
+        headers: authHdr({ 'content-type': 'application/json' }),
         body: JSON.stringify({ hash, reviewed: !!reviewed }),
       });
       if (r.status === 401 || r.status === 403) { reset(); return; }
@@ -351,7 +331,7 @@ export function createServerAnalyticsUI({
     try {
       const r = await fetcher('/api/admin-analytics/suspect-review', {
         method: 'GET', cache: 'no-store', credentials: 'same-origin',
-        headers: { 'x-hunt-address': a.address, 'x-hunt-sid': a.sid },
+        headers: authHdr(),
       });
       if (r.status === 404 || r.status === 405) { marksSource = 'local'; marks = lsRead(); marksLoaded = true; return; }
       if (r.status === 401 || r.status === 403) { reset(); marksLoaded = true; return; }
@@ -373,7 +353,7 @@ export function createServerAnalyticsUI({
     try {
       const r = await fetcher('/api/admin-analytics/suspect-review', {
         method: 'POST', cache: 'no-store', credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'x-hunt-address': a.address, 'x-hunt-sid': a.sid },
+        headers: authHdr({ 'content-type': 'application/json' }),
         body: JSON.stringify({ address, lastSeen, reviewed: !!reviewed }),
       });
       if (r.status === 404 || r.status === 405) { marksSource = 'local'; lsWrite(marks); return true; }
@@ -450,7 +430,7 @@ export function createServerAnalyticsUI({
     if (st.wallet) p.push(['address', st.wallet]);
     else if (st.detail) p.push(['address', st.detail]);
     for (const [k, v] of Object.entries(st.filters)) if (v !== '' && v != null) p.push([k, String(v)]);
-    return '/api/admin-analytics/data?' + p.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+    return '/api/admin-analytics/data?' + p.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(String(v).slice(0, 96))).join('&');   // t2802: node keys take <= 96 chars
   }
   async function load(append = false) {
     const a = authNow(); if (!st.open || !a) return;
@@ -523,6 +503,7 @@ export function createServerAnalyticsUI({
     clear(sub);
     if (d.section !== 'changelog') sub.appendChild(mk(doc, 'span', { text: globalThis.SpaceHuntI18n.t("m1514",{p0:(fmtTime(d.collectingSince))}) }));
     if (d.label && d.label !== 'live') sub.appendChild(mk(doc, 'b', { cls: 'saSample', text: ' ' + d.label }));
+    if (d.partial === true) sub.appendChild(mk(doc, 'b', { cls: 'saSample saPartial', text: ' ' + globalThis.SpaceHuntI18n.t('analytics.partial') }));   // t2802: this node has no logs for part of the section
     renderFilters(d);
     if (!append) clear(body);
     const f = { overview, server, rounds, economy, suspicious, suspect, events, changelog, wallets, wallet }[d.section];
@@ -801,18 +782,6 @@ export function createServerAnalyticsUI({
     const acc = accuracyBlock(doc, d.accuracy);
     if (acc) body.appendChild(acc);
     body.appendChild(lineChart(doc, { title: globalThis.SpaceHuntI18n.t("m0867"), unit: globalThis.SpaceHuntI18n.t("m0888"), points: d.series?.points, series: [{ key: 'h', label: globalThis.SpaceHuntI18n.t("m0889") }, { key: 's', label: globalThis.SpaceHuntI18n.t("m0890") }, { key: 'paid', label: globalThis.SpaceHuntI18n.t("m0891"), c: 3 }] }));
-    const mailTo = mk(doc, 'input', { type: 'email', id: 'saMailTo', maxlength: '254', autocomplete: 'off', spellcheck: 'false', placeholder: 'admin@spacehunt.space', 'aria-label': 'Test email address' });
-    const mailBtn = mk(doc, 'button', { type: 'button', id: 'saMailTest', text: 'Send test email', 'data-user-content': true });
-    const mailStatus = mk(doc, 'p', { cls: 'saStatus dim', role: 'status', 'aria-live': 'polite' });
-    mailBtn.addEventListener('click', () => sendTestMail(mailTo, mailBtn, mailStatus));
-    body.appendChild(section(doc, 'Mail', [
-      mk(doc, 'p', { cls: 'saNote', text: 'Sends a test email through Resend to admin@spacehunt.space, or to the address below.', 'data-user-content': true }),
-      mk(doc, 'div', { cls: 'saActions' }, [
-        mk(doc, 'label', { cls: 'saF' }, [mk(doc, 'span', { cls: 'dim', text: 'To', 'data-user-content': true }), mailTo]),
-        mailBtn,
-      ]),
-      mailStatus,
-    ]));
   }
   function server(d) {
     const grid = mk(doc, 'div', { cls: 'saChartGrid' });

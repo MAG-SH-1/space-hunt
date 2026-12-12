@@ -131,34 +131,83 @@ var bearer = /* @__PURE__ */ __name((req) => {
   const m = a.match(/^Bearer ([A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+)$/);
   return m ? m[1] : null;
 }, "bearer");
-async function hasRaven(env, request, address) {
-  const s = await ravenOnMap(env, request, address);
-  return !!(s.ok && s.hasRaven);
+
+// t2802 v4 (Lexx c): ONE owner for "is this sh-session still the current sign-in of its wallet?" The worker cannot reach the nodes (they listen on
+//   host:26321-36725, no 443 path), so it never fetches one. The browser asks a node GET /api/xaman-auth/status (Bearer = the old token) and passes the
+//   node's signed answer on: header x-sh-session-proof = {m, ts, node, pub, sig}; m = "SHEVR-SESSCHK1|address|sid|status|current|ts|node", sig = the node's
+//   ed25519 (hex) over the UTF-8 of m (CONTRACTS 14b). Used by /refresh, the ticket payload and the mint payload (same verdict, same function).
+//   Rules, in this order:
+//     no proof, header x-sh-session-check: unavailable (no node had the route or none answered: rollout / all nodes down) -> issue (fail-open)
+//     no proof otherwise                                  -> refuse 'proof-required'
+//     proof.pub not in NODE_KEYS (a replaced / new node)  -> issue (same as "no node answered"), logged
+//     proof.pub known, signature / node id wrong          -> refuse 'bad-proof'
+//     status revoked | ended, or address / sid differ from the old token -> refuse 'session-revoked'
+//     ts older than 60 s or more than 5 s in the future   -> refuse 'stale-proof'
+//     status current                                      -> issue
+//   The ONLY place the node public keys live (settings v84 peers[].pub; update here when a node is replaced).
+var NODE_KEYS = [
+  { id: 20, pub: "ED686FBF486C7D2F7FC52A8782A15E1C5D60E5EA75106DC9C5BF4DDD9F838BDBE2" },
+  { id: 21, pub: "ED2527E2BDFD1960304277E5EDF04383D2BE939EB479CC953CD462C333373A551A" },
+  { id: 23, pub: "EDEE61F45EB09191EA1301905E71DDCD93544AF75FF68A0515F9F2905E5B1EF7B5" },
+  { id: 24, pub: "EDC80B7340005594FBF719F6A79F7135E29AFD225D11F4D89CA9C4F785C55B2B37" },
+  { id: 27, pub: "ED579C8CDB4A5E62F06348BE5EC6136764C5B42819F4138D2EAAB3DB68412A1D66" },
+  { id: 28, pub: "EDF2FB7B190D927E3FABB5FE5900A66079AFA0A46EBF3A99460E4790283B9828A0" },
+  { id: 29, pub: "ED6686DCEFDA292B97A57592635AF9B93842E8CAE6B57BE84182B1C03F0E6053C8" },
+  { id: 30, pub: "EDD6784A94D177E9DC84BADB63BE145C55AC7CF81977553F768E6E529BEEB3DDA3" },
+  { id: 31, pub: "ED76408545E1936ECD8245EE17DFA136AE3EE965D2D1644C63661FB6EF10FF9837" },
+];
+var PROOF_MAX_AGE_MS = 60e3, PROOF_SKEW_MS = 5e3, SESSCHK = "SHEVR-SESSCHK1";
+var hexBytes = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16));
+async function sessionCurrent(env, request, who) {
+  const raw = request.headers.get("x-sh-session-proof");
+  if (!raw) return request.headers.get("x-sh-session-check") === "unavailable" ? { ok: true, via: "unavailable" } : { ok: false, reason: "proof-required" };
+  let p = null; try { p = raw.length <= 1500 ? JSON.parse(raw) : null; } catch {}
+  if (!p || typeof p !== "object" || typeof p.m !== "string" || typeof p.pub !== "string" || typeof p.sig !== "string" || p.m.length > 400) return { ok: false, reason: "bad-proof" };
+  const pub = p.pub.toUpperCase(), known = NODE_KEYS.find((k) => k.pub === pub);
+  if (!known) { try { console.warn("[session-check] proof signed by an unknown node key (" + String(p.node).slice(0, 8) + " " + pub.slice(0, 10) + "): no verdict, issuing"); } catch {} return { ok: true, via: "unknown-key" }; }
+  const f = p.m.split("|");
+  let good = false;
+  try { good = f.length === 7 && f[0] === SESSCHK && f[6] === String(known.id) && /^[0-9a-fA-F]{128}$/.test(p.sig) &&
+    await crypto.subtle.verify({ name: "Ed25519" }, await crypto.subtle.importKey("raw", hexBytes(pub.slice(2)), { name: "Ed25519" }, false, ["verify"]), hexBytes(p.sig), enc.encode(p.m)); } catch {}
+  if (!good) return { ok: false, reason: "bad-proof" };
+  const [, address, sid, status, , ts] = f, age = Date.now() - Number(ts);
+  if (address !== who.address || sid !== (who.sid || "")) return { ok: false, reason: "session-revoked" };
+  if (!(age <= PROOF_MAX_AGE_MS && age >= -PROOF_SKEW_MS)) return { ok: false, reason: "stale-proof" };
+  return status === "current" ? { ok: true, via: "node" } : { ok: false, reason: "session-revoked" };
 }
-__name(hasRaven, "hasRaven");
-async function ravenOnMap(env, request, address) {
+__name(sessionCurrent, "sessionCurrent");
+// t2802 v2 (Lexx a): 24 h licence proof. The worker keeps no state: when the ledger shows the Odin licence it signs a proof (same Ed25519
+//   session key, aud 'sh-licence') that the browser keeps; a ticket request carries it (x-sh-licence-proof). It counts ONLY when the ledger
+//   cannot be read; a readable ledger without the licence always refuses. No new Cloudflare bindings.
+var PROOF_TTL_S = 24 * 3600, PROOF_AUD = "sh-licence";
+async function issueLicenceProof(env, address, now = Date.now()) {
   try {
-    if (!env || !env.ASSETS || !request) return { ok: false };
-    const r = await env.ASSETS.fetch(new Request(new URL("/fixtures/starmap-active.json", request.url)));
-    if (!r.ok) return { ok: false };
-    const m = await r.json();
-    if (!m || !Array.isArray(m.nodes)) return { ok: false };
-    const n = m.nodes.find((x) => x && x.address === address);
-    return { ok: true, hasRaven: !!(n && n.type === "raven") };
-  } catch {
-    return { ok: false };
-  }
+    const kid = String(env.SH_SESSION_KID || "shp1"), iat = Math.floor(now / 1e3);
+    const hdr = b64u(enc.encode(JSON.stringify({ alg: "EdDSA", typ: "SHLP", kid })));
+    const pl = b64u(enc.encode(JSON.stringify({ iss: ISS, aud: PROOF_AUD, sub: address, lic: 1, iat, exp: iat + PROOF_TTL_S })));
+    const sig = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, await signingKey(env), enc.encode(hdr + "." + pl)));
+    return { token: hdr + "." + pl + "." + b64u(sig), exp: (iat + PROOF_TTL_S) * 1e3 };
+  } catch { return null; }
 }
-__name(ravenOnMap, "ravenOnMap");
+async function licenceProofOk(env, token, address, now = Date.now()) {
+  try {
+    if (typeof token !== "string" || token.length > 2048 || !env.SH_SESSION_PUB) return false;
+    const [h, p, s] = token.split("."); if (!h || !p || !s) return false;
+    const hdr = JSON.parse(dec.decode(unb64u(h))), pl = JSON.parse(dec.decode(unb64u(p)));
+    if (hdr.alg !== "EdDSA" || hdr.typ !== "SHLP" || hdr.kid !== String(env.SH_SESSION_KID || "shp1")) return false;
+    const key = await crypto.subtle.importKey("raw", unb64u(env.SH_SESSION_PUB), { name: "Ed25519" }, false, ["verify"]);
+    if (!await crypto.subtle.verify({ name: "Ed25519" }, key, unb64u(s), enc.encode(h + "." + p))) return false;
+    return pl.iss === ISS && pl.aud === PROOF_AUD && pl.sub === address && pl.lic === 1 && pl.exp * 1e3 > now;
+  } catch { return false; }
+}
 var ODIN_ISSUER = "rodinGM9xiKq7rDDnLPyieREkqGJ6zKyb";
 var TICKET_STAFF = /* @__PURE__ */ new Set(["rGCGLNVMAJyvVxJzh8tQiwScbXSpUbWfzN", "rLexxQpbcPBoweabZvyXcYgYBgTJ4ukbto"]);
 var TICKET_DENIED = "Tickets are only issued to licensed ravens and the crew.";
 var TICKET_LICENCE_UNAVAILABLE = "The raven licence could not be verified. Ticket request refused.";
 var XAHAU_RPC_DEFAULT = "https://xahau.network";
-async function odinUriToken(env, address) {
+var XAHAU_RPC_FALLBACK = "https://xahau.org";
+async function odinOnRpc(url, address) {
   try {
-    if (!isAddr(address)) return { ok: false };
-    const url = env && env.XAHAU_RPC || XAHAU_RPC_DEFAULT;
     let marker, pages = 0;
     while (pages < 8) {
       pages++;
@@ -185,17 +234,30 @@ async function odinUriToken(env, address) {
     return { ok: false };
   }
 }
+__name(odinOnRpc, "odinOnRpc");
+// t2802: the one raven-licence check (sign-in hasRaven, the licence re-check route and the ticket gate). On-ledger Odin URIToken; two public RPCs, no map.
+async function odinUriToken(env, address) {
+  if (!isAddr(address)) return { ok: false };
+  const first = env && env.XAHAU_RPC || XAHAU_RPC_DEFAULT;
+  for (const url of first === XAHAU_RPC_FALLBACK ? [first] : [first, XAHAU_RPC_FALLBACK]) {
+    const r = await odinOnRpc(url, address);
+    if (r.ok) return r;
+  }
+  return { ok: false };
+}
 __name(odinUriToken, "odinUriToken");
-async function ticketAllowed(env, request, address) {
+async function ravenLicence(env, address) {
+  const led = await odinUriToken(env, address);
+  const out = { hasRaven: !!(led.ok && led.hasOdin), licenceChecked: !!led.ok };
+  if (out.hasRaven) { const pf = await issueLicenceProof(env, address); if (pf) out.licenceProof = pf; }   // t2802 v2: 24 h proof for a later ledger outage
+  return out;
+}
+__name(ravenLicence, "ravenLicence");
+async function ticketAllowed(env, address, proof = null) {
   if (TICKET_STAFF.has(address)) return { ok: true, via: "staff" };
   const led = await odinUriToken(env, address);
-  if (led.ok) {
-    if (led.hasOdin) return { ok: true, via: "odin" };
-    return { ok: false, error: "ticket-raven-required", reason: TICKET_DENIED };
-  }
-  const map = await ravenOnMap(env, request, address);
-  if (map.ok && map.hasRaven) return { ok: true, via: "map" };
-  if (!map.ok) return { ok: false, error: "ticket-licence-unavailable", reason: TICKET_LICENCE_UNAVAILABLE };
+  if (!led.ok) return await licenceProofOk(env, proof, address) ? { ok: true, via: "proof" } : { ok: false, error: "ticket-licence-unavailable", reason: TICKET_LICENCE_UNAVAILABLE };   // t2802 v2: fail-closed unless a 24 h proof
+  if (led.hasOdin) return { ok: true, via: "odin" };
   return { ok: false, error: "ticket-raven-required", reason: TICKET_DENIED };
 }
 __name(ticketAllowed, "ticketAllowed");
@@ -239,6 +301,7 @@ async function onRequestTicket({ request, env }) {
     const m = url.pathname.match(/^\/api\/xaman-pay\/ticket(?:\/([0-9a-f-]{36}))?\/?$/i);
     if (!m) return J({ error: "not found" }, 404);
     if (method === "POST" && !m[1]) {
+      { const sc = await sessionCurrent(env, request, who); if (!sc.ok) return J({ error: "auth-required", reason: sc.reason }, 401); }   // t2802 v4: the node's signed verdict (a new ticket payload only; status polls need none)
       if (limited(request, { key: "ticket", max: 20 })) return J({ error: "rate" }, 429);
       let b = {};
       try {
@@ -250,7 +313,7 @@ async function onRequestTicket({ request, env }) {
       }
       const sid = Number(b.sid), pub = String(b.pub || ""), account = String(b.account || "");
       if (!Number.isInteger(sid) || sid < 1 || sid >= 1 << 29 || !/^ED[0-9A-F]{64}$/.test(pub) || account !== who.address) return J({ error: "bad request" }, 400);
-      const gate2 = await ticketAllowed(env, request, who.address);
+      const gate2 = await ticketAllowed(env, who.address, request.headers.get("x-sh-licence-proof"));
       if (!gate2.ok) return J({ error: gate2.error, reason: gate2.reason }, 403);
       const body = {
         txjson: ticketTx({ sid, pub, account }),
@@ -305,7 +368,7 @@ async function start(env, request, url) {
   return { live: true, uuid: p.uuid, web: p.web, qr: p.qr, deeplink: p.deeplink, pollKey };
 }
 __name(start, "start");
-async function poll(env, request, uuid, key, now = Date.now()) {
+async function poll(env, uuid, key, now = Date.now()) {
   if (!xummConfigured(env) || !env.SH_SESSION_KEY) return { live: false };
   if (!UUID_RE.test(uuid)) return { live: true, uuid, status: "unknown" };
   let j;
@@ -323,7 +386,8 @@ async function poll(env, request, uuid, key, now = Date.now()) {
     const address = resp.account, sid = rnd(16), app = j.application || {};
     const userToken = typeof app.issued_user_token === "string" && app.issued_user_token ? app.issued_user_token : null;
     const session = await issueSession(env, { address, sid, now });
-    return { live: true, uuid, status: "signed", address, hasRaven: await hasRaven(env, request, address), pushedReady: !!userToken, userToken, sid, analyticsOnly: false, session };
+    const lic = await ravenLicence(env, address);
+    return { live: true, uuid, status: "signed", address, hasRaven: lic.hasRaven, licenceChecked: lic.licenceChecked, licenceProof: lic.licenceProof || null, pushedReady: !!userToken, userToken, sid, analyticsOnly: false, session };
   }
   if (meta.signed === false && meta.resolved) return { live: true, uuid, status: "rejected" };
   if (meta.cancelled) return { live: true, uuid, status: "rejected" };
@@ -341,12 +405,18 @@ async function onRequestAuth(ctx) {
       }
       if (method !== "GET" && method !== "HEAD") return J({ error: "method" }, 405);
       const uuid = url.searchParams.get("uuid");
-      if (uuid) return J(await poll(env, request, uuid, request.headers.get("x-auth-key") || ""));
+      if (uuid) return J(await poll(env, uuid, request.headers.get("x-auth-key") || ""));
       return J({ live: xummConfigured(env) && !!env.SH_SESSION_KEY });
     }
     if (p === "/api/xaman-auth/session") {
       const v = await verifySession(env, bearer(request));
       return J({ ok: !!(v && v.address === url.searchParams.get("address") && v.sid === url.searchParams.get("sid")), analyticsOnly: false });
+    }
+    if (p === "/api/xaman-auth/licence") {   // t2802: saved sign-ins re-ask the ledger (same check as sign-in and tickets)
+      if (method !== "GET") return J({ error: "method" }, 405);
+      const v = await verifySession(env, bearer(request));
+      if (!v) return J({ ok: false, reason: "invalid-or-expired" }, 401);
+      return J({ ok: true, address: v.address, ...await ravenLicence(env, v.address) });
     }
     if (p === "/api/xaman-auth/end") return method === "POST" ? J({ ok: true }) : J({ error: "method" }, 405);
     if (p === "/api/xaman-auth/refresh" && SESSION_REFRESH) {   // t2716u: an active authenticated visit renews the 24 h session, capped 7 days after the Xaman sign-in
@@ -354,6 +424,7 @@ async function onRequestAuth(ctx) {
       const now = Date.now(), v = await verifySession(env, bearer(request), now);
       if (!v) return J({ ok: false, reason: "invalid-or-expired" }, 401);
       if ((v.aat + SESSION_MAX_S) * 1e3 <= now) return J({ ok: false, reason: "cap" }, 401);
+      { const sc = await sessionCurrent(env, request, v); if (!sc.ok) return J({ ok: false, reason: sc.reason }, 401); }   // t2802 v4: the node's signed verdict
       const session = await issueSession(env, { address: v.address, sid: v.sid, now, aat: v.aat });
       return J({ ok: true, address: v.address, sid: v.sid, session, cap: (v.aat + SESSION_MAX_S) * 1e3 });
     }
@@ -711,7 +782,7 @@ __name(createMintPriceGate, "createMintPriceGate");
 
 // _lib/mint.js
 var RPC = "https://xahau.network";
-var CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "authorization, x-hunt-sid, x-mint-prev-uuid, x-xaman-user-token" };
+var CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "authorization, x-hunt-sid, x-mint-prev-uuid, x-xaman-user-token, x-sh-session-proof, x-sh-session-check" };
 var mintInstruction = /* @__PURE__ */ __name((lang, xah = SHIP_MINT_XAH) => lang === "ru" ? `\u041C\u0438\u043D\u0442 NFT \u043A\u043E\u0440\u0430\u0431\u043B\u044F Space Hunt \xB7 ${xah} XAH \xB7 \u0445\u0443\u043A \u0441\u043C\u0438\u043D\u0442\u0438\u0442 \u043A\u043E\u0440\u0430\u0431\u043B\u044C \u0441\u043B\u0443\u0447\u0430\u0439\u043D\u043E\u0439 \u0440\u0435\u0434\u043A\u043E\u0441\u0442\u0438` : `Mint a Space Hunt NFT ship \xB7 ${xah} XAH \xB7 random-rarity ship minted by the Hook`, "mintInstruction");
 var MINT_INSTRUCTION = { en: mintInstruction("en"), ru: mintInstruction("ru") };
 function buildShipMintPayload({ account, drops }) {
@@ -769,6 +840,7 @@ async function onRequestMint({ request, env }) {
     if (!base.priceReady) return J({ ...base, error: "mint-price-not-ready" }, 200, CORS);
     const address = String(url.searchParams.get("address") || "").trim();
     if (!who || who.address !== address || who.sid !== (request.headers.get("x-hunt-sid") || "")) return J({ ...base, error: "mint-session-required" }, 200, CORS);
+    { const sc = await sessionCurrent(env, request, who); if (!sc.ok) return J({ ...base, error: "mint-session-required", reason: sc.reason }, 401, CORS); }   // t2802 v4: the node's signed verdict
     if (limited(request, { key: "mint-start", max: 12 })) return J({ ...base, error: "slow-down" }, 429, CORS);
     const prev = request.headers.get("x-mint-prev-uuid") || "";
     if (UUID_RE.test(prev)) {

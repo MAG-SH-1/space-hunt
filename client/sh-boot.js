@@ -4,7 +4,6 @@
  *   GET /api/ship-mint-supply          -> { ok, minted, max, issuer, network, networkId, ledger_index, source:'hook-state:CNT+NUM', ... }
  *   EventSource /api/ship-mint-supply/watch -> 'supply' events (poll every POLL_MS while the tab is visible, push on change)
  *   GET /api/ship-nfts?address=r...    -> { ok, address, ships, ids, tokens, source:'chain:account_objects' }
- *   isRaven(address)                   -> true if the address is a raven on the map the nodes hunt on (/fixtures/starmap-active.json)
  * minted = HookState "CNT" (uint32 BE) in the rMint hook namespace; max = HookParameter "NUM" (account override, else HookDefinition). */
 (function (root) {
   'use strict';
@@ -16,7 +15,7 @@
     opts = opts || {};
     var rpcs = (opts.rpcs && opts.rpcs.length ? opts.rpcs : ['https://xahau.network', 'https://xahau.org']).slice();
     var fetchImpl = opts.fetchImpl || (root.fetch && root.fetch.bind(root)), now = opts.now || Date.now;
-    var st = { ns: null, hash: null, params: null, max: null, maxAt: 0, last: null, inflight: null, nft: {}, watchers: [], timer: 0, rpcI: 0, map: null };
+    var st = { ns: null, hash: null, params: null, max: null, maxAt: 0, last: null, inflight: null, nft: {}, watchers: [], timer: 0, rpcI: 0 };
     function be32(h) { h = String(h || ''); return /^[0-9a-fA-F]{8}$/.test(h) ? (parseInt(h, 16) >>> 0) : null; }
     function numParam(list) { for (var i = 0; i < (list || []).length; i++) { var p = list[i] && (list[i].HookParameter || list[i]); if (p && String(p.HookParameterName || '').toUpperCase() === NUM_HEX) return be32(p.HookParameterValue); } return null; }
     function rpc(method, params) {   // try each public RPC once, starting with the last one that worked
@@ -86,10 +85,6 @@
         st.nft[addr] = { at: now(), v: v }; return v;
       }, function (e) { return { ok: false, address: addr, error: String(e && e.message || e), ships: [], ids: [], source: 'chain:account_objects' }; });
     }
-    function isRaven(addr) {   // the same frozen map the nodes build their world from (node-main: fixtures/starmap-active.json)
-      if (!st.map) st.map = fetchImpl('/fixtures/starmap-active.json', { cache: 'force-cache' }).then(function (r) { return r.json(); });
-      return st.map.then(function (m) { var n = (m.nodes || []).filter(function (x) { return x && x.address === addr; })[0]; return !!(n && n.type === 'raven'); }, function () { st.map = null; return null; });
-    }
     function json(v, code) { return new Response(JSON.stringify(v), { status: code || 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } }); }
     // returns a Promise<Response> for handled paths, else null
     function handle(url) {
@@ -106,7 +101,7 @@
         un = watch(function (s) { var ev = { type: 'supply', data: JSON.stringify(s) }; (ls.supply || []).forEach(function (f) { try { f(ev); } catch (e) {} }); }); }, 0);
       return es;
     }
-    return { handle: handle, eventSource: eventSource, supply: supply, nfts: nfts, isRaven: isRaven, watch: watch, _st: st, _shipId: shipId };
+    return { handle: handle, eventSource: eventSource, supply: supply, nfts: nfts, watch: watch, _st: st, _shipId: shipId };
   }
   var api = { create: create, PATHS: /^\/api\/(ship-mint-supply(\/watch)?|ship-nfts)\/?$/ };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.SH_LEDGER = api;
@@ -114,7 +109,8 @@
 /* t2091 Space Hunt static-page boot (Cloudflare Pages / IPFS). Classic script, FIRST in <head>, before every game script.
  * - installs shims at once (synchronously) so no game code changes: same-origin '/api/*' fetches, '/ws/*' sockets and the
  *   '/api/xaman-auth/watch' EventSource go to a live cluster node chosen by sh-discovery.js (signed list, roster-checked);
- * - '/api/xaman-auth*' goes to sh-xaman-qr.js (t2320 QR); start/poll hit the Pages Function; /session,/end,/watch stay in the browser;
+ * - '/api/xaman-auth*' goes to sh-xaman-qr.js (t2320 QR); start/poll hit the Pages Function; /session,/end,/watch are answered there
+ *   (t2802: with the node's single-session registry via nodeFetch / DeferredES when the cluster has it);
  * - '/api/ship-mint', '/api/ship-mint-watch', '/api/xaman-pay/*' go to the Pages Function on this origin (t2320), with the session token;
  * - '/ws/hunt' uses window.SH_CLUSTER.socket() (client/cluster-socket.js) when the page provides it, else the node's wss /play;
  * - a call made before discovery finishes waits for it (fetch is async; sockets are DeferredSocket look-alikes);
@@ -209,7 +205,10 @@
     var o = Object.assign({}, init || {}), h = new Headers(o.headers || {}), q = S.pkce;
     var tok = q && q.bearer ? q.bearer() : null, ut = q && q.userToken ? q.userToken() : null;
     if (tok && !h.get('authorization')) h.set('authorization', 'Bearer ' + tok); if (ut && !h.get('x-xaman-user-token')) h.set('x-xaman-user-token', ut);
-    o.headers = h; return NativeFetch(path, o);
+    var lp = q && q.licenceProof ? q.licenceProof() : null; if (lp && !h.get('x-sh-licence-proof')) h.set('x-sh-licence-proof', lp);   // t2802 v2: 24 h licence proof (used only when the ledger is unreadable)
+    // t2802 v4: a new ticket / mint payload carries the node's signed session verdict (sh-xaman-qr sessionCheck); the Function cannot reach the nodes
+    var pth = String(path).split('?')[0], need = String(o.method || 'GET').toUpperCase() === 'POST' && (pth === '/api/xaman-pay/ticket' || pth === '/api/ship-mint') && q && q.sessionCheck;
+    return Promise.resolve(need ? q.sessionCheck() : null).then(function (sc) { if (sc) for (var k in sc) if (!h.get(k)) h.set(k, sc[k]); o.headers = h; return NativeFetch(path, o); });
   }
   function ShimES(url, cfg) {
     var r = route(url);
@@ -220,7 +219,7 @@
     return new NativeES(url, cfg);
   }
   function DeferredES(path, cfg) { var self = this; self.readyState = 0; self._ls = []; self.onopen = self.onmessage = self.onerror = null;
-    S.ready.then(function () { var n = live()[0]; if (!n || self._closed) return; var es = self._es = new NativeES(n.base + path, cfg); es.onopen = function (e) { self.readyState = 1; self.onopen && self.onopen(e); }; es.onmessage = function (e) { self.onmessage && self.onmessage(e); }; es.onerror = function (e) { self.onerror && self.onerror(e); }; self._ls.forEach(function (a) { es.addEventListener(a[0], a[1]); }); }); }
+    S.ready.then(function () { var n = live()[0]; if (!n || self._closed) return; var es = self._es = new NativeES(n.base + path, cfg); es.onopen = function (e) { self.readyState = 1; self.onopen && self.onopen(e); }; es.onmessage = function (e) { self.onmessage && self.onmessage(e); }; es.onerror = function (e) { self.readyState = es.readyState; self.onerror && self.onerror(e); }; self._ls.forEach(function (a) { es.addEventListener(a[0], a[1]); }); }); }
   DeferredES.prototype.addEventListener = function (t, f) { this._ls.push([t, f]); if (this._es) this._es.addEventListener(t, f); };
   DeferredES.prototype.removeEventListener = function (t, f) { this._ls = this._ls.filter(function (a) { return a[1] !== f; }); if (this._es) this._es.removeEventListener(t, f); };
   DeferredES.prototype.close = function () { this._closed = true; this.readyState = 2; if (this._es) this._es.close(); };
@@ -268,7 +267,7 @@
         NativeFetch(base + 'sh-roster.seed.json').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })])
         .then(function (a) {
           var cfg = a[0], D = a[1];
-          import(base + 'sh-xaman-qr.js?v=t2320-t2330-t2320-xaman-v1-t2350-finish-smooth-v1-t2716u-refresh-v1').then(function (m) { api.setPkce(m.makeQr({ fetchImpl: NativeFetch })); }).catch(function () { api.setPkce(null); });   // t2320: QR sign-in (DO flow), no PKCE
+          import(base + 'sh-xaman-qr.js?v=t2320-t2330-t2320-xaman-v1-t2350-finish-smooth-v1-t2716u-refresh-v1-t2802v4').then(function (m) { api.setPkce(m.makeQr({ fetchImpl: NativeFetch, nodeFetch: nodeFetch, nodeEventSource: function (p) { return new DeferredES(p); } })); }).catch(function () { api.setPkce(null); });   // t2320: QR sign-in (DO flow), no PKCE
           return D.discover({ fetchImpl: NativeFetch, seed: a[2], rosterSeed: a[3], ns: cfg.bankNs, rpcs: cfg.rpcs, storage: root.localStorage });
         })
         .then(function (res) { root.SH_DISCOVERY = { from: res.from, sv: res.sv, trace: res.trace, nodes: res.nodes.map(function (n) { return { id: n.id, base: n.base, up: n.up, ms: n.ms, publicOk: n.publicOk }; }) }; api.setNodes(res.nodes, res); return res; })

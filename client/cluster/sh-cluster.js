@@ -8,13 +8,13 @@
 // Enabled by <html data-sh-cluster="on"> (t2320: set in index.html) or a live QR sign-in session. No secrets.
 // t2320: the temporary crew flag of the old maintenance-page login is gone; who may play is decided by the Pages Function allowlist
 //        (QR sign-in and ticket payloads). Tickets: same-origin Function /api/xaman-pay/ticket (was DO sh-ticketpay).
-import { ClusterSocket, loadFinished, leaderUnreachable, markLeaderOk, leaderRecentlyOk, LEADER_HEALTH } from './cluster-socket.js?v=t2283-fire-guard-smooth-v1-t2350-finish-smooth-v1-t2360c-standby-v1-t2619-qexit-v1-t2655-gate-v1-t2721u-s121-v3-t2800-v4-t2801v3';
+import { ClusterSocket, loadFinished, leaderUnreachable, markLeaderOk, leaderRecentlyOk, LEADER_HEALTH } from './cluster-socket.js?v=t2283-fire-guard-smooth-v1-t2350-finish-smooth-v1-t2360c-standby-v1-t2619-qexit-v1-t2655-gate-v1-t2721u-s121-v3-t2800-v4-t2801v3-t2802v4';
 import { gameKey } from './game-key.js';
 import { fetchHuntSettlement, xahauRpc } from '../hunt-settle.mjs?v=t2640-audit-v1-t2800-v4-t2801v3';   // t2655 B: same module instance as main.js
 import { ageOf, leftAfterAge, roomPhaseLeft, clockPoint, clockMoved } from '../hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-v7';
 import { ticketTxjson } from './ticket.js?v=t2129';
 import { lobbySeatFromMsg, ticketTxMatches, ledgerSchedule } from './lobby-seat.js?v=t2704u-seat-v1';   // t2704u
-import { readSession } from '../sh-xaman-qr.js?v=t2320';
+import { readSession } from '../sh-xaman-qr.js?v=t2320-t2802v4';
 import { flow as FLOW, potModel } from '../session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3-t2800-v4-t2801v3';   // t2714u: same instance as main.js
 const POOL = 'rshuntDAo3451etRiKw18juAknirjTtsnL';
 const rnd = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => x.toString(16).padStart(2, '0')).join('');

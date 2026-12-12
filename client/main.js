@@ -14,17 +14,22 @@ import { ckLeft, huntShownMs } from './hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-
 import { createSky } from './sky-bg.js?v=t1399-sky-b-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1399u: бесшовное небо
 import {createVolleyPlan,predictedVolley,createPlasmaView,createHitBudget} from './plasma-authority-ui.mjs?v=t1229-own-origin-v1-t1381-range1200-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1562-boostplasma-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2721u-s121-v3';   // t1381u: life cap 2→3 s (R_HIT 1200 / 540 = 2.22 s)
 import { ASSIST_CONE, ASSIST_BLEND, LOCK_CONE, LOCK_BREAK, TURN_ASSIST, nudgeDir, pickConeTarget, leadDir, lockStillValid } from './aim-assist.mjs?v=t1509-aimassist-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1509u: touch aim assist
-import {createServerAnalyticsUI} from './server-analytics-ui.mjs?v=t1449-ravendenied-v1-t1465-explorerlink-v1-t1467-walletnames-v1-t1506-signinplat-v1-t1509-aimassist-v1-t1527-mail-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1568-reviewack-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1629-adminstats-v1-t1631-suspectack-v1-t1632-sessionsmaponly-v1-t1633-scrollstyle-v1-t1636-suspectackoverview-v1-t1639-ticketclose-v1-t1641-lostbank-v1-t1642-sessmapfit-v1-t1643-statstrim-v1-t1644-sessmapsize-v1-t1644-sessmapsize-v1b-t1644-sessmapsize-v1c-t1645-hitflashB-v1-t1693-walletmint-v1-t1807-notestnet-v1';
+import {createServerAnalyticsUI} from './server-analytics-ui.mjs?v=t1449-ravendenied-v1-t1465-explorerlink-v1-t1467-walletnames-v1-t1506-signinplat-v1-t1509-aimassist-v1-t1527-mail-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1568-reviewack-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1629-adminstats-v1-t1631-suspectack-v1-t1632-sessionsmaponly-v1-t1633-scrollstyle-v1-t1636-suspectackoverview-v1-t1639-ticketclose-v1-t1641-lostbank-v1-t1642-sessmapfit-v1-t1643-statstrim-v1-t1644-sessmapsize-v1-t1644-sessmapsize-v1b-t1644-sessmapsize-v1c-t1645-hitflashB-v1-t1693-walletmint-v1-t1807-notestnet-v1-t2802v4';
 import{createSectorFullUI}from'./sector-full-ui.mjs?v=t1578-palette-v1-t1580-gyrohide-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';
 import{createRavenGateUI}from'./raven-gate-ui.mjs?v=t1450-ravengate-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';
-import DOCK_NAMES_SNAPSHOT from './dock-names-snapshot.mjs?v=t1521-docknames-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1521u: dock name fallback until /api/dock-names is live   // t1450u: no-raven-licence popup
+import DOCK_NAMES_SNAPSHOT from './dock-names-snapshot.mjs?v=t1521-docknames-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2802v4';   // t1521u: dock name fallback until /api/dock-names is live   // t1450u: no-raven-licence popup
 const ravenGateUI=createRavenGateUI({onSpectate:()=>{clearHubChosen();hideMenus();pickRole('spectator');}});
 import * as RMx from './room-map.mjs?v=t1227-room-map-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t1836-warmmap-v1';   // t1227u: authoritative room map
 var plasmaUI=null,serverAnalytics=null,sectorFullUI=null;
 import * as NFT from './nft-ships.js?v=t1319-trireme-nozzle-v1-t1324-chrysalis-v1-t1344-nozzles-v1-t1352-rarity-v1-t1358-guard-v1-t1354-opaque-v1-t1355-softshell-v1-t1356-lanterns-v1-t1357-ring-v1-t1370-hookfang-plate-v1-t1371-chrysalis-pulse-v1-t1377-hookfang-red-v1-t1379-chrysalis-arc-v1-t1380-chrysalis-glow-v1-t1389-hookfang-wave-v1-t1396-hookfang-seamsC-v1-t1406-hookfang-glow2x-v1-t1408-bridges-v1-t1409-boostjet2x-v1-t1412-bridges2-v1-t1417-ringwobble-v1-t1421-ringbob-v1-t1422-catnozzle-v1-t1423-ringeuler-v1-t1433-arrow-fire-v1-t1434-insectbridge-v1-t1436-arrowengines-v1-t1437-chrysalisbridge-v1-t1438-crewloop-v1-t1439-hookfangbridge-v1-t1440-bridgelight-v1-t1443-bridgelod-v1-t1444-hookfanglightD-v1-t1446-waspeyeseal-v1-t1445-domescreens-v1-t1448-wasparmorD-v1-t1452-chrysalislightD-v1-t1513-tailbreath-v1-t1516-tailclear-v1-t1517-corewindow-v1-t1518-petalrest-v1-t1532-petalfix-v1-t1533-coreniche-v1-t1539-hullgap-v2-t1544-petalrelief-c-v1-t1545-twinsym-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1559-trireme-opaque-v1-t1562-boostplasma-v1-t1563-nowraptext-v1-t1564-machflame-v1-t1566-dockstop-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1568-reviewack-v1-t1572-fairplay-v1-t1574-lobbynolabel-v1-t1575-fairplaygold-v1-t1578-palette-v1-t1580-gyrohide-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1611-gyropc-v1-t1610-chrysalisfix-v1-t1612-idlenozzleB-v1-t1613-nozzlevibeC-v1-t1626-sessionmapA-v1-t1629-adminstats-v1-t1631-suspectack-v1-t1632-sessionsmaponly-v1-t1633-scrollstyle-v1-t1635-sessmapempty-v1-t1636-suspectackoverview-v1-t1639-ticketclose-v1-t1641-lostbank-v1-t1642-sessmapfit-v1-t1643-statstrim-v1-t1644-sessmapsize-v1-t1644-sessmapsize-v1b-t1644-sessmapsize-v1c-t1645-hitflashB-v1-t1696-ufolights-v1-t1702-ufoglow-v1';   // 20 NFT-корпусов минта: 3D, выстрелы, статы карточки = статы в игре (nft-ships/README.md)
 import { getOwnedShipIds, getOwnedShipCounts, ownershipNote, NFT_SHIP_OWNERSHIP_STUB, clearOwnedCache, shipIdFromMintUri } from './nft-ownership.js?v=t1889-reveal-v1';   // владение корпусами: только mainnet rMint
 import { shipCardState, shipPickerBanner, canSelectShip } from './ship-picker-logic.mjs';   // t1117u: база всегда доступна; NFT — по владению
-import { fetchPlayerDock, dockView, watchDock } from './dock-wait-ui.mjs';
+import { fetchPlayerDock, dockView, watchDock } from './dock-wait-ui.mjs?v=t2802v4';   // t2802 item 1: node dock state (contract), map only on nodes without the route
+import { applyTempDocks } from './temp-docks.mjs?v=t2802v4';   // t2802 v3: the node's own temp-dock map function (byte copy)
+import { welcomeDocks, roleFor } from './hunt-docks.mjs?v=t2802v4';   // t2802 v3: welcome docks + no-dock role
+import { createVigSource } from './vig-source.mjs?v=t2802v4';   // t2802 items 7-8: one Vigilance source (live /api/starmap, world vig on old nodes)
+import { parseTicketInfo, payNoteFill } from './tickets-info.mjs?v=t2802v4';   // t2802 item 3: /api/tickets checked field by field
+const VIG = createVigSource(), vigOf = VIG.vigOf;
 import { createHuntWaitBlock } from './hunt-wait-block.mjs?v=t2497-wait-v7-t2625-hud-v1-t2627-timer-v1-t2721u-s121-v3-t2800-v4-t2801v3';
 import { flow as FLOW, PH as FPH, sidNum as fSid } from './session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3-t2800-v4-t2801v3';   // t2714u: ONE session flow (phase, deadline, clock, pot, finished sids)
 import { createIdleCountdown, createIdleUI } from './idle-countdown.mjs?v=t2638-idle-v1';   // t2638: node-owned idle countdown (pause menu + HUD banner <= 30 s)   // t2497: post-payment waiting block, sector not rendered behind it
@@ -125,18 +130,6 @@ if (!LOCAL_WORLD) {
 }
 const ROOM_MAP = RMAP && RMAP.ok ? RMAP : null;
 const sm = ROOM_MAP ? ROOM_MAP.map : await loadStarmap(MODE, ROOM && ROOM.online ? ROOM.ledger : null);
-// t1120: a cold/stale external map is not a new dock. Restore known wallet identity before world construction.
-// t1227u: never on the pinned room map — the server already built the room from exactly these bytes.
-if (!ROOM_MAP) try {
-  const saved = JSON.parse(localStorage.getItem('hunt.auth') || 'null');
-  if (saved?.address && saved.sid && !sm.nodes.some(n => n?.address === saved.address && n.type === 'raven')) {
-    const d = await fetchPlayerDock(saved, MODE);
-    if (d.state === 'ready') {
-      const i = sm.nodes.findIndex(n => n?.address === saved.address);
-      if (i < 0) sm.nodes.push(d.node); else sm.nodes[i] = d.node;
-    }
-  }
-} catch (_) { /* No local ready claim on network/auth failure; afterAuth offers recovery. */ }
 
 if (window.__loadMsg) window.__loadMsg(globalThis.SpaceHuntI18n.t("m0002"));   // t746u
 if ($('hudtxt')) $('hudtxt').textContent = globalThis.SpaceHuntI18n.t("m0003");
@@ -144,6 +137,7 @@ if ($('hudtxt')) $('hudtxt').textContent = globalThis.SpaceHuntI18n.t("m0003");
 // пустой сектор → новый), без сервера — локальный случайный. ?seed=rnd:… — повторить конкретную раскладку.
 const SEED_Q = qs.get('seed');
 let world = C.buildWorld(sm, { seed: ROOM_MAP ? ROOM_MAP.seed : SEED_Q && C.isRandomSeed(SEED_Q) ? SEED_Q : ROOM ? ROOM.seed : C.randomSeed() });
+let TEMP = { list: [], key: '' };   // t2802 v3: temp docks the current world was built with (set only where the world is swapped: applyRoomMapInPlace)
 let WORLD_ID = RMx.identityOf(C, world, ROOM_MAP);   // computed before any mutation of world
 if (ROOM_MAP && WORLD_ID.worldSig !== ROOM_MAP.worldSig) console.warn('[room-map] local build differs from room build', WORLD_ID.worldSig, ROOM_MAP.worldSig);
 console.info(globalThis.SpaceHuntI18n.t("m0004"), world.seed, ROOM ? (ROOM.online ? globalThis.SpaceHuntI18n.t("m0005",{p0:(ROOM.online)}) : globalThis.SpaceHuntI18n.t("m0006")) : globalThis.SpaceHuntI18n.t("m0007"));
@@ -354,7 +348,7 @@ const vigGlowGeo = new THREE.SphereGeometry(R_SAFE * VIG_VIS * 1.06, 32, 20);
 const VIG_REF_R = Math.max(150, Math.min(190, 2 * SPR * 7)); // типичный ворон для пропорции
 function vigRel() {
   let lo = Infinity, hi = -Infinity;
-  for (const r of world.ravens) { const v = +r.vig || 0; if (v < lo) lo = v; if (v > hi) hi = v; }
+  for (const r of world.ravens) { const v = vigOf(r) || 0; if (v < lo) lo = v; if (v > hi) hi = v; }
   if (!isFinite(lo)) { lo = 0; hi = 1; }
   if (hi <= lo) hi = lo + 1;
   return { lo, hi };
@@ -364,7 +358,7 @@ function updateVigSpheres() {
   const dt = Math.min(0.05, 1 / 30);
   for (const v of vigSpheres) {
     const d = rel(v.n).d;
-    const vig = +v.n.vig || 0;
+    const vig = vigOf(v.n) || 0;
     const t = (vig - lo) / (hi - lo);
     // щит сильно приглушён — additive-наложение больше не вспыхивает пятнами
     const VIG_DIM = 0.22;   // ~¼ исходного (после серии урезок)
@@ -2621,8 +2615,8 @@ function spawnAt(n) {
 HOME = picked.home; spawnAt(HOME); applyLocalShipSkin();
 {
   const sel = $('homeSel');
-  sel.innerHTML = world.ravens.slice().sort((a, b) => (b.vig || 0) - (a.vig || 0))
-    .map(n => `<option value="${escT(n.address)}">${n.name ? escT(n.name) + ' — ' : ''}${escT(n.address)} · vig ${escT(n.vig ?? '?')}</option>`).join('');   // t1301u H2
+  sel.innerHTML = world.ravens.slice().sort((a, b) => (vigOf(b) || 0) - (vigOf(a) || 0))
+    .map(n => `<option value="${escT(n.address)}">${n.name ? escT(n.name) + ' — ' : ''}${escT(n.address)} · vig ${escT(vigOf(n) ?? '?')}</option>`).join('');   // t1301u H2
   sel.value = HOME.address; sel.onchange = () => { HOME = world.byAddr[sel.value]; spawnAt(HOME); applyLocalShipSkin(); highlightHome(); if (net.ws) netClose(); };
   $('homeMsg').textContent = '';   // списка воронов нет: ворон = аккаунт оплаты (живые билеты) или ?home= / сохранённый (заглушка)
   const cnt = {}; world.nodes.forEach(n => cnt[n.type] = (cnt[n.type] || 0) + 1);
@@ -2631,12 +2625,13 @@ HOME = picked.home; spawnAt(HOME); applyLocalShipSkin();
     globalThis.SpaceHuntI18n.t("m0079") +
     (C.bankPool(bank) ? (" "+globalThis.SpaceHuntI18n.ht("m0080",{p0:(C.bankPool(bank))})+" ")+"<b class=\"gold\">◉"+(C.bankPool(bank))+"</b>" : '');
   $('startBtn').onclick = () => { if (S.started && !S.ended) return; startSession(); };   // t704u/t707u: «Начать» только для ?menu=0 / блокировки; гибель — экран #deathBox
-  fetch('/api/tickets').then(r => r.ok ? r.json() : null).then(info => {
-    if (!info || !info.live) return;
+  fetch('/api/tickets', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(raw => {   // t2802 item 3: strict fields, text nodes only
+    const info = parseTicketInfo(raw), note = $('payNote');
+    if (!info) return;
+    if (!info.live) { if (note && info.reason === 'sales-paused') payNoteFill(note, info, globalThis.SpaceHuntI18n.t); return; }
     ticketsLive = true;
     if (S.started && !S.ended && ROLE === 'hunter' && (S.phase === 'lobby' || S.phase === 'verify') && S.role !== 'pending' && S.role !== 'hunter' && !localHuntAllowed() && !net.autoOffer) showTicketPending();   // ?start=1: вход раньше ответа /api/tickets
-    const note = $('payNote');
-    if (note) note.innerHTML = (globalThis.SpaceHuntI18n.ht("m0081",{p0:(info.price),p1:(info.ticketDrops),p2:(info.pool),p3:(info.networkId)})+" ")+"<b>"+(info.price)+" XAH</b>"+(" "+globalThis.SpaceHuntI18n.ht("m0082",{p0:(info.price),p1:(info.ticketDrops),p2:(info.pool),p3:(info.networkId)})+" ")+"<b>"+(info.pool)+"</b>"+(" "+globalThis.SpaceHuntI18n.ht("m0083",{p0:(info.price),p1:(info.ticketDrops),p2:(info.pool),p3:(info.networkId)}));
+    if (note) payNoteFill(note, info, globalThis.SpaceHuntI18n.t);
     startBtnText(); roleInfoText(info);
   }).catch(() => {});
   // t991u: прогрев капсулы клада (PMREM env + PBR/clearcoat шейдеры) и корпуса стража ДО старта охоты —
@@ -2690,7 +2685,7 @@ function applyAuthHome(auth) {
   }
 }
 // t1120: local map absence is not generation. Server confirms saved identity/current-hunt readiness.
-// CONTINUE is enabled only for ready, never by elapsed time; errors/next-hunt have separate menu/retry.
+// CONTINUE is enabled only for ready, never by elapsed time; error has retry, temp/none (t2802) have the menu.
 let dockWaitOn = false, dockWaitController = null, dockWaitIdentity = '';
 // t1097u: HOME/spawn зрителя и join-адрес = док SignIn, не DEFAULT_HOME MAG
 function authDockNode() {
@@ -2719,17 +2714,18 @@ async function afterAuth() {
   if (faqSignInIdentity === auth.address + '|' + auth.sid) await faqUI.afterSignIn(auth);
   if (AUTH?.address !== auth.address || AUTH?.sid !== auth.sid) return;
   serverAnalytics?.syncAuth();if(auth.analyticsOnly){showMainMenu();return;}
+  if (AUTH?.licenceChecked === false) { await recheckLicence(); if (AUTH?.address !== auth.address || AUTH?.sid !== auth.sid) return; auth.hasRaven = !!AUTH.hasRaven; }   // t2802: sign-in came back before the ledger answered
   if (!auth.hasRaven) { applyAuthHome(auth); showMainMenu(); return; }
   if (await autoEnterPaidSeat('auth', null, { loadingOk: true })) return;   // t1378u: оплатил (Xaman/перезагрузка) — сразу в сектор, не в меню
   if (AUTH?.address !== auth.address || AUTH?.sid !== auth.sid || (S.started && !S.ended)) return;
   let status;
   try { if (window.__loadMsg) window.__loadMsg(globalThis.SpaceHuntI18n.t('load.dockCheck')); } catch (_) {}   // t1296u
-  try { status = await fetchPlayerDock(auth, MODE); } catch (_) { status = { state: 'error' }; }
-  if (status.state === 'error' && globalThis.SH_LEDGER && world.byAddr[auth.address]?.type === 'raven') status = { state: 'ready', source: 'map' };   // t2310: nodes have no /api/player-dock (401); the nodes' map is the dock truth (as DO 'ready')
+  try { status = await dockRead(auth); } catch (e) { status = { state: 'error' }; if (e && e.message === 'session-revoked') { try { dispatchEvent(new CustomEvent('sh-session-revoked', { detail: { reason: 'superseded', sid: auth.sid } })); } catch (_) {} return; } }   // t2802 v2: node said revoked -> sh-xaman-qr drops it -> 'Signed in elsewhere.'
   if (AUTH?.address !== auth.address || AUTH?.sid !== auth.sid) return;
   if (status.state === 'ready' && world.byAddr[auth.address]?.type === 'raven') { applyAuthHome(AUTH); showMainMenu(); }
   else showDockWait(auth, status);
 }
+const dockRead = auth => fetchPlayerDock(auth, MODE, fetch, { mapDock: a => world.byAddr[a]?.type === 'raven' });   // t2802: the node's dock answer; the map only when the node has no route
 function showDockWait(auth, initial) {
   const address = auth.address, identity = address + ':' + (auth.sid || '');
   if (dockWaitOn && dockWaitIdentity === identity) return;
@@ -2737,18 +2733,18 @@ function showDockWait(auth, initial) {
   const box = $('dockWaitBox'), btn = $('dockWaitOk'), st = $('dockWaitStatus'), title = $('dockWaitTitle');
   const retry = $('dockWaitRetry'), menu = $('dockWaitMenu');
   if (!box) { dockWaitOn = false; showMainMenu(); return; }
-  let ready = false;
+  let ready = false, temp = false;
   const current = () => dockWaitOn && dockWaitIdentity === identity && AUTH?.address === address && AUTH?.sid === auth.sid;
   const render = result => {
     if (!current()) return;
-    const v = dockView(result.state); ready = v.ready;
+    const v = dockView(result.state); ready = v.ready; temp = result.state === 'temp';
     title.textContent = v.title; st.textContent = v.status; btn.disabled = !ready;
-    retry.hidden = !['error','next-hunt'].includes(result.state);
+    retry.hidden = result.state !== 'error';
   };
   const close = () => { dockWaitController?.stop(); box.style.display = 'none'; dockWaitOn = false; dockWaitIdentity = ''; };
-  dockWaitController = watchDock({ read: () => fetchPlayerDock(auth, MODE), isCurrent: current, render });
+  dockWaitController = watchDock({ read: () => dockRead(auth), isCurrent: current, render });
   box.style.display = 'flex'; render(initial || { state: 'pending' });
-  if (!initial || initial.state === 'pending' || initial.state === 'next-hunt') dockWaitController.start();
+  if (!initial || initial.state === 'pending') dockWaitController.start();
   retry.onclick = () => { if (current()) dockWaitController.start(); };
   menu.onclick = () => { if (!current()) return; close(); showMainMenu(); };
   btn.onclick = () => {
@@ -2756,18 +2752,32 @@ function showDockWait(auth, initial) {
     close();
     try { localStorage.setItem('hunt.home', address); } catch (_) {}
     // Explicit click only. A stale local world is rebuilt on reload, never patched mid-hunt.
+    if (temp) { showMainMenu(); return; }   // t2802 v3: temp dock = the dock comes with the hunt's welcome (adoptTempDocks), no reload
     if (world.byAddr[address]?.type !== 'raven') { pageNav(null, 'user'); return; }
     applyAuthHome(AUTH); showMainMenu();
   };
+}
+// t2802: hasRaven = the on-ledger Odin licence, asked from the Pages Function (same check as the ticket gate). licenceChecked false = ledger unreachable: keep the saved value.
+async function recheckLicence() {
+  const a = AUTH && { address: AUTH.address, sid: AUTH.sid };
+  if (!a || !a.address || AUTH.analyticsOnly) return;
+  let j = null;
+  try {
+    let to; const r = await Promise.race([fetch('/api/xaman-auth/licence', { cache: 'no-store' }), new Promise(res => { to = setTimeout(() => res(null), 7000); })]); clearTimeout(to);
+    j = r && r.ok ? await r.json() : null;
+  } catch (_) { return; }
+  if (!j || j.ok !== true || j.licenceChecked !== true || j.address !== a.address || !AUTH || AUTH.address !== a.address || AUTH.sid !== a.sid) return;
+  const changed = AUTH.hasRaven !== (j.hasRaven === true);
+  AUTH.licenceChecked = true; AUTH.hasRaven = j.hasRaven === true;
+  try { localStorage.setItem('hunt.auth', JSON.stringify(AUTH)); } catch (_) {}
+  if (changed) { try { applyTicketGate(); } catch (_) {} }
 }
 async function requireXamanAuth() {
   if (AUTH && AUTH.address) {   // t1019u: сохранённый вход проверяем — не погашен ли новым устройством
     const checked={...AUTH};
     try { const r = await fetch('/api/xaman-auth/session?address=' + encodeURIComponent(checked.address) + '&sid=' + encodeURIComponent(checked.sid || ''), { cache: 'no-store' }); const j = r.ok ? await r.json() : null; if (AUTH?.address!==checked.address||AUTH?.sid!==checked.sid)return AUTH; if (j && j.ok === false) { sectorFullUI?.reset();serverAnalytics?.reset(); faqUI.reset(); faqSignInIdentity = ''; AUTH = null; globalThis.SpaceHuntI18n.clearAuth(); try { localStorage.removeItem('hunt.auth'); } catch (_) {} } } catch (_) {}
   }
-  if (AUTH && AUTH.address && AUTH.hasRaven !== true && !AUTH.analyticsOnly && globalThis.SH_LEDGER) {   // t2310: saved sign-in from before the fix had hasRaven false -> re-check on the nodes' map (DO: ravenOf)
-    try { const hr = await globalThis.SH_LEDGER.create({}).isRaven(AUTH.address); if (hr === true && AUTH && AUTH.address) { AUTH.hasRaven = true; try { localStorage.setItem('hunt.auth', JSON.stringify(AUTH)); } catch (_) {} } } catch (_) {}
-  }
+  await recheckLicence();   // t2802: saved sign-ins take hasRaven from the on-ledger Odin licence (worker), not from a map
   if (AUTH && AUTH.address) {
     try { $('authBox').style.display = 'none'; } catch (_) {}
     authWatch();   // t1022u
@@ -2938,7 +2948,7 @@ function tabLockYield() {
 function onAuthSigned(s) {
   closeAuthPayloadWs();   // t2721u (S121): the signed payload's Xaman socket is done - its later {expired} must never reopen the sign-in box
   sectorFullUI?.reset();serverAnalytics?.reset();
-  AUTH = { address: s.address, analyticsOnly:!!s.analyticsOnly,hasRaven: !!s.hasRaven, at: Date.now(), userToken: typeof s.userToken === 'string' && s.userToken ? s.userToken : null, sid: typeof s.sid === 'string' ? s.sid : null };   // t1298u: chat token only via /api/comms/game-token (live sid), not stored in hunt.auth
+  AUTH = { address: s.address, analyticsOnly:!!s.analyticsOnly,hasRaven: !!s.hasRaven, licenceChecked: s.licenceChecked !== false, at: Date.now(), userToken: typeof s.userToken === 'string' && s.userToken ? s.userToken : null, sid: typeof s.sid === 'string' ? s.sid : null };   // t1298u: chat token only via /api/comms/game-token (live sid), not stored in hunt.auth
   try { localStorage.setItem('hunt.auth', JSON.stringify(AUTH)); } catch (_) {}
   serverAnalytics?.syncAuth();authWatch();   // t1022u: живой канал отзыва
   if (typeof s.takeOver === 'string' && s.takeOver) { net.takeOverTok = s.takeOver; setTimeout(() => { if (net.takeOverTok === s.takeOver) net.takeOverTok = null; }, 4 * 60 * 1000); }   // t1019u: вход на новом устройстве → корабль перейдёт сюда
@@ -5570,24 +5580,13 @@ function exitHoldStart() {
   exitHoldPaint(0.001);
   exitHoldRaf = requestAnimationFrame(exitHoldTick);
 }
-// t1534u: live Vigilance (odinseyes.io starmap "vig" = registry vigflow) for the dock card; server-cached /api/starmap, refresh 10 min, silent fallback to the world node.
-let DOCK_VIG = Object.create(null);
-async function loadDockVig() {
-  try {
-    const r = await fetch('/api/starmap?mode=funding', { cache: 'no-store' }); if (!r.ok) return;
-    const j = await r.json(); const m = Object.create(null);
-    for (const n of (j && Array.isArray(j.nodes)) ? j.nodes : []) if (n && n.type === 'raven' && typeof n.address === 'string' && Number.isFinite(+n.vig)) m[n.address] = Math.max(0, Math.round(+n.vig));
-    if (Object.keys(m).length) DOCK_VIG = m;
-  } catch (_) {}
-}
-setTimeout(loadDockVig, 4000); setInterval(loadDockVig, 10 * 60 * 1000);
-const dockVigOf = n => { if (!n || n.type === 'eye') return null; const v = DOCK_VIG[n.address]; return v != null ? v : (Number.isFinite(+n.vig) ? Math.max(0, Math.round(+n.vig)) : null); };
+VIG.start(4000);   // t2802 items 7-8: live Vigilance (vig-source.mjs) for every reader (dock card, spheres, target info, home list)
 function renderDock() {
   const dk = canDockAct() ? C.dockAt(world, S, HOME, R_SHOP) : null; curDock = dk;
   const dkAddr = dk ? dk.node.address : ''; if (dkAddr !== dockSfxAddr) { if (dkAddr) sfx('dock'); dockSfxAddr = dkAddr; }
   const h = hull();
   const cost = repairCostNow();
-  const key = dk ? [dk.node.address, S.hp, S.balance, S.hull, S.cargo, S.repairUsed ? 1 : 0, cost, S.phase, dk.isEye ? '' : dockVigOf(dk.node)].join('|') :'-';   // t2560 bug1: '' is the 'force redraw' value set by ~20 events; a no-dock frame must never match it or the panel stays up in flight   // t1534u: + vigilance
+  const key = dk ? [dk.node.address, S.hp, S.balance, S.hull, S.cargo, S.repairUsed ? 1 : 0, cost, S.phase, dk.isEye ? '' : vigOf(dk.node)].join('|') :'-';   // t2560 bug1: '' is the 'force redraw' value set by ~20 events; a no-dock frame must never match it or the panel stays up in flight   // t1534u: + vigilance
   if (key === dockKey) return; dockKey = key;
   const el = $('dock'); const wrap = $('dockWrap'); if (!dk) { el.style.display = 'none'; if (wrap) { wrap.classList.remove('isOn'); wrap.style.display = 'none'; } return; }
   const homeEye = !!(dk.isEye || dk.isHome);
@@ -5596,7 +5595,7 @@ function renderDock() {
   const dockCoin = n => "<b class=\"gold dockNum\">"+ico("coin")+Math.max(0, Math.round(+n || 0))+"</b>";   // t1372u: game coin icon, Unbounded number; scoped to this card
   let html = "<b class=\"dockTitle\">"+(title)+"</b><br>";   // t1540u: foreign raven dock = title + Vigilance only (no hull/hold/balance)
   if (dk.isHome || dk.isEye) html += "<span class=\"dockLine\">"+(globalThis.SpaceHuntI18n.ht("m0306",{p0:(title),p1:(h.name),p2:("<span class=\"dockNum\">"+(S.hp)+"</span>"),p3:("<span class=\"dockNum\">"+(h.hp)+"</span>"),p4:(S.cargo),p5:(S.balance)})+" ")+dockCoin(S.cargo)+(" "+globalThis.SpaceHuntI18n.ht("m0307",{p0:(title),p1:(h.name),p2:(S.hp),p3:(h.hp),p4:(S.cargo),p5:(S.balance)})+" ")+dockCoin(S.balance)+"</span><br>";
-  { const vg = dk.isEye ? null : dockVigOf(dk.node); if (vg != null) html += "<span class=\"dockLine\">Vigilance: <b class=\"dockNum\">"+vg+"</b></span><br>"; }   // t1534u: number only, no external text
+  { const vg = dk.isEye ? null : vigOf(dk.node); if (vg != null) html += "<span class=\"dockLine\">Vigilance: <b class=\"dockNum\">"+vg+"</b></span><br>"; }   // t1534u: number only, no external text
   if (S.phase === 'extract') html += "<span class=\"dockExtract\">"+(globalThis.SpaceHuntI18n.ht("m0308"))+"</span><br>";
   if (homeEye) html += "<button data-a=\"unload\" "+(S.cargo > 0 ? '' : 'disabled')+">"+(globalThis.SpaceHuntI18n.ht("m0309",{p0:(S.cargo > 0 ? '' : 'disabled'),p1:(S.cargo)}))+"</button>";
   if (homeEye) {
@@ -5782,15 +5781,15 @@ async function applyRoomMapInPlace(rmap) {
   if (!rmap || !rmap.ok) return false;
   const next = C.buildWorld(rmap.map, { seed: rmap.seed });
   for (const n of next.treasures) C.guardList(n.treasure, gHp(n.treasure));
-  const id = RMx.identityOf(C, next, rmap);
-  if (WORLD_ID.mapId === id.mapId && WORLD_ID.worldSig === id.worldSig && world && world.seed === next.seed) return true;
+  const id = RMx.identityOf(C, next, rmap), td = welcomeDocks({ docks: rmap.docks || [] });   // t2802 v3: rmap.docks = the temp docks rmap.map was built with
+  if (WORLD_ID.mapId === id.mapId && WORLD_ID.worldSig === id.worldSig && world && world.seed === next.seed) { TEMP = td; return true; }
   try { for (const a of [...chase.keys()]) endChase(a); } catch (_) {}
   paintJobs.length = 0; ravenPaintYielding = true;
   for (const cp of copies) { try { scene.remove(cp); } catch (_) {} }
   copies.length = 0; solids.length = 0; treasureGroups.clear(); lootCaps.clear(); orbsByAddr.clear();
   orbiters.length = 0; ringObjs.length = 0; safeRings.length = 0; starGlow.length = 0;
   bhDisks.length = 0; eyeGasLayers.length = 0; eyeBodies.length = 0; vigSpheres.length = 0;
-  world = next; WORLD_ID = id;
+  world = next; WORLD_ID = id; TEMP = td;
   fillCopy(0, 0, true);
   await drainRavenPaints();
   for (const n of world.treasures) refreshTreasure(n);
@@ -5802,6 +5801,18 @@ async function applyRoomMapInPlace(rmap) {
   try { ensureSignedHome(); } catch (_) {}
   if (HOME) try { spawnAt(HOME); highlightHome(); } catch (_) {}
   return true;
+}
+// t2802 v3: the node's welcome names the session's temp docks (CONTRACTS temp-dock). A wallet in that list gets its own dock: the world is rebuilt in place from the
+//   baseline map + applyTempDocks (the node's function, so the same world the core runs), once per docks list, before this welcome is applied. A list that did not change never rebuilds.
+async function adoptTempDocks(td, m) {
+  if (adoptTempDocks._busy) { adoptTempDocks._late = m; return; }
+  adoptTempDocks._busy = true; TEMP = td;   // set first: one attempt per docks list, never a loop
+  try { await applyRoomMapInPlace({ ok: true, map: applyTempDocks(sm, td.list), seed: world.seed, mapId: WORLD_ID.mapId, docks: td.list }); }
+  catch (e) { try { console.error('[temp-docks] adopt', e); } catch (_) {} }
+  adoptTempDocks._busy = false;
+  const late = adoptTempDocks._late; adoptTempDocks._late = null;
+  try { onNet(m); } catch (_) {}
+  if (late) { try { onNet(late); } catch (_) {} }
 }
 async function enterAfterHuntMap(wantId) {
   if (enterAfterHuntMap._busy) return;
@@ -6172,7 +6183,7 @@ loadDockNames(); setInterval(loadDockNames, 10 * 60 * 1000);
 function dockLabel(addr, liveName) {
   if (addr === DOCK_CAPTAIN) return DOCK_CAPTAIN_LABEL;
   const mapped = dockNameOf(addr);
-  if (mapped && DOCK_NAMES[addr] && DOCK_NAMES[addr].src === 'nick') return mapped;   // t1521u: a game nick beats a live peer label
+  if (mapped && DOCK_NAMES[addr] && DOCK_NAMES[addr].src === 'game') return mapped;   // t1521u: a game nick beats a live peer label
   const live = cleanDn(liveName || '');
   return live || mapped || C.short(addr);
 }
@@ -6220,7 +6231,8 @@ function applyNetClock(m, quiet) {
   if (m.phase) S.phase = m.phase;
   if (Array.isArray(m.roles)) {
     const me = m.roles.find(r => r.address === MY());
-    if (me && me.role) S.role = me.role;
+    if (me && me.role) S.role = roleFor(me.role, MY(), TEMP, S.role);   // t2802 v3: 'no-dock' = paid without a provable dock: watch (ticket refunded in R) - unless the wallet has a temp dock in docks
+    if (me && me.role === 'no-dock' && roleFor('no-dock', MY(), TEMP, null) === 'spectator' && net.noDockFor !== net.session) { net.noDockFor = net.session; log(globalThis.SpaceHuntI18n.t('hunt.noDock'), 'gold'); }
     for (const r of m.roles) { const p = peers.get(r.address); if (p) p.role = r.role; }
   }
   syncTicketAdmission(m);
@@ -6463,11 +6475,12 @@ function onNet(m) {
       // t1227u: room world identity (map bytes + built layout) — the only authority for "same universe"
       if (RMx.mismatch(WORLD_ID, m)) { roomMapReload('welcome', m); return; }
       if (m.mapId) RMx.reloadReset(sessionStorage);
+      { const td = welcomeDocks(m); if (adoptTempDocks._busy || (td && td.key !== TEMP.key)) { void adoptTempDocks(td || TEMP, m); return; } }   // t2802 v3: temp docks before anything of this welcome is applied
       // в секторе уже есть вороны с другой вселенной — перезаходим в раскладку комнаты (один раз) — legacy server without mapId
       if (!m.mapId && m.seed && m.seed !== world.seed && C.isRandomSeed(m.seed) && sessionStorage.getItem('hunt.roomSeed') !== m.seed) {
         try { sessionStorage.setItem('hunt.roomSeed', m.seed); } catch (_) {}
         if (paidLatch(m.session)) {   // t2515: a paid player never reloads: adopt the room seed in place (the block covers the screen), then handle this welcome again
-          void (async () => { try { await applyRoomMapInPlace({ ok: true, map: sm, seed: m.seed }); } catch (e) { try { console.error('[room-seed] adopt', e); } catch (_) {} } try { onNet(m); } catch (_) {} })();
+          void (async () => { try { await applyRoomMapInPlace({ ok: true, map: applyTempDocks(sm, TEMP.list), seed: m.seed, docks: TEMP.list }); } catch (e) { try { console.error('[room-seed] adopt', e); } catch (_) {} } try { onNet(m); } catch (_) {} })();
           return;
         }
         const u = new URL(location.href); u.searchParams.set('seed', m.seed); if (m.ledger) u.searchParams.set('ledger', m.ledger);
@@ -6483,7 +6496,8 @@ function onNet(m) {
       net.guardSnap=new Map();
       if(net.rules?.authority>=2 && m.you){const e=[m.you.x,m.you.y,m.you.z].every(v=>typeof v==='number'&&Number.isFinite(v))?Math.hypot(C.wdelta(S.x,m.you.x),C.wdelta(S.y,m.you.y),m.you.z-S.z):Infinity;if(S.started&&!S.ended&&net.welcomeSeen===m.session&&e<CORR_SMALL){S.corr={x:m.you.x,y:m.you.y,z:m.you.z,left:CORR_BLEND_S};}else if(Number.isFinite(e)){S.x=m.you.x;S.y=m.you.y;S.z=m.you.z;S.vx=S.vy=S.vz=0;}net.welcomeSeen=m.session;S.cargo=m.you.cargo||0;}   // t2714u: re-welcome (failover/resume) blends, no snap
       // t1097u: зритель/гость — камера у дока SignIn (или серверных you.xyz), не у MAG
-      if (ROLE === 'spectator' || (m.you && (m.you.guest || m.you.role === 'spectator'))) {
+      const youRole = m.you && m.you.role ? roleFor(m.you.role, MY(), TEMP, S.role) : null;   // t2802 v3
+      if (ROLE === 'spectator' || (m.you && (m.you.guest || youRole === 'spectator'))) {
         if (ensureSignedHome()) { S.pin = { x: S.x, y: S.y, z: S.z }; S.vx = S.vy = S.vz = 0; }
         else if (m.you && [m.you.x, m.you.y, m.you.z].every(v => typeof v === 'number' && isFinite(v))) {
           S.x = m.you.x; S.y = m.you.y; S.z = m.you.z; S.vx = S.vy = S.vz = 0;
@@ -6492,7 +6506,7 @@ function onNet(m) {
           S.pin = { x: S.x, y: S.y, z: S.z };
         }
       }
-      if (m.you && m.you.role) S.role = m.you.role;
+      if (youRole) S.role = youRole;
       if (m.you && m.you.balance != null) S.balance = m.you.balance;
       if (m.you && m.you.looted > S.lootCoins) S.lootCoins = m.you.looted;
       if (m.you && m.you.repairUsed) S.repairUsed = true;
@@ -8138,7 +8152,7 @@ function hud() {
         : "<button id=\"loot\" "+(S.started && !S.ended && inR ? '' : 'disabled')+">"+(globalThis.SpaceHuntI18n.ht("m0589",{p0:(S.started && !S.ended && inR ? '' : 'disabled'),p1:(inR ? '' : " "+globalThis.SpaceHuntI18n.t("m1501",{p0:(R_SHOP)}))}))+"</button>";
     } else if (tr) x += "<span class=\"dim\">"+(globalThis.SpaceHuntI18n.ht("m0590"))+"</span><br>";
     else if (t.type === 'raven' || t.type === 'eye') {
-      const vig = t.type === 'raven' ? (+t.vig || 0) : null;
+      const vig = t.type === 'raven' ? (vigOf(t) || 0) : null;
       const { lo, hi } = vigRel();
       const vt = vig != null ? ((vig - lo) / (hi - lo)) : 0;
       x += t === HOME ? globalThis.SpaceHuntI18n.t("m1502",{p0:(R_SAFE)}) : t.type === 'eye' ? globalThis.SpaceHuntI18n.t("m1503",{p0:(R_SAFE)}) : (globalThis.SpaceHuntI18n.ht("m0594"))+"<br>";
@@ -8675,6 +8689,8 @@ setInterval(() => { try { if ((!S.started || S.ended) && net.ws && net.ok && net
 function authLossInfo() {
   let kind = 'ended', qrExp = 0, qrExpired = false, haveLocal = false;
   try {
+    const rv = JSON.parse(localStorage.getItem('sh-qr-revoked') || 'null');   // t2802 item 2: the node said a newer sign-in of this wallet replaced this one
+    if (rv && (rv.reason === 'superseded' || rv.reason === 'ended') && AUTH && rv.address === AUTH.address && (!rv.sid || !AUTH.sid || rv.sid === AUTH.sid)) { const k = rv.reason === 'ended' ? 'ended' : 'elsewhere'; return { kind: k, text: globalThis.SpaceHuntI18n.t('auth.loss.' + k), qrExp: 0, qrExpired: false, haveLocal: false }; }   // t2802 v2: node 'ended' (logout) is a normal end, not 'elsewhere'
     const s = JSON.parse(localStorage.getItem('sh-qr-session') || 'null');
     haveLocal = !!(s && s.token);
     qrExp = Number(s && s.exp) || 0; qrExpired = !!(qrExp && qrExp <= Date.now());
