@@ -13,6 +13,7 @@ import { gameKey } from './game-key.js';
 import { fetchHuntSettlement, xahauRpc } from '../hunt-settle.mjs?v=t2640-audit-v1-t2800-v4-t2801v3';   // t2655 B: same module instance as main.js
 import { ageOf, leftAfterAge, roomPhaseLeft, clockPoint, clockMoved } from '../hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-v7';
 import { ticketTxjson } from './ticket.js?v=t2129';
+import { createPlayerReg } from './player-reg.mjs?v=t2804v1';   // t2804: the bank hook's player row P+account, read before a ticket is offered
 import { lobbySeatFromMsg, ticketTxMatches, ledgerSchedule } from './lobby-seat.js?v=t2704u-seat-v1';   // t2704u
 import { readSession } from '../sh-xaman-qr.js?v=t2320-t2802v5-t2803v1';
 import { flow as FLOW, potModel } from '../session-flow.mjs?v=t2714u-flow-v2-t2721u-s121-v3-t2800-v4-t2801v3';   // t2714u: same instance as main.js
@@ -32,7 +33,11 @@ const T = {
     tls: 'The leading game server is not reachable from a browser. Ticket sales are paused.',
     cert: "The leading game server's certificate is about to expire. Ticket sales are paused.",
     unreach: 'The leading game server is not responding. Ticket sales are paused.',
-    playable: 'This hunt can no longer start in the time left. Ticket sales are closed.' },   // t2283 auto-open: EN only
+    playable: 'This hunt can no longer start in the time left. Ticket sales are closed.',
+    regTitle: 'Register your wallet', regText: 'This wallet is not registered with the bank yet. Sign the registration payment in Xaman: 1 drop, sent straight back by the bank. Your ticket comes next.',
+    regUnknown: 'Cannot check your wallet registration on Xahau right now. No payment was requested. Try again in a moment.',
+    regTimeout: 'The registration payment is signed but the bank has not registered this wallet yet. Wait a few seconds and press Pay again.',
+    ledgerRejected: 'The ledger rejected this payment' },   // t2283 auto-open: EN only
   ru: { wait: 'Открытой охоты пока нет: кластер скоро откроет следующую сессию', closed: 'Продажа билетов на эту сессию закрыта', paid: 'Оплата подписана. Ждём, пока банк выдаст место…',
     seatTimeout: 'Оплата подписана, но места в ledger пока нет. Проверьте Xaman; неудачный билет банк вернёт.', noKey: 'Этот браузер не умеет делать игровой ключ (нет WebCrypto Ed25519). Используйте свежий Chrome, Edge, Safari или Firefox.',
     noXaman: 'Сначала войдите через Xaman', live: 'Подключено к игровому кластеру', switching: 'Узел игры потерян: переключаемся на резервный…',
@@ -42,8 +47,13 @@ const T = {
     tls: 'Ведущий сервер недоступен для браузера. Продажа приостановлена.',
     cert: 'У ведущего сервера истекает сертификат. Продажа приостановлена.',
     unreach: 'Ведущий сервер не отвечает. Продажа приостановлена.',
-    playable: 'В оставшемся окне охота уже не успеет начаться. Продажа билетов закрыта.' } };
+    playable: 'В оставшемся окне охота уже не успеет начаться. Продажа билетов закрыта.',
+    regTitle: 'Регистрация кошелька', regText: 'Этот кошелёк ещё не зарегистрирован в банке. Подпишите в Xaman платёж регистрации: 1 drop, банк сразу вернёт его. Затем будет билет.',
+    regUnknown: 'Сейчас не удаётся проверить регистрацию кошелька в Xahau. Оплата не запрошена. Повторите через минуту.',
+    regTimeout: 'Платёж регистрации подписан, но банк ещё не зарегистрировал кошелёк. Подождите несколько секунд и нажмите «Оплатить снова».',
+    ledgerRejected: 'Леджер отклонил этот платёж' } };
 const tr = k => { const id = 'cluster.note.' + k; try { const I = globalThis.SpaceHuntI18n; if (I && typeof I.t === 'function') { const v = I.t(id); if (v && v !== id) return v; } } catch {} let loc = 'en'; try { loc = (globalThis.SpaceHuntI18n && SpaceHuntI18n.locale && SpaceHuntI18n.locale()) || 'en'; } catch {} return (T[loc] || T.en)[k] || T.en[k] || k; };   // t2497: chip via I18n.t; T kept as fallback
+const ledgerFail = d => typeof d === 'string' && /^t(ec|em|ef|el)[A-Z_]/.test(d) ? d : null;   // t2804: Xaman dispatched_result of a signed payload that the ledger did not accept
 export function liveRules(C, cfg = {}) {
   const c = C || {}, drops = String(cfg.ticketDrops || '10000000');
   return { seatLimit: 16, authority: 2, plasmaRelease: 1, movementGraceMs: 4000, pvpDmg: c.PVP_DMG, hitRadius: c.R_HIT, safeRadius: c.SAFE_RADIUS, guardSync: 1,
@@ -198,7 +208,7 @@ export class HuntBridge {
   send(str) {
     if (this.readyState !== 1) return; let m; try { m = JSON.parse(str); } catch { return; }
     if (m.t !== 'state') this.tr('>', m.t);
-    if (m.t === 'join') { this.join = m; this.address = m.authAddress || m.address; this.loop(); return; }
+    if (m.t === 'join') { this.join = m; this.scopeTo(m.authAddress || m.address); this.loop(); return; }
     if (m.t === 'leave') { if (this.cs) this.cs.send(str); return void setTimeout(() => this.close(), 300); }
     if (m.t === 'ticket-request' || m.t === 'pay-next') { this.ticket(m).catch(e => this.deliver({ t: 'ticket-denied', reason: String(e && e.message || e) })); return; }
     if (this.live && this.cs) this.cs.send(str);
@@ -249,7 +259,20 @@ export class HuntBridge {
       rules: liveRules(this.C, this.cfg), capacity: h.capacity || null, nextCapacity: null, youNeedTicket: lobby && !this.seatOk(), stats: null });
     if (!h.cluster || !h.cluster.sid) this.note('wait');
   }
-  key() { return this._key ||= gameKey(this.address, { store: this.keyStore }); }
+  key() { return this._key ||= gameKey(this.address, { store: this.keyStore }); }   // t2804: scopeTo() drops it with the address
+  // t2804: every per-wallet field of this bridge belongs to ONE address; a different address starts clean (game key, paid seat, payloads, seat flags, the node socket)
+  scopeTo(addr) {
+    if (!addr || addr === this.address) return;
+    const first = !this.address, old = this.cs; this.address = addr;
+    if (first) return;
+    this._key = null; this.paid = null; this.tkPend = null; this.lgPend = null; this.seated = false; this.seatConfirmed = null; this.lobbyPaid = null; this.seatSid = null;
+    this.live = false; this.csTok = null; this.cs = null; try { old && old.close(); } catch {}
+  }
+  // t2804: bank hook player row of THIS wallet: true / false / null (not readable). Only `true` is remembered, per address.
+  regOf(address, fresh) {
+    if (typeof this.regCheck === 'function') return this.regCheck(address, fresh);
+    return (this.regStore ||= createPlayerReg({ fetchImpl: (...a) => this.fetchImpl(...a), rpcs: this.cfg && this.cfg.rpcs, ns: this.cfg && this.cfg.bankNs, pool: POOL })).check(address, { fresh });
+  }
   // t2655: node verdict first (cluster.gate is primary); then this tab's evidence, re-checked by a deduped probe (probeLeader) so a fixed leader re-opens sales by itself.
   async saleGateNow() {
     const store = this.leaderHealth || LEADER_HEALTH, now = Date.now(), c = (this.hr && this.hr.cluster) || {};
@@ -308,6 +331,7 @@ export class HuntBridge {
       you: m.you ? { role: 'hunter', ...m.you, address: m.you.address || this.address } : m.you };
   }
   async ticket(m) {
+    if (m && m.address && m.address !== this.address) this.scopeTo(m.address);   // t2804: the request names the signed-in wallet; a different one starts clean
     if (!this.hr) this.hr = await this.room();
     // already seated (page reloaded into the room seed after paying, or the hunt started while the seat was being confirmed) -> admitted
     if (this.seatOk()) { this.deliver({ t: 'ticket-ok', kind: 'ticket', session: 'S' + this.sid, address: this.address, role: 'pending' }); return; }   // t2704u: paid pending seat counts
@@ -317,6 +341,11 @@ export class HuntBridge {
     if (this.hr.cluster && this.hr.cluster.sellable === false) { this.deliver({ t: 'ticket-denied', code: 'sales-closed', kind: 'ticket', reason: String(this.hr.cluster.windowReason || '') }); return; }   // t2497 v7 [window]: node says not sellable -> no Xaman payload
     if (!this.address) { this.deliver({ t: 'ticket-denied', reason: tr('noXaman'), kind: 'ticket' }); return; }
     if (!(crewFlag() || {}).address || crewFlag().address !== this.address) { this.deliver({ t: 'ticket-denied', code: 'crew-only', reason: tr('crewOnly'), kind: 'ticket' }); return; }   // t2283: sh-ticketpay would answer 400 'bad request'
+    {   // t2804: the bank hook accepts a ticket only from a registered wallet (player row P+account). Missing row -> the LOGIN payment first, never a ticket that the ledger would reject
+      const rg = await this.regOf(this.address, false);
+      if (rg === null) { this.deliver({ t: 'ticket-denied', code: 'reg-unknown', kind: 'ticket', reason: tr('regUnknown') }); return; }
+      if (rg === false) { if (await this.login(m)) return this.ticket({ ...m, refresh: true }); return; }
+    }
     let key; try { key = await this.key(); } catch { this.deliver({ t: 'ticket-denied', reason: tr('noKey'), kind: 'ticket' }); return; }
     const sid = this.sid, drops = String(this.cfg.ticketDrops || '10000000'), session = 'S' + sid;
     if (this.tkPend && this.tkPend.sid === sid && Date.now() - this.tkPend.at < 300000 && !m.refresh) { if (this.tkPend.offer) this.deliver(this.tkPend.offer); return; }   // t2714u: one payload per sid
@@ -335,12 +364,33 @@ export class HuntBridge {
     if (this.tkPend === tk) this.tkPend = null; else if (!(r && r.signed === true)) return;   // superseded by a refreshed QR: the old payload ends silently
     if (!r || r.expired || r.cancelled) return this.deliver({ t: 'ticket-cancelled', uuid: c.uuid, kind: 'ticket', why: 'expired' });
     if (r.signed !== true) return this.deliver({ t: 'ticket-rejected', uuid: c.uuid, kind: 'ticket' });
+    { const bad = ledgerFail(r.dispatched); if (bad) return this.deliver({ t: 'ticket-denied', code: 'ledger-rejected', kind: 'ticket', uuid: c.uuid, reason: tr('ledgerRejected') + ' (' + bad + ').' }); }   // t2804: Xaman reports the ledger result (e.g. tecHOOK_REJECTED): no "waiting for a seat"
     const txid = r.txid || null;
     this.note('paid', 'grn'); this.tr('~', 'paid');
     this.paid = { address: this.address, sid, txid: r.txid || null, xah: Number(drops) / 1e6, at: Date.now(), joined: !!(this.seated || this.live) }; this.savePaid();   // t2655 B
     const ok = await this.waitSeat(0, { txid, sid, drops });   // t2704u: lobby auth OR own validated tx (backoff)
     if (ok) this.deliver({ t: 'ticket-ok', kind: 'ticket', txid, session, address: this.address, role: 'pending' });
     else this.deliver({ t: 'ticket-denied', kind: 'ticket', reason: tr('seatTimeout'), uuid: c.uuid });
+  }
+  // t2804: the LOGIN payment (1 drop, DestinationTag kind 5; the bank hook returns the drop) registers this wallet. Resolves true only when the bank row exists on the validated ledger.
+  async login(m) {
+    const address = this.address, TP = this.cfg.ticketPayUrl || '/api/xaman-pay/ticket', fx = this.fetchImpl || fetch, nap = ms => new Promise(z => setTimeout(z, ms));
+    if (this.lgPend && this.lgPend.address === address && Date.now() - this.lgPend.at < 300000 && !(m && m.refresh)) { if (this.lgPend.offer) this.deliver(this.lgPend.offer); return false; }
+    const lg = this.lgPend = { address, at: Date.now(), offer: null };
+    let c; try { const pr = await fx(TP, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'login', account: address }) }); c = await pr.json(); if (!pr.ok || !c.uuid) throw new Error(c && c.error || ('HTTP ' + pr.status)); }
+    catch (e) { if (this.lgPend === lg) this.lgPend = null; this.deliver({ t: 'ticket-denied', kind: 'ticket', reason: 'Xaman payload: ' + String(e && e.message || e) }); return false; }
+    const link = c.next && c.next.always || '';
+    lg.offer = { t: 'ticket-offer', kind: 'ticket', login: true, title: tr('regTitle'), text: tr('regText'), uuid: c.uuid, qr: c.refs && c.refs.qr_png || null, web: link, deeplink: link, pushed: !!c.pushed, xah: null, drops: '1', session: this.sid ? 'S' + this.sid : null, payer: address };
+    this.deliver(lg.offer);
+    let r = null; const t0 = Date.now();
+    while (Date.now() - t0 < 330000) { await nap(this.loginPollMs || 2000); if (this.lgPend !== lg || this.address !== address) return false; try { const q = await (await fx(TP + '/' + c.uuid)).json(); if (q.resolved || q.expired || q.cancelled) { r = q; break; } } catch {} }
+    if (this.lgPend === lg) this.lgPend = null; else return false;
+    if (!r || r.expired || r.cancelled) { this.deliver({ t: 'ticket-cancelled', uuid: c.uuid, kind: 'ticket', why: 'expired' }); return false; }
+    if (r.signed !== true) { this.deliver({ t: 'ticket-rejected', uuid: c.uuid, kind: 'ticket' }); return false; }
+    { const bad = ledgerFail(r.dispatched); if (bad) { this.deliver({ t: 'ticket-denied', code: 'ledger-rejected', kind: 'ticket', uuid: c.uuid, reason: tr('ledgerRejected') + ' (' + bad + ').' }); return false; } }
+    const t1 = Date.now();
+    while (Date.now() - t1 < (this.regWaitMs || 90000)) { if (this.address !== address) return false; if (await this.regOf(address, true) === true) return true; await nap(this.regPollMs || 2500); }
+    this.deliver({ t: 'ticket-denied', code: 'reg-timeout', kind: 'ticket', uuid: c.uuid, reason: tr('regTimeout') }); return false;
   }
   // t2655 B: per-player refund notice. A paid seat whose hunt ended without this wallet ever being welcomed gets a clear message (amount, SID, tx hash):
   //   node row first (cluster.refunds[]), else the public ledger (like t2640 hunt-settle: pool -> wallet payment after the hunt's R). Jittered backoff, <= 14 reads, one watch per tab.

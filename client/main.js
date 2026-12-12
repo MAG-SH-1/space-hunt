@@ -1,3 +1,5 @@
+import './wallet-scope.mjs?v=t2804v1';   // t2804: FIRST import: at load it adopts / clears the unkeyed per-wallet browser state before anything reads it
+import * as WalletScope from './wallet-scope.mjs?v=t2804v1';
 import { createFaqUI } from './faq-ui.js';
 import { fetchHuntSettlement, sidFromSession, nodePayoutState } from './hunt-settle.mjs?v=t2640-audit-v1-t2800-v4-t2801v3';   // t2640: public ledger settlement
 import { inferScreen, applyScreenDom, touchAllowedFor, inHuntClass, HUB_SCREENS } from './screen-state.js?v=t1874-screens-v2-t1875-nodelay-v1-t1876-specfly-v1-t1887-mint-v1';   // t1869u: one screen at a time
@@ -2412,15 +2414,14 @@ function applyLocalShipSkin() {
 //   урон по стражам round(DMG_OUT × мощь/100) · тяга × скорость/100 · скорость заряда ±10% (не стат карточки).
 // PvP-урон не трогаем (сервер режет до C.PVP_DMG). Капитан с выбранным NFT летает на NFT (его статы карточки);
 // без NFT (nftShip=0) — база Needlefly (или ?baseShip=legacy: био/Lexx), HP как у всех на этом корпусе (t1360u).
-const NFT_KEY = 'hunt.nftShip';
-// приоритет: ?nftShip= (тест, на эту загрузку) → профиль игрока (ship: 0 = без NFT) → старый ключ hunt.nftShip
+let shipOwner = null;   // t2804: the wallet the equipped NFT hull (nftDef) was chosen for; hunt.nftShip (a global, never read) is gone
+// приоритет: ?nftShip= (тест, на эту загрузку) → профиль игрока (ship: 0 = без NFT)
 const bootAcct = (() => { try { return localStorage.getItem('hunt.home') || null; } catch (_) { return null; } })();
 // t1115u: до SignIn имя пустое (не из кэша прошлого входа / hunt.home); корпус можно взять из кэша адреса, если auth ещё не готов
 let profile = Profile.emptyProfile(null);
 let profileGen = 0;   // t1115u: поколение — устаревшие fetch/save после смены аккаунта игнорируются
 { const bootProf = bootAcct ? Profile.loadProfile(bootAcct) : null; if (bootProf && bootProf.ship != null) profile = { ...Profile.emptyProfile(bootAcct), ship: bootProf.ship }; }
 let nftDef = NFT.getShip(qs.has('nftShip') ? qs.get('nftShip') : null);   // t1889: Starter until owned hulls are known — never a cached unowned hull
-if (qs.has('nftShip')) try { nftDef ? localStorage.setItem(NFT_KEY, String(nftDef.id)) : localStorage.removeItem(NFT_KEY); } catch (_) {}
 let nftMesh = null, nftShot = nftDef && NFT.shotProfile(nftDef.id), nftStats = nftDef && NFT.statsOf(nftDef.id);
 const shipNft = new THREE.Group(); shipNft.visible = false; ship.add(shipNft);
 const nftActive = () => !!nftDef;
@@ -2432,7 +2433,7 @@ async function nftFromRefresh() {   // t2801: read-only GET /api/settings (same-
   try { const r = await fetch('/api/settings', { cache: 'no-store' }); if (!r.ok) return; const n = nftFromSid(await r.json()); if (n != null) nftFromSidV = n; } catch (_) {}
 }
 nftFromRefresh(); setInterval(nftFromRefresh, 300000);
-globalThis.SH_NFT_ID = () => nftDef ? nftDef.id : 0;   // t2800 v3: the cluster socket's signed _join carries the selected NFT ship id (0/absent = base ship)
+globalThis.SH_NFT_ID = () => nftDef && (qs.has('nftShip') || (shipOwner && AUTH && AUTH.address === shipOwner)) ? nftDef.id : 0;   // t2800 v3: the cluster socket's signed _join carries the selected NFT ship id (0/absent = base ship)
 // Без NFT корабля — базовый Needlefly (эскиз C, капитан 2026-10-31): броня 86 → HP 86 · мощь 88 · скорость 88, двойные бледные струи.
 // ?baseShip=legacy (lexx|bio) — прежний вид (Lexx / био капитана) только для теста; статы и HP — всё равно базы (сервер считает nft 0 = база).
 const LEGACY_BASE = /^(legacy|lexx|bio)$/i.test(qs.get('baseShip') || '');
@@ -2445,13 +2446,13 @@ const dmgOut = () => Math.max(1, Math.round(DMG_OUT * hullStats().dmgMult));
 const nftSpeedMult = () => hullStats().speedMult;
 const boltSpeed = () => BOLT_SPEED * hullStats().boltSpeedMult;
 const boltSpeedFor = id => BOLT_SPEED * (id ? NFT.statsOf(id) : BASE_STATS).boltSpeedMult;   // t1229u: bolt speed of the server-confirmed hull
-function applyNftShipSkin(id, save = true) {
+function applyNftShipSkin(id) {
   const def = NFT.getShip(id);
   disposeLocalHitFlashes();
   if (nftMesh) { shipNft.remove(nftMesh); NFT.disposeShip(nftMesh); nftMesh = null; }
   nftDef = def; nftShot = def ? NFT.shotProfile(def.id) : null; nftStats = def ? NFT.statsOf(def.id) : null;
   if (def) { nftMesh = NFT.buildNftShip(def.id); shipNft.add(nftMesh); }
-  if (save) try { def ? localStorage.setItem(NFT_KEY, String(def.id)) : localStorage.removeItem(NFT_KEY); } catch (_) {}
+  shipOwner = def ? (AUTH && AUTH.address) || null : null;
   applyLocalShipSkin(); dockKey = ''; if (net.ok) sendState(true);
   return def ? def.id : 0;
 }
@@ -2950,6 +2951,7 @@ function tabLockYield() {
 function onAuthSigned(s) {
   closeAuthPayloadWs();   // t2721u (S121): the signed payload's Xaman socket is done - its later {expired} must never reopen the sign-in box
   sectorFullUI?.reset();serverAnalytics?.reset();
+  WalletScope.scopeTo(s.address); dropWalletMemory(s.address);   // t2804: a different wallet than the stored state's owner starts clean (hull, resume key, paid seat, home)
   AUTH = { address: s.address, analyticsOnly:!!s.analyticsOnly,hasRaven: !!s.hasRaven, licenceChecked: s.licenceChecked !== false, at: Date.now(), userToken: typeof s.userToken === 'string' && s.userToken ? s.userToken : null, sid: typeof s.sid === 'string' ? s.sid : null };   // t1298u: chat token only via /api/comms/game-token (live sid), not stored in hunt.auth
   try { localStorage.setItem('hunt.auth', JSON.stringify(AUTH)); } catch (_) {}
   serverAnalytics?.syncAuth();authWatch();   // t1022u: живой канал отзыва
@@ -3003,12 +3005,10 @@ function authRevoked(reason, opts) {
   authWatchStop();
   cloakHuntView(true);
   try { net.kicked = true; netClose(); } catch (_) {}   // non-final 'leave' (never final)
-  try { localStorage.removeItem('hunt.resume'); } catch (_) {}
+  WalletScope.clear();   // t2804: one owner for the unkeyed per-wallet state (resume key, home, paid seat, sign-in record)
   clearInterval(authPollT); dockWaitController?.stop(); dockWaitOn = false; dockWaitIdentity = ''; if ($('dockWaitBox')) $('dockWaitBox').style.display = 'none'; sectorFullUI?.reset();serverAnalytics?.reset(); faqUI.reset(); faqSignInIdentity = ''; AUTH = null; globalThis.SpaceHuntI18n.clearAuth();
-  try { localStorage.removeItem('hunt.auth'); } catch (_) {}
-  try { localStorage.removeItem('hunt.home'); } catch (_) {}
   profileGen++; profile = Profile.emptyProfile(null); try { if ($('pfName')) $('pfName').value = ''; } catch (_) {}
-  try { clearOwnedCache(); owned = null; } catch (_) {}
+  dropWalletMemory(null);
   try { hideMenus(); } catch (_) {}
   try { log('⏏ ' + (reason || globalThis.SpaceHuntI18n.t("m0100")), 'red'); } catch (_) {}
   try { authUi(globalThis.SpaceHuntI18n.t("m1398",{p0:(reason || globalThis.SpaceHuntI18n.t("m0100"))})); } catch (_) {}
@@ -3052,10 +3052,9 @@ function endAuthSession() {
   clearInterval(authPollT); authWatchStop();
   try { if (AUTH && AUTH.address && AUTH.sid) fetch('/api/xaman-auth/end?address=' + encodeURIComponent(AUTH.address) + '&sid=' + encodeURIComponent(AUTH.sid) + '&cid=' + encodeURIComponent(CLIENT_ID || ''), { method: 'POST', cache: 'no-store', keepalive: true }).catch(() => {}); } catch (_) {}   // t1028u
   sectorFullUI?.reset();serverAnalytics?.reset(); faqUI.reset(); faqSignInIdentity = ''; AUTH = null; globalThis.SpaceHuntI18n.clearAuth();
-  try { localStorage.removeItem('hunt.auth'); } catch (_) {}
-  try { localStorage.removeItem('hunt.home'); } catch (_) {}   // t1087u: не тянуть MAG после смены кошелька
+  WalletScope.clear();   // t1087u/t2804: nothing of the previous wallet stays (sign-in record, home, resume key, paid seat)
   profileGen++; profile = Profile.emptyProfile(null); try { if ($('pfName')) $('pfName').value = ''; } catch (_) {}   // t1115u: имя прошлого входа не оставлять
-  try { clearOwnedCache(); owned = null; } catch (_) {}
+  dropWalletMemory(null);
   try { net.kicked = true; sendExplicitLeave(); netClose({ silent: true }); } catch (_) {}   // t2515: explicit exit may be final; do not double-send leave
   try { if (S) { S.started = false; S.ended = true; } } catch (_) {}   // t1021u: hud/inhunt не рисуют охоту
   authUi(globalThis.SpaceHuntI18n.t("m0087"));   // t1020u+t1021u: cloak+auth до любого кадра с кораблём
@@ -3396,11 +3395,16 @@ function applyProfileData(addr, data) {
   try { if ($('mmPilot') && $('mainMenu') && $('mainMenu').style.display === 'flex') $('mmPilot').textContent = pilotLabel(addr); } catch (_) {}
   try { if (net && net.ok) sendState(true); } catch (_) {}
 }
+// t2804: in-memory wallet state. The equipped hull, the owned-hull list and the hull cache belong to ONE wallet (shipOwner); another wallet (or none) gets the base ship until its own list is read.
+function dropWalletMemory(addr) {
+  try { clearOwnedCache(); owned = null; } catch (_) {}
+  if (nftDef && !qs.has('nftShip') && shipOwner !== (addr || null)) applyNftShipSkin(0);
+}
 function profileSwitch(addr, opts) {
   globalThis.SpaceHuntI18n.syncAuth(AUTH);   // t1115u: сразу очистить чужое имя, затем загрузить СВОЙ профиль с сервера
   opts = opts || {};
   const gen = ++profileGen;
-  try { clearOwnedCache(); owned = null; } catch (_) {}   // t1116u: кэш корпусов прошлого кошелька не тащить
+  dropWalletMemory(addr);   // t1116u/t2804: the previous wallet's hull list AND equipped hull are not carried over
   // мгновенно сбросить UI/память — никакого flash имени предыдущего входа
   profile = Profile.emptyProfile(addr || null);
   try { if ($('pfName')) $('pfName').value = ''; } catch (_) {}
@@ -6464,7 +6468,7 @@ function onNet(m) {
       if (hr.skin != null) {
         const I = globalThis.SpaceHuntI18n, was = nftDef;
         if (hr.note) log('🛡 ' + (hr.note === 'reason' ? I.localizeText(hr.noteArgs.reason).replace('#' + hr.noteArgs.id, was ? was.name : '') : I.t(hr.note, hr.noteArgs || undefined)), 'dim');
-        applyNftShipSkin(hr.skin, hr.save);
+        applyNftShipSkin(hr.skin);
       }
       if (hr.grant) { hullGrant = { ...hr.grant, sid: Number(FLOW.sid) || 0 }; const gt = grantText(grantName(hr.grant), hr.grant); if (gt) log('🛡 ' + globalThis.SpaceHuntI18n.t('hull.granted', { p0: grantName(hr.grant), p1: Math.round(hr.grant.hp), p2: Math.round(hr.grant.max) }), 'dim'); }   // t2801: always say which hull the node actually runs
       if (Array.isArray(m.owned)) owned = m.owned.slice();
@@ -7502,10 +7506,10 @@ function showTicketOffer(m) {
   payPending = false; box.dataset.state = 'offer'; box.dataset.kind = m.kind === 'next' ? 'next' : 'ticket'; releaseLookForPay(); retryBtn(false);
   try { ensureTicketKeyWarn(); } catch (_) {}
   showTicketOffer._uuid = m.uuid || null;
-  $('ticketTitle').textContent = m.kind === 'next' ? globalThis.SpaceHuntI18n.t("m0470") : globalThis.SpaceHuntI18n.t("m0468");
-  setTicketPrice(m.xah);
+  $('ticketTitle').textContent = m.login ? String(m.title || '') : m.kind === 'next' ? globalThis.SpaceHuntI18n.t("m0470") : globalThis.SpaceHuntI18n.t("m0468");   // t2804: m.login = the bank registration payment (1 drop), text from the cluster bridge
+  setTicketPrice(m.login ? null : m.xah);
   const who = (AUTH && AUTH.address) ? C.short(AUTH.address) : (m.payer ? C.short(m.payer) : globalThis.SpaceHuntI18n.t("m0471"));
-  $('ticketText').textContent = m.pushed   // t2625: shorter copy
+  $('ticketText').textContent = m.login ? String(m.text || '') : m.pushed   // t2625: shorter copy
     ? globalThis.SpaceHuntI18n.t("hud.ticket.signPush",{p0:(m.xah),p1:(m.drops),p2:(who)})
     : globalThis.SpaceHuntI18n.t("hud.ticket.sign",{p0:(m.xah),p1:(m.drops),p2:(who)});
   const img = $('ticketQr');

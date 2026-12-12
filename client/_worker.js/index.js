@@ -296,6 +296,17 @@ function ticketTx({ sid, pub, account }) {
   };
 }
 __name(ticketTx, "ticketTx");
+function loginTx({ account }) {
+  return {
+    TransactionType: "Payment",
+    Account: account,
+    Destination: POOL,
+    Amount: "1",
+    DestinationTag: (5 << 29 | 1) >>> 0,
+    NetworkID: 21337
+  };
+}
+__name(loginTx, "loginTx");
 async function onRequestTicket({ request, env }) {
   const url = new URL(request.url), method = request.method.toUpperCase();
   try {
@@ -315,14 +326,14 @@ async function onRequestTicket({ request, env }) {
       } catch {
         return J({ error: "bad request" }, 400);
       }
-      const sid = Number(b.sid), pub = String(b.pub || ""), account = String(b.account || "");
-      if (!Number.isInteger(sid) || sid < 1 || sid >= 1 << 29 || !/^ED[0-9A-F]{64}$/.test(pub) || account !== who.address) return J({ error: "bad request" }, 400);
+      const login = b.kind === "login", sid = Number(b.sid), pub = String(b.pub || ""), account = String(b.account || "");
+      if (account !== who.address || !login && (!Number.isInteger(sid) || sid < 1 || sid >= 1 << 29 || !/^ED[0-9A-F]{64}$/.test(pub))) return J({ error: "bad request" }, 400);
       const gate2 = await ticketAllowed(env, who.address, request.headers.get("x-sh-licence-proof"));
       if (!gate2.ok) return J({ error: gate2.error, reason: gate2.reason }, 403);
       const body = {
-        txjson: ticketTx({ sid, pub, account }),
+        txjson: login ? loginTx({ account }) : ticketTx({ sid, pub, account }),
         options: { submit: true, expire: 5, force_network: "XAHAU" },
-        custom_meta: { instruction: "Space Hunt ticket, session " + sid, blob: { k: "ticket", a: await sha256hex(account) } }
+        custom_meta: { instruction: login ? "Space Hunt registration: 1 drop, returned at once" : "Space Hunt ticket, session " + sid, blob: { k: login ? "login" : "ticket", a: await sha256hex(account) } }
       };
       const ut = request.headers.get("x-xaman-user-token") || "";
       if (/^[0-9a-f-]{36}$/i.test(ut)) body.user_token = ut;
@@ -331,9 +342,9 @@ async function onRequestTicket({ request, env }) {
     }
     if (method === "GET" && m[1] && UUID_RE.test(m[1])) {
       const j = await xumm(env, "GET", "/payload/" + m[1]), bl = blobOf(j);
-      if (bl.k !== "ticket" || bl.a !== await sha256hex(who.address)) return J({ error: "not found" }, 404);
+      if (bl.k !== "ticket" && bl.k !== "login" || bl.a !== await sha256hex(who.address)) return J({ error: "not found" }, 404);
       const me = j.meta || {};
-      return J({ resolved: !!me.resolved, signed: !!me.signed, expired: !!me.expired, cancelled: !!me.cancelled, txid: j.response && j.response.txid || null });
+      return J({ resolved: !!me.resolved, signed: !!me.signed, expired: !!me.expired, cancelled: !!me.cancelled, txid: j.response && j.response.txid || null, dispatched: j.response && j.response.dispatched_result || null });
     }
     return J({ error: "not found" }, 404);
   } catch (e) {
