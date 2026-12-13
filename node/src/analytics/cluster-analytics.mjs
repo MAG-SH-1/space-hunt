@@ -6,7 +6,8 @@ import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync } from '
 import { join } from 'node:path';
 import { createServerAnalytics } from './server-analytics.mjs';
 import { createAnalyticsRoutes } from './analytics-http.mjs';
-import { createReviewAcks } from './review-acks.mjs';
+import { createReviewAcks, applyReviewAcks } from './review-acks.mjs';
+import { AMM_DEFAULT } from '../quote.mjs';
 import { createSuspectReviews } from './suspect-review.mjs';
 import { createWalletEvents, isAddr, rotatedPaths } from './wallet-events.mjs';
 
@@ -136,12 +137,29 @@ export function sessionLiveFrom(sessions) {
   return (a, sid) => { if (!isAddr(a) || !sid) return false; if (!sessions || sid === 'xaman') return true;
     const r = sessions.recs && sessions.recs.get(a); if (!r) return true; return r.sid === sid && !r.ended; };
 }
-export function createClusterAnalytics({ dir, sessions = null, summary = null, room = null, nameOf = null, log = () => {}, now = () => Date.now() } = {}) {
+// t2851 zx: wallets whose untagged payments to the bank are SERVICE transfers, never queued for staff review: the AMM (XAH returns of the EVR swap, hook: credited to T),
+// the relayer rG9iDYF..., the coordinator / aleph rHAEf1... (node-main adds every settings node wallet = the roster signer keys, via nodeWallets()).
+// NOT excluded on purpose: the captain's own wallets (rGCGLNV..., rMAGjhT...): his deposits are exactly what the queue is for.
+export const SERVICE_WALLETS = [AMM_DEFAULT, 'rG9iDYFzD6exJU8VsL9McjQmcDke11UGMS', 'rHAEf1KENtwee28yuUaAfGxduzrjoPSVXy'];
+export const REVIEW_LOOKBACK_MS = 30 * 86400_000;   // fallback horizon when settings have no autonomousSince
+export function createClusterAnalytics({ dir, sessions = null, summary = null, room = null, nameOf = null, log = () => {}, now = () => Date.now(), nodeWallets = () => [], reviewSince = () => null, serviceWallets = SERVICE_WALLETS } = {}) {
   const analytics = createServerAnalytics({ file: join(dir, 'analytics.json'), probe: clusterProbe(summary, room), log, label: 'cluster', now });
   const walletEvents = createWalletEvents({ file: join(dir, 'wallet-events.jsonl'), log, now });
   const reviewAcks = createReviewAcks({ file: join(dir, 'review-acks.json') }), suspectReviews = createSuspectReviews({ file: join(dir, 'suspect-reviews.json'), audit: (act, d) => log('[analytics] audit', act, d && d.address || '') });
   const walletQuery = createWalletQuery({ file: walletEvents.file, nameOf, now });
-  const routes = createAnalyticsRoutes({ analytics, sessionLive: sessionLiveFrom(sessions), nameOf, queue: async () => analytics.ledgerQueue(lastRecs), review: null, reviewAcks, suspectReviews, walletQuery, now, log });
+  // t2851 zx: Economy -> "Payments to review" = untagged incoming bank payments from the pool ledger records (kind 'untagged', same on every node), newest first,
+  //   service wallets and anything before the horizon (settings autonomousSince, else 30 d) left out. Staff ticks = review-acks.json (display only, replicated by ack-sync).
+  //   Ticking never credits, refunds or edits anything (the bank hook already took the payment into G / T).
+  let lastRecs = [];   // last pool ledger records (payout queue snapshot + review queue)
+  const reviewView = () => {
+    const svc = new Set(serviceWallets), t = now(); let nw = []; try { nw = nodeWallets() || []; } catch {} for (const a of nw) svc.add(a);
+    let from = null; try { const v = reviewSince(); const n = typeof v === 'number' ? v : Date.parse(v); from = Number.isFinite(n) ? n : null; } catch {} if (from == null) from = t - REVIEW_LOOKBACK_MS;
+    const all = lastRecs.filter(r => r && r.kind === 'untagged' && !svc.has(r.address) && Number.isFinite(r.at) && r.at >= from).sort((a, b) => b.at - a.at || (a.hash < b.hash ? -1 : 1))
+      .map(r => ({ hash: r.hash, from: r.address, drops: String(r.drops), tag: null, ledger: r.ledger, reason: 'no-tag', status: 'held', at: r.at }));
+    const v = applyReviewAcks({ items: all.slice(0, 50), _heldAll: all }, reviewAcks);
+    return { held: v.held, heldDrops: v.heldDrops, total: all.length, items: v.items };
+  };
+  const routes = createAnalyticsRoutes({ analytics, sessionLive: sessionLiveFrom(sessions), nameOf, queue: async () => analytics.ledgerQueue(lastRecs), review: reviewView, reviewAcks, suspectReviews, walletQuery, now, log });
   // t2842 zt (N1-N3): every hunt-log style line (hunt event stream of EVERY node via the gateway, ledger tickets/payouts, end summaries) goes through
   //   tapLog -> idempotent wallet rows (key k; replays / follower rebuilds / restarts / backfill never double count) + server-analytics ingestAudit
   //   (only for NEW keys, and for ledger rows only if they happened after this process started: no history lumped into today's economy).
@@ -169,9 +187,8 @@ export function createClusterAnalytics({ dir, sessions = null, summary = null, r
     { const t1 = now(); if (t1 - winAt >= 1000) { winAt = t1; winN = 0; } winN += added; }
     if (queue.length >= BATCH_AT || (flushT && queue.length) || winN >= BATCH_AT) { if (!flushT) { flushT = setTimeout(flush, 300); if (flushT.unref) flushT.unref(); } } else if (queue.length && !flushT) flush(); } catch {} };
   const huntEnd = (sid, world, id = null) => { try { st.huntEnds++; for (const l of huntEndLines(sid, world && world.h ? world.h : world, { id })) tapLog(l); } catch (e) { log('[analytics] huntEnd', e.message); } };
-  let lastRecs = [];   // t2845 zw: last pool ledger records (payout queue snapshot)
   const ledger = (recs, id = null) => { try { st.ledgerAt = now(); st.ledgerRecs = (recs || []).length; lastRecs = recs || []; for (const l of ledgerLines(recs, { id })) tapLog(l); try { analytics.ledgerEconomy(lastRecs); } catch (e) { log('[analytics] ledgerEconomy', e.message); } } catch (e) { log('[analytics] ledger', e.message); } };
   const maps = (recs, id = null) => { try { st.mapsAt = now(); for (const l of mapLines(recs, { id, now: now() })) tapLog(l); } catch (e) { log('[analytics] maps', e.message); } };
-  return { analytics, routes, walletEvents, walletQuery, tapLog, huntEnd, ledger, maps, flush, handle: (q, s, u) => routes.handle(q, s, u), start: () => { try { analytics.start(); } catch (e) { log('[analytics] start', e.message); } try { seed(); } catch {} },
+  return { analytics, routes, reviewAcks, review: reviewView, walletEvents, walletQuery, tapLog, huntEnd, ledger, maps, flush, handle: (q, s, u) => routes.handle(q, s, u), start: () => { try { analytics.start(); } catch (e) { log('[analytics] start', e.message); } try { seed(); } catch {} },
     info: () => { try { const s = analytics.stats(); return { samples: s.raw, rounds: s.rounds, dropped: s.dropped, probeErrors: s.probeErrors, wallet: { ...st, keys: seen.size, pending: queue.length } }; } catch { return null; } } };
 }

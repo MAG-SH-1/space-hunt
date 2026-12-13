@@ -26,15 +26,19 @@ export function authorizeAnalytics({ address, sid } = {}, sessionLive) {
   return { status: 200, address };
 }
 
-function isSameOrigin(req) {
+// t2851 zx: besides the node's own origin, the staff page's two site origins (the page on spacehunt.space calls the node cross-origin; the node-wide CORS policy
+// already echoes them) may POST. Exact match only; any other cross-site / foreign origin is refused as before.
+export const CSRF_ORIGINS = ['https://spacehunt.space', 'https://www.spacehunt.space'];
+function isSameOrigin(req, allow = CSRF_ORIGINS) {
+  const origin = String(req.headers.origin || '').trim();
+  if (origin && allow.includes(origin.toLowerCase())) return true;
   const site = String(req.headers['sec-fetch-site'] || '');
   if (site === 'cross-site') return false;
-  const origin = String(req.headers.origin || '').trim();
   if (!origin) return true;
   try { return new URL(origin).host === String(req.headers.host || ''); } catch { return false; }
 }
 
-export function createAnalyticsRoutes({ analytics, sessionLive, nameOf = null, queue = null, review = null, reviewAcks = null, suspectReviews = null, walletQuery = null, now = () => Date.now(), log = () => {}, limits = {} } = {}) {
+export function createAnalyticsRoutes({ csrfOrigins = CSRF_ORIGINS, analytics, sessionLive, nameOf = null, queue = null, review = null, reviewAcks = null, suspectReviews = null, walletQuery = null, now = () => Date.now(), log = () => {}, limits = {} } = {}) {
   const L = { perAdminRate: 0.5, perAdminBurst: 20, anonRate: 10, anonBurst: 30, telemetryBytes: 256, ...limits };
   const admin = new Map();
   const anon = tokenBucket(L.anonRate, L.anonBurst, now());
@@ -108,7 +112,7 @@ export function createAnalyticsRoutes({ analytics, sessionLive, nameOf = null, q
   // t1568u: staff acknowledgement only — writes data/review-acks.json, never the receipt journal or ledgers.
   async function reviewAck(req, res) {
     if (req.method !== 'POST') return json(res, 405, { error: 'method' }, { allow: 'POST' });
-    if (!isSameOrigin(req)) return json(res, 403, { error: 'csrf' });
+    if (!isSameOrigin(req, csrfOrigins)) return json(res, 403, { error: 'csrf' });
     const auth = authorizeAnalytics(creds(req), sessionLive);
     if (auth.status !== 200) {
       if (!take(anon, now())) return json(res, 429, { error: 'rate' }, { 'retry-after': '2' });
@@ -132,7 +136,7 @@ export function createAnalyticsRoutes({ analytics, sessionLive, nameOf = null, q
   // t1631u: staff marks for Suspicious cases (wallet + lastSeen). Not a financial write.
   async function suspectReviewRoute(req, res) {
     if (req.method !== 'GET' && req.method !== 'POST') return json(res, 405, { error: 'method' }, { allow: 'GET, POST' });
-    if (req.method === 'POST' && !isSameOrigin(req)) return json(res, 403, { error: 'csrf' });
+    if (req.method === 'POST' && !isSameOrigin(req, csrfOrigins)) return json(res, 403, { error: 'csrf' });
     const auth = authorizeAnalytics(creds(req), sessionLive);
     if (auth.status !== 200) {
       if (!take(anon, now())) return json(res, 429, { error: 'rate' }, { 'retry-after': '2' });

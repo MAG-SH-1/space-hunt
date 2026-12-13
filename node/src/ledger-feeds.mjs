@@ -148,6 +148,19 @@ function classifyPoolTicket(row, pool) {
   const at = txDate(tx, row);
   return { kind: 'ticket', address: tx.Account, hash: hash.toUpperCase(), drops: dropsOf(meta.delivered_amount ?? meta.DeliveredAmount ?? tx.DeliverMax ?? tx.Amount), at, sid: tag & 0x1fffffff };
 }
+// t2851 zx: an UNTAGGED native Payment INTO the pool (no DestinationTag). The bank hook accepts it as a top-up to the game pool G (or T for the AMM / a 'tech' memo);
+// the cluster used to ignore it, so staff never saw it. This is a REVIEW-QUEUE record only (display): never a ticket, refund or payout, never credited by the cluster.
+// Dust (< UNTAGGED_MIN_DROPS: hosts / bots send 1 drop) is skipped. Service senders (AMM, node wallets, relayer ...) are filtered later by the analytics view.
+export const UNTAGGED_MIN_DROPS = 100000n;   // 0.1 XAH
+export function classifyPoolUntagged(row, pool) {
+  const tx = body(row), meta = metaOf(row);
+  if (tx.TransactionType !== 'Payment' || tx.Destination !== pool || !isAddr(tx.Account) || tx.Account === pool || row.validated === false) return null;
+  if (meta.TransactionResult && meta.TransactionResult !== 'tesSUCCESS') return null;
+  if (tx.DestinationTag != null || typeof tx.Amount !== 'string') return null;
+  const drops = dropsOf(meta.delivered_amount ?? meta.DeliveredAmount ?? tx.DeliverMax ?? tx.Amount); if (drops < UNTAGGED_MIN_DROPS) return null;
+  const hash = String(tx.hash || row.hash || ''); if (!TX_HASH.test(hash)) return null;
+  return { kind: 'untagged', address: tx.Account, hash: hash.toUpperCase(), drops, at: txDate(tx, row), ledger: tx.ledger_index ?? row.ledger_index ?? null };
+}
 const sidOfTag = tag => { const n = Number(tag); return Number.isFinite(n) && n > 0 ? (n & 0x1fffffff) : null; };
 export function summarizePoolFairPlay(rows, { pool, now = Date.now() } = {}) {
   const payouts = [], refunds = [], seen = new Set();
@@ -188,9 +201,10 @@ export function createFairPlay({ rpc, pool, network = 'mainnet', networkId = 213
   const countOp = row => { const o = opOf(row); if (!o || !o.hash || ops.seen.has(o.hash)) return; ops.seen.add(o.hash); const t = o.at ? o.at.getTime() : null;
     if (o.k === 'LE') ops.E.push(t); else if (o.k === 'R') ops.R.push(t);
     else if ((o.k === 'LA' || o.k === 'N') && t != null && (!ops.heal || t > ops.heal.t)) ops.heal = { t, kind: o.k === 'LA' ? 'lease-replace' : 'roster-rotate' }; };
+  const unt = new Map();   // t2851 zx: untagged incoming payments (review queue), hash -> record (bounded)
   const tix = new Map();   // t2842 zt: compact ticket records from the SAME scan (no extra RPC), hash -> {kind,address,hash,drops,at,sid}
   const take = rows => { for (const row of rows || []) { acc.scanned++; const rec = classifyPoolPayment(row, pool); if (rec && !acc.recs.has(rec.hash)) acc.recs.set(rec.hash, row); try { countOp(row); } catch {}
-      try { const t = classifyPoolTicket(row, pool); if (t && !tix.has(t.hash)) tix.set(t.hash, t); } catch {} const L = Number((row.tx || row.tx_json || row).ledger_index ?? row.ledger_index); if (Number.isFinite(L) && (acc.top == null || L > acc.top)) acc.top = L; } };
+      try { const t = classifyPoolTicket(row, pool); if (t && !tix.has(t.hash)) tix.set(t.hash, t); } catch {} try { const u = classifyPoolUntagged(row, pool); if (u && !unt.has(u.hash) && unt.size < 2000) unt.set(u.hash, u); } catch {} const L = Number((row.tx || row.tx_json || row).ledger_index ?? row.ledger_index); if (Number.isFinite(L) && (acc.top == null || L > acc.top)) acc.top = L; } };
   async function txs() {
     let pages = 0;
     try {
@@ -238,6 +252,7 @@ export function createFairPlay({ rpc, pool, network = 'mainnet', networkId = 213
     for (const row of acc.recs.values()) { const r = classifyPoolPayment(row, pool); if (!r) continue; const tx = body(row);
       out.push({ kind: r.kind, address: r.address, hash: r.hash, drops: r.drops.toString(), at: r.at ? r.at.getTime() : null, sid: sidOfTag(tx.DestinationTag) }); }
     for (const r of tix.values()) out.push({ ...r, drops: r.drops.toString(), at: r.at ? r.at.getTime() : null });
+    for (const r of unt.values()) out.push({ ...r, drops: r.drops.toString(), at: r.at ? r.at.getTime() : null });   // t2851 zx: kind 'untagged' (review queue only; every other consumer filters by kind)
     return out.sort((a, b) => (a.at || 0) - (b.at || 0) || (a.hash < b.hash ? -1 : 1));
   };
   snapshot.complete = () => acc.complete;
