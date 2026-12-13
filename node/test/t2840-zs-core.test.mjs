@@ -57,7 +57,7 @@ const cargo = (p, c) => { p.cargo = c; p.held = c; };
   ok('3b hunt-log: unloadDenied line with why', lines.some(l => l.includes('S127 unloadDenied') && l.includes('why=ended')), lines[1]); }
 // 4. stage + health wiring (source checks)
 { const nm = readFileSync(new URL('../scripts/node-main.mjs', import.meta.url), 'utf8'), lo = readFileSync(new URL('../src/lease-ops.mjs', import.meta.url), 'utf8');
-  ok('4a stage string zs', nm.includes("stage: 't2400c5f2b4cwqehrzs'") && !nm.includes('cwqehrzr'));
+  ok('4a stage string zt (t2842: was zs)', nm.includes("stage: 't2400c5f2b4cwqehrzt'") && !nm.includes('cwqehrzs'));
   ok('4b /health.survivor defined', /defineProperty\(health, 'survivor'/.test(nm));
   const ti = lo.indexOf('async tick() {'), rs = lo.indexOf('this.rsync = this.rosterSyncOf(roster)', ti), ex = lo.indexOf('if (!doMain && !doExt) return [];', ti);
   ok('4c rosterSync computed BEFORE the non-coordinator early return (once)', rs > 0 && ex > 0 && rs < ex && lo.split('this.rsync = this.rosterSyncOf').length === 2); }

@@ -44,6 +44,7 @@ const IDLE_DROP_MS = 0;   // OFF by default (hash-neutral: no extra journal ops,
 const READMIT_MS = 2000;
 const IDLE_QUIET_MS = 6000;   // t2639: this long before the idle limit the leader stops forwarding a silent seat's keep-alives, so the core's STALE_MS (5 s) holds when _drop arrives
 const TAKEOVER_GRACE_MS = 15000;   // t2400c5f2: peers seeded at a leader takeover are not swept before this long after the takeover (clients need up to ~8.5 s to reach the new leader after SIGSTOP / kill)
+const AEV = /^\{"t":"(welcome|kill|unloaded|session-end)"/;   // t2842 zt: the only core events crew stats need (join, death, unload, end)
 export class PlayerGateway {
   // urls: { nodeId: 'wss://host:port/play' } (public addresses of all nodes, for redirects)
   constructor({ mgr, net, urls = {}, maxOpsPerMsg = 8, snapMs = 100, deliver = 'flush', log = () => {} }) {
@@ -52,12 +53,17 @@ export class PlayerGateway {
     this.stats = { conns: 0, authOk: 0, authFail: 0, redirects: 0, opsIn: 0, opsRejected: 0, corrections: 0, correctionRing: [], timing: { ...TIMING_RT, ...((mgr && mgr.timing) || {}), snapMs, deliver } };   // t2360: timing = effective node timing (settings cluster.timing overrides the code defaults)   // t2350: corrections = {t:'correction'} events sent to players (count + last 100: sid, who, reason, at)
     this.players = new Set();
     this.hl = createHuntLog({ log: (...a) => this.log(...a), id: mgr && mgr.id });   // t2715
+    // t2842 zt (crew stats N1/N3): the SAME core event feed, on EVERY node (leader and followers replay the identical hashed events), formatted by a second
+    //   hunt-log instance without flood limits and handed to this.atap (node-main: analytics logTap) only - never node.log. Read-only: the strings were
+    //   already folded into the state hash by the core; nothing here writes journal ops, core state or events. tick = the emitting world's tick (also right
+    //   during a follower rebuild), so replays give the same keys and the analytics dedupe drops them.
+    this.atap = null; this.hla = createHuntLog({ log: (...a) => { if (this.atap) try { this.atap(a); } catch {} }, id: mgr && mgr.id, perKeyMax: Number.MAX_SAFE_INTEGER, globalMax: Number.MAX_SAFE_INTEGER });
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 10 });
     this.wss.on('connection', ws => this.onConn(ws));
     net.onPlayerUpgrade = (req, sock, head) => this.wss.handleUpgrade(req, sock, head, ws => this.wss.emit('connection', ws, req));
     mgr.onLaunch = s => {
       s.evBuf = []; s.entries = 0; s.evBySeq = new Map();
-      s.cfg.hunt._onEvent = (tick, to, str) => { if (s.node && s.node.isLeader()) { if (this.payoutStatus) str = sessionEndView(str); if (s.evBuf.length < 20000) s.evBuf.push([to, str]); this.hl.event(s.sid, s.node.world && s.node.world.h, to, str); } };   // t2715: + read-only log of a few core event types
+      s.cfg.hunt._onEvent = (tick, to, str) => { if (this.atap && typeof str === 'string' && AEV.test(str)) try { this.hla.event(s.sid, { room: { tick } }, to, str); } catch {} if (s.node && s.node.isLeader()) { if (this.payoutStatus) str = sessionEndView(str); if (s.evBuf.length < 20000) s.evBuf.push([to, str]); this.hl.event(s.sid, s.node.world && s.node.world.h, to, str); } };   // t2715: + read-only log of a few core event types
       s.cfg.hunt._onNote = (kind, fl) => { if (!(s.node && s.node.isLeader())) return; if (kind === 'state-ok' || kind === 'state-rej' || kind === 'in-label' || kind === 'in-proto') return this.inNote(s, kind, fl); this.hl.line(s.sid, kind, fl); };   // t2721: log-only drops (guard-drop, roam-drop, fire-drop, guard-pass); never an event, never hashed
       // t2360: view clients (3D browser) get the events of an entry as soon as the leader streams it (deliver-on-flush): no wait for the
       // 2 follower acks (was ~RTT to the 2nd-fastest follower + up to one batch). Display only; money still needs the >= M replayed result.

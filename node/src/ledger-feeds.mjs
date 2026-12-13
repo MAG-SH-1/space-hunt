@@ -138,6 +138,17 @@ function classifyPoolPayment(row, pool) {
   const hash = String(tx.hash || row.hash || ''); if (!TX_HASH.test(hash)) return null;
   return { kind, address: dest, hash: hash.toUpperCase(), drops: dropsOf(meta.delivered_amount ?? meta.DeliveredAmount ?? tx.DeliverMax ?? tx.Amount), at: txDate(tx, row), ledger: tx.ledger_index ?? row.ledger_index ?? null };
 }
+// t2842 zt (crew stats, display only): a validated ticket Payment INTO the pool (DestinationTag (1<<29)|sid, tesSUCCESS). Login payments (5<<29) are not tickets.
+function classifyPoolTicket(row, pool) {
+  const tx = body(row), meta = metaOf(row);
+  if (tx.TransactionType !== 'Payment' || tx.Destination !== pool || !isAddr(tx.Account) || row.validated === false) return null;
+  if (meta.TransactionResult && meta.TransactionResult !== 'tesSUCCESS') return null;
+  const tag = Number(tx.DestinationTag); if (!Number.isFinite(tag) || ((tag >>> 29) & 7) !== 1) return null;
+  const hash = String(tx.hash || row.hash || ''); if (!TX_HASH.test(hash)) return null;
+  const at = txDate(tx, row);
+  return { kind: 'ticket', address: tx.Account, hash: hash.toUpperCase(), drops: dropsOf(meta.delivered_amount ?? meta.DeliveredAmount ?? tx.DeliverMax ?? tx.Amount), at, sid: tag & 0x1fffffff };
+}
+const sidOfTag = tag => { const n = Number(tag); return Number.isFinite(n) && n > 0 ? (n & 0x1fffffff) : null; };
 export function summarizePoolFairPlay(rows, { pool, now = Date.now() } = {}) {
   const payouts = [], refunds = [], seen = new Set();
   for (const row of rows || []) { const rec = classifyPoolPayment(row, pool); if (!rec || seen.has(rec.hash)) continue; seen.add(rec.hash); (rec.kind === 'payout' ? payouts : refunds).push(rec); }
@@ -177,7 +188,9 @@ export function createFairPlay({ rpc, pool, network = 'mainnet', networkId = 213
   const countOp = row => { const o = opOf(row); if (!o || !o.hash || ops.seen.has(o.hash)) return; ops.seen.add(o.hash); const t = o.at ? o.at.getTime() : null;
     if (o.k === 'LE') ops.E.push(t); else if (o.k === 'R') ops.R.push(t);
     else if ((o.k === 'LA' || o.k === 'N') && t != null && (!ops.heal || t > ops.heal.t)) ops.heal = { t, kind: o.k === 'LA' ? 'lease-replace' : 'roster-rotate' }; };
-  const take = rows => { for (const row of rows || []) { acc.scanned++; const rec = classifyPoolPayment(row, pool); if (rec && !acc.recs.has(rec.hash)) acc.recs.set(rec.hash, row); try { countOp(row); } catch {} const L = Number((row.tx || row.tx_json || row).ledger_index ?? row.ledger_index); if (Number.isFinite(L) && (acc.top == null || L > acc.top)) acc.top = L; } };
+  const tix = new Map();   // t2842 zt: compact ticket records from the SAME scan (no extra RPC), hash -> {kind,address,hash,drops,at,sid}
+  const take = rows => { for (const row of rows || []) { acc.scanned++; const rec = classifyPoolPayment(row, pool); if (rec && !acc.recs.has(rec.hash)) acc.recs.set(rec.hash, row); try { countOp(row); } catch {}
+      try { const t = classifyPoolTicket(row, pool); if (t && !tix.has(t.hash)) tix.set(t.hash, t); } catch {} const L = Number((row.tx || row.tx_json || row).ledger_index ?? row.ledger_index); if (Number.isFinite(L) && (acc.top == null || L > acc.top)) acc.top = L; } };
   async function txs() {
     let pages = 0;
     try {
@@ -214,11 +227,21 @@ export function createFairPlay({ rpc, pool, network = 'mainnet', networkId = 213
       refunds30d: { count: d30ok ? r30.count : null, complete: d30ok }, recentPayouts: recent, scanned: acc.scanned, complete,
       cluster: clusterStats(complete, all.xah) };
   }
-  return async function snapshot() {
+  async function snapshot() {
     const t = now(); if (cache && t - cache.t < ttlMs) return cache.v;
     if (!inflight) inflight = build().then(v => { cache = { t: now(), v }; return v; }).finally(() => { inflight = null; });
     return inflight;
+  }
+  // t2842 zt: per-wallet ledger records for crew stats (analytics wallet rows): tickets in, payouts / refunds out. Ledger facts -> same on every node.
+  snapshot.records = () => {
+    const out = [];
+    for (const row of acc.recs.values()) { const r = classifyPoolPayment(row, pool); if (!r) continue; const tx = body(row);
+      out.push({ kind: r.kind, address: r.address, hash: r.hash, drops: r.drops.toString(), at: r.at ? r.at.getTime() : null, sid: sidOfTag(tx.DestinationTag) }); }
+    for (const r of tix.values()) out.push({ ...r, drops: r.drops.toString(), at: r.at ? r.at.getTime() : null });
+    return out.sort((a, b) => (a.at || 0) - (b.at || 0) || (a.hash < b.hash ? -1 : 1));
   };
+  snapshot.complete = () => acc.complete;
+  return snapshot;
 }
 // ---- raven-check: a dock on the cluster hunt map (cosmos isRaven on the world the nodes hunt on) ----
 export function createRavenCheck({ isDock }) {

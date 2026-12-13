@@ -33,9 +33,9 @@ const log = (...a0) => {
   const noisyText = (a[0] === 'keys' || a[0] === 'ops') ? a.join(' ') : null, q = noisyText === null ? false : quiet(noisyText); if (q === true) return;
   if (q && q.sup) console.log(new Date().toISOString(), '[node]', ...a, '(+' + q.sup + ' repeats suppressed in last ' + (NOISY_WIN_MS / 60000) + ' min)');
   else console.log(new Date().toISOString(), '[node]', ...a);   // unchanged for every other line
-  if (a[0] === 'hunt-log' || a[1] === 'hunt-log') { huntTee(new Date().toISOString() + ' [node] ' + a.join(' ')); if (logTap) try { logTap(a); } catch {} }   // t2835 item 6: kill/death -> wallet events
+  if (a[0] === 'hunt-log' || a[1] === 'hunt-log') huntTee(new Date().toISOString() + ' [node] ' + a.join(' '));   // t2842 zt: logTap is now fed by the gateway's all-node event stream (gw.atap), not by the leader's node.log lines (no double count, no flood-cap gaps)
 };
-let logTap = null;
+let logTap = null;   // t2842 zt: analytics tapLog (crew stats): gateway event stream of every node + ledger tickets/payouts + hunt-end summaries
 const key = loadOrCreateNodeKey(process.env.SHEVR_KEY_DIR);
 const port = Number(process.env.PORT || 36525), host = process.env.HOST || '0.0.0.0';
 // t1995: the running settings = owner cluster.json OR a majority-signed settings envelope with a higher v (cluster-settings.mjs)
@@ -150,7 +150,12 @@ if (!me) {
   const commsApi = new CommsApi({ sessions: authSessions, extras: commsExtras, notify: (t, p) => opsAlerts.notify(t, p), avatars, makeAvatar: avatars ? makeAvatar : null, store: comms, tokens: new CommsTokens({ id: me.id, priv: key.priv, roster: cluster.peers.map(p => ({ id: p.id, pub: p.pub })) }), auth: playerApi.auth, players, licenses: () => playerApi.licenses(), log: (...a) => log('comms', ...a) });
   const clusterAnalytics = cluster.web && cluster.web.analytics === false ? null : createClusterAnalytics({ dir: join(plDir, 'analytics'), sessions: authSessions, summary: () => (huntView ? huntView() : null), room: curRoom,
     nameOf: a => { try { const g = players.get(a); return g && g.name || null; } catch { return null; } }, log: (...a) => log(...a) });
-  if (clusterAnalytics) { clusterAnalytics.start(); logTap = clusterAnalytics.tapLog; }
+  if (clusterAnalytics) { clusterAnalytics.start(); logTap = clusterAnalytics.tapLog;
+    // t2842 zt (N2/N3 + backfill): ledger tickets/payouts/refunds from the fair-play pool scan (same scan, its own 60 s cache; ledger facts = same on every node)
+    //   and session maps (replicated / repaired over the mesh) -> wallet rows. Read-only. First run 90 s after start, then every 5 min.
+    const aSync = async () => { try { await fairPlay(); clusterAnalytics.ledger(fairPlay.records(), me.id); } catch (e) { log('[analytics] ledger sync', e && e.message); }
+      try { clusterAnalytics.maps([...sessionMaps._maps().values()], me.id); } catch (e) { log('[analytics] maps sync', e && e.message); } };
+    { const t0 = setTimeout(aSync, 90_000); t0.unref && t0.unref(); const t1 = setInterval(aSync, 300_000); t1.unref && t1.unref(); } }
   const extrasApi = createExtrasApi({ rpc: prpc, mapDocks, tempDocks: () => { const s = curSession(); return s && s.cfg && s.cfg.pub && Array.isArray(s.cfg.pub.docks) ? s.cfg.pub.docks : []; },
     auth: playerApi.auth, sessions: authSessions, starmap: require('../game/live/3d/fixtures/starmap-active.json'), live: () => dockWatch.live(), hunt: () => (huntView ? huntView() : null),
     web: () => cluster.web || {}, maintenance: maintenanceState, ticket: { price: TICKET_PRICE, pool: POOL, networkId: pNet, rpc: pcs.rpc || RPC }, analytics: clusterAnalytics, ops: opsAlerts, signer: { id: me.id, pubHex: key.pubHex, sign: b => edSignSc(null, b, key.priv) }, log: (...a) => log('extras', ...a) });
@@ -183,7 +188,7 @@ if (!me) {
     if (path === '/peers') { if (!peersBook) { s.writeHead(503); return s.end('{"error":"peers not ready"}'); } return s.end(JSON.stringify(peersBook.envelope())); }
     if (path.startsWith('/api/')) return void extrasApi.handle(q, s).then(x => x || (path.startsWith('/api/comms/') ? commsApi.handle(q, s) : parityApi.handle(q, s).then(d => d || playerApi.handle(q, s)))).then(done => { if (!done) handlePublicApi(q, s, { web: cluster.web, hunt: huntView, ravenStats, leaders }); },
       e => { log('api error', e.message); try { if (!s.headersSent) s.writeHead(500); s.end('{"error":"internal"}'); } catch {} });   // t2120 stage 2 first, then stage 1 public reads
-    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzs', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats }, sessions: authSessions.info(), extras: extrasApi.info(), commsExtras: commsExtras.info(), ops: opsAlerts.info(), dockNames: dockNames.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
+    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null, hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzt', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats }, sessions: authSessions.info(), extras: extrasApi.info(), commsExtras: commsExtras.info(), ops: opsAlerts.info(), dockNames: dockNames.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
   { const { attachSettingsCatchup } = await import('../src/settings-catchup.mjs');   // t2123: a member that missed a settings broadcast gets the envelope
     health.settingsCatchup = attachSettingsCatchup({ net, myId: me.id, v: cluster.v || 0, readEnv: () => existsSync(sf) ? JSON.parse(readFileSync(sf, 'utf8')) : null, log: (...a) => log(...a) }).stats; }
   { const { NodeKeys } = await import('../src/node-keys.mjs');   // t2836: signed node-key record (quorum chain from genesis seq 84), GET /api/node-keys
@@ -233,6 +238,7 @@ if (!me) {
       engine: makeHuntEngine({ starmap: require('../game/live/3d/fixtures/starmap-active.json') }), timing: cluster.timing || {}, game: cs.game || {}, lobbyMs: cs.lobbyMs || 60000, verifyMs: Number.isInteger(cs.verifyMs) && cs.verifyMs >= 0 && cs.verifyMs <= 120000 ? cs.verifyMs : 0, lobbyFrom: cs.lobbyFrom === 'firstTicket' ? 'firstTicket' : 'open', volleyPlanFromSid: Number.isInteger(cs.volleyPlanFromSid) && cs.volleyPlanFromSid > 0 ? cs.volleyPlanFromSid : null, ops: cs.ops || {}, lead: cs.lead || {}, pubOk: pubOkNow, tlsTo: () => (health.tls && health.tls.publicOk && health.tls.validTo) || null, autoOpen: cs.observe !== true && (cs.openSales === true || OPEN_SALES), openUntilSid: Number.isInteger(cs.openSalesUntilSid) ? cs.openSalesUntilSid : null, keyIndex: null, slotOf: () => null, rTries: 6, rWaitMs: 90_000, resendMs: 60_000, observe: cs.observe === true, pollMs: cs.pollMs || (cs.observe === true ? 5000 : 2000), networkId: cs.networkId || 21337, log: (...a) => log('session', ...a) });
     mgr.mapDocks = mapDocks;   // t2835: docks of the frozen cluster map; payers outside it are checked for a ledger raven licence (dock-proof.mjs)
     mgr.onHuntEnd = (sid, world) => { if (world && world.h && leaders.recordHunt(sid, world.h)) log('leaders: hunt', sid, 'counted');   // t2290
+      if (clusterAnalytics) clusterAnalytics.huntEnd(sid, world, me.id);   // t2842 zt: per-wallet end summary (survived/unloaded/collected) on every node, read-only
       try { const ss = mgr.sessions.get(sid), cl = ss && ss.cfg && ss.cfg.pub ? ss.cfg.pub.ledgerIndex : null;   // t2300: session map (display only)
         const rec = world && world.h ? recordFromHunt(sid, world.h, { tickMs: TICK_MS, closeLedger: cl, profileNameOf: a => { try { const g = players.get(a); return g && g.name || null; } catch { return null; } } }) : null;
         if (rec && !sessionMaps.has(rec.session)) (cl ? closeMsOf(ledgerHash, cl) : Promise.resolve(null)).then(ms => { if (!sessionMaps.has(rec.session) && sessionMaps.record(stampTimes(rec, ms, Date.now()))) log('session map', rec.session, 'saved'); }, () => {});
@@ -241,6 +247,7 @@ if (!me) {
     const gw = new PlayerGateway({ mgr, net, log: (...a) => log(...a), urls: Object.fromEntries(cluster.peers.map(p => [p.id, p.playUrl || `wss://${p.host}:${p.port}/play`])) });
     mgr.presence = () => gw.presence(); mgr.urls = gw.urls;
     gw.auth = playerApi.auth; gw.sessions = authSessions; gwRef = gw;   // t2835 item 2: /play auth frame may carry the sh-session token; revoked -> close 4011
+    if (clusterAnalytics) gw.atap = a => { if (logTap) logTap(a); };   // t2842 zt N1/N3: core events of every node -> analytics (never node.log)
     try { Object.defineProperty(health, 'lead', { enumerable: true, configurable: true, get: () => { try { return mgr.leadHealth(); } catch (e) { return { error: String(e.message).slice(0, 80) }; } } }); } catch {}   // t2656 /health.lead   // t2656: live player sockets per sid -> lead gossip (presence gate)
     // ledger roster -> my slot + every node's slot (by public key) + KM; refreshed every 60 s; until loaded this node signs nothing
     const { ledgerChain } = await import('../src/lease-ops.mjs'); const chainR = ledgerChain(rpc, tickets.poolAddress);
