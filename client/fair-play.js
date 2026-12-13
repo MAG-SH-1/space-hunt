@@ -1,4 +1,5 @@
 // t1572u: Fair Play overlay (layout B). API values are applied with textContent / createElement only.
+import { playerTimeZone, playerZoneLabel } from './player-time.mjs?v=t2806v1';
 const TX_HASH = /^[A-F0-9]{64}$/i;
 const R_ADDR = /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/;
 const DASH = '—';
@@ -30,13 +31,13 @@ function fmtTime(iso) {
   if (!iso) return DASH;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return DASH;
-  return d.toLocaleString(localeTag(), { timeZone: 'Europe/Kyiv', dateStyle: 'medium', timeStyle: 'short' }) + ' Europe/Kyiv';
+  return d.toLocaleString(localeTag(), { timeZone: playerTimeZone(), dateStyle: 'medium', timeStyle: 'short' }) + ' ' + playerZoneLabel(d, localeTag());
 }
 function fmtShortTime(iso) {
   if (!iso) return DASH;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return DASH;
-  return d.toLocaleString(localeTag(), { timeZone: 'Europe/Kyiv', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(localeTag(), { timeZone: playerTimeZone(), month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 function sec(ms) { return Number.isFinite(Number(ms)) ? String(Math.round(Number(ms) / 1000)) : DASH; }
 function min(ms) { return Number.isFinite(Number(ms)) ? String(Math.round(Number(ms) / 60000)) : DASH; }

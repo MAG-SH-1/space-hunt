@@ -1,5 +1,6 @@
 // t1626u: session list + 2D sector map in raven statistics (variant A).
 // CSP-safe: DOM via createElement / textContent, canvas fillText. No innerHTML.
+import { playerTimeZone } from './player-time.mjs?v=t2806v1';
 const CYAN = '#00c4e8';
 const GOLD = '#ffd682';
 const GREEN = '#40dc8c';
@@ -18,7 +19,7 @@ function localeTag() {
 function fmtWhen(ms) {
   if (!ms) return '—';
   try {
-    return new Intl.DateTimeFormat(localeTag(), { timeZone: 'Europe/Kyiv', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+    return new Intl.DateTimeFormat(localeTag(), { timeZone: playerTimeZone(), day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
   } catch { return new Date(ms).toISOString(); }
 }
 function fmtDur(ms) {
