@@ -105,7 +105,7 @@ const LINES = [
   ok('N3d node.log unchanged: leader still logs hunt-log lines, follower logs none; analytics lines never reach node.log', N[0].nodeLog.some(l => l.includes('S140 death')) && !N[1].nodeLog.some(l => l.includes('hunt-log')) && N[0].nodeLog.filter(l => l.includes('S140 join')).length === 2); }
 // ---- source checks
 { const nm = readFileSync(new URL('../scripts/node-main.mjs', import.meta.url), 'utf8'), gw = readFileSync(new URL('../src/gateway.mjs', import.meta.url), 'utf8');
-  ok('W1 stage string zt (no zs left)', nm.includes("stage: 't2400c5f2b4cwqehrzt'") && !nm.includes('cwqehrzs'));
+  ok('W1 stage string zv (t2844: no zu left)', nm.includes("stage: 't2400c5f2b4cwqehrzv'") && !nm.includes('cwqehrzu'));
   ok('W2 node.log lines no longer feed logTap (gateway stream does)', !/huntTee\([^\n]*logTap\(/.test(nm) && nm.includes('gw.atap = a => { if (logTap) logTap(a); }'));
   ok('W3 onHuntEnd -> clusterAnalytics.huntEnd; ledger + maps sync timers; /health api.analytics', nm.includes('clusterAnalytics.huntEnd(sid, world, me.id)') && nm.includes('clusterAnalytics.ledger(fairPlay.records(), me.id)') && nm.includes('analytics: clusterAnalytics ? clusterAnalytics.info() : null'));
   ok('W4 gateway: analytics tap runs on every node BEFORE the leader check, only for welcome/kill/unloaded/session-end', /_onEvent = \(tick, to, str\) => \{ if \(this\.atap && typeof str === 'string' && AEV\.test\(str\)\)/.test(gw)); }

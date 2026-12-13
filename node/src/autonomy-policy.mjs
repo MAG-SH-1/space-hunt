@@ -22,12 +22,29 @@ export function extendPlan({ hz, now, msz = 3600, ahd = 7200, mxm = 1, renewAtS 
 export function extendVerdict(r) { const e = String((r && (r.engine_result || r.result)) || '');
   if (e === 'tecHOOK_REJECTED') return 'dead'; if (/^tes/.test(e)) return 'ok'; return 'retry'; }
 // acquire budgets: growth (fill target) and replacement (a lease died) are counted apart
+// t2843 zu (Lexx 03:31 13.12): the daily repl count (maxReplacePerDay) must never stop the refill of a roster slot that is really LOST (planned lease end,
+//   dead lease, dead node). allowedFor() = allowed() OR the lost-slot path: lost > 0 (live lease tokens < roster slots, from the ledger table), at most
+//   hardCap such A per 24 h (= roster slots, never above maxLeases) and at most 'lost' replacement A per replCoverMs (one A per lost slot, no double A for the same slot).
+//   Price ceiling 0.022, hook MXN / PPC / DCP, host filters and the signers' own checks are NOT touched.
 export class AcqBudget {
-  constructor({ maxAcquirePerDay = 2, maxReplacePerDay = 6 } = {}) { Object.assign(this, { maxAcquirePerDay, maxReplacePerDay }); this.log = { grow: [], repl: [] }; }
-  count(kind, now = Date.now()) { const d = now - 86400_000; this.log[kind] = this.log[kind].filter(t => t > d); return this.log[kind].length; }
+  constructor({ maxAcquirePerDay = 2, maxReplacePerDay = 6, replCoverMs = 20 * 60_000 } = {}) { Object.assign(this, { maxAcquirePerDay, maxReplacePerDay, replCoverMs }); this.log = { grow: [], repl: [], exempt: [] }; }
+  count(kind, now = Date.now()) { const d = now - 86400_000; this.log[kind] = (this.log[kind] || []).filter(t => t > d); return this.log[kind].length; }
   k(kind) { return kind === 'repl' && this.maxReplacePerDay > 0 ? 'repl' : 'grow'; }   // maxReplacePerDay 0 = legacy: one shared budget
   allowed(kind, now = Date.now()) { const k = this.k(kind); return this.count(k, now) < (k === 'repl' ? this.maxReplacePerDay : this.maxAcquirePerDay); }
-  note(kind, now = Date.now()) { this.log[this.k(kind)].push(now); }
+  note(kind, now = Date.now(), { exempt = false } = {}) { this.log[this.k(kind)].push(now); if (exempt) (this.log.exempt ||= []).push(now); }
+  // t2843 zu: { ok, via: 'daily' | 'lost-slot', why }
+  allowedFor(kind, { lost = 0, hardCap = 0, now = Date.now() } = {}) {
+    const k = this.k(kind), n = this.count(k, now), max = k === 'repl' ? this.maxReplacePerDay : this.maxAcquirePerDay;
+    if (n < max) return { ok: true, via: 'daily', why: '' };
+    if (kind !== 'repl') return { ok: false, via: null, why: 'grow budget ' + n + '/' + max + ' per 24 h (growth never uses the lost-slot path)' };
+    const lostN = Math.max(0, Math.floor(Number(lost) || 0)), cap = Math.max(0, Math.floor(Number(hardCap) || 0));
+    if (lostN < 1) return { ok: false, via: null, why: 'repl budget ' + n + '/' + max + ' per 24 h and no lost roster slot' };
+    const ex = this.count('exempt', now);
+    if (ex >= cap) return { ok: false, via: null, why: 'lost-slot hard cap ' + ex + '/' + cap + ' per 24 h (repl budget ' + n + '/' + max + ')' };
+    const cov = this.log[k].filter(t => t > now - this.replCoverMs).length;
+    if (cov >= lostN) return { ok: false, via: null, why: 'lost slot(s) ' + lostN + ' already covered by ' + cov + ' replacement A in the last ' + Math.round(this.replCoverMs / 60_000) + ' min' };
+    return { ok: true, via: 'lost-slot', why: 'repl budget ' + n + '/' + max + ' spent, but ' + lostN + ' roster slot(s) lost (lost-slot A ' + (ex + 1) + '/' + cap + ' per 24 h)' };
+  }
 }
 // host penalties, persisted (survives restarts); a burn = lease lost before minLifeS or a new instance that never came up
 export class HostPenalty {

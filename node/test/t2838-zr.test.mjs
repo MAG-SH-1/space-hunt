@@ -67,7 +67,7 @@ const skips = n => n.events.filter(e => e[1] === 'A skip').map(e => e.slice(2).j
 { const nm = readFileSync(new URL('../scripts/node-main.mjs', import.meta.url), 'utf8'), lp = readFileSync(new URL('../src/lead-policy.mjs', import.meta.url), 'utf8');
   ok('(1) game quorum untouched: node-main quorum max(3, M)', /quorum: Math\.max\(3, Number\(r\.M\) \|\| 3\)/.test(nm));
   ok('(1) zq sales gate untouched: gateOf no-quorum', /no-quorum/.test(lp));
-  ok('(1) stage string zt (t2842: was zs)', nm.includes("stage: 't2400c5f2b4cwqehrzt'") && !nm.includes('cwqehrzq')); }
+  ok('(1) stage string zv (t2844: was zu)', nm.includes("stage: 't2400c5f2b4cwqehrzv'") && !nm.includes('cwqehrzq')); }
 
 // ===== SIM A: one-node survivor, ROSTER key (n27-type) =====
 { const c = cluster({ up: [0], staleKeys: [1, 2, 3, 4] }), n = c.nodes[0]; age(n, [1, 2, 3, 4, 5, 6, 7, 8], 2 * HOUR);
@@ -118,7 +118,7 @@ const skips = n => n.events.filter(e => e[1] === 'A skip').map(e => e.slice(2).j
   n.secrets = { has: () => true, ask: () => {}, sec: {} }; n.pickHost = async () => ({ host: HOSTR, hostKey: KEYS[8].pubHex, ltk: 'AB'.repeat(32) });
   for (let i = 0; i < 6; i++) n.budget.note('repl');   // outage 1 used the whole repl budget (6/24 h)
   const n2 = c.make(0); age(n2, [1, 2, 3, 4, 5, 6, 7, 8], 2 * HOUR); n2.secrets = n.secrets; n2.pickHost = n.pickHost; const kinds = spy(n2); await n2.tick();
-  ok('SIM C: outage 2 within 24 h after a restart -> repl budget still spent, no A (limit not reset)', !kinds.includes('A') && skips(n2).some(s => /budget\.allowed false \(repl\)/.test(s)), skips(n2).slice(-1)[0]); }
+  /* t2843 zu: the 6 stamps are 'now' (just sent) and cover the 2 lost slots inside the 20 min cover window; the restart does not reset the counter */ ok('SIM C (zu): outage 2 right after a restart -> repl budget still spent (not reset), the 6 A just sent cover the 2 lost slots: no A', !kinds.includes('A') && skips(n2).some(s => /budget\.allowed false \(repl\)/.test(s)), skips(n2).slice(-1)[0]); }
 
 // ===== (5) dead lease gets no E =====
 { const c = cluster({ policy: { renewStaleS: 0 } }), n = c.nodes[0]; c.st.hb[H20(3)] = NOW + RIPPLE_EPOCH - 5 * 3600;   // host 3 heartbeat 5 h old > HBW 2 h
