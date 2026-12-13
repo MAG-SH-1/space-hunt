@@ -517,7 +517,39 @@ export function createServerAnalytics({
     }
   }
 
-  return { start, stop, load, save, sample, query, tap, ingestAudit, event, phase, game, integrity, countWs, wsConnect, wsClose, rtt: noteRtt, error, clientReport,
+  // t2845 zw (captain 13.12 ~11:50 Kyiv, Economy/Events empty): ledger-derived economy + events. Recomputed from the pool ledger records on every
+  //   ledger sync (idempotent, survives restarts: analytics.json is not reloaded on the cluster). Ledger part REPLACES earlier ledger part; live counters kept.
+  const ledgerBlank = () => ({ ticketsSigned: 0, ticketsCancelled: 0, ticketsAdmitted: 0, admittedDrops: 0, refundsOk: 0, refundsFailed: 0, refundDrops: 0,
+    payoutsOk: 0, payoutsQueued: 0, payoutsFailed: 0, payoutDrops: 0, coinsCollected: 0, coinsUnloaded: 0, coinsLost: 0 });
+  function ledgerEconomy(recs = []) {
+    const days = {}, evs = [], paid = new Map();
+    for (const r of recs) if (r && r.kind === 'payout' && r.sid != null) { const k = r.sid + '|' + r.address; paid.set(k, (paid.get(k) || 0) + 1); }
+    for (const r of recs) {
+      if (!r || !['ticket', 'payout', 'refund'].includes(r.kind) || !Number.isFinite(r.at)) continue;
+      const k = kyivDay(r.at), d = days[k] || (days[k] = ledgerBlank()), dr = drops(Number(r.drops)) || 0, sid = r.sid != null ? 'S' + r.sid : null;
+      let kind, msg;
+      if (r.kind === 'ticket') { d.ticketsAdmitted++; d.admittedDrops += dr; kind = 'ticket'; msg = 'билет допущен ' + (dr / 1e6) + ' XAH'; }
+      else if (r.kind === 'refund') { d.refundsOk++; d.refundDrops += dr; kind = 'ticket-refund'; msg = 'возврат ' + (dr / 1e6) + ' XAH'; }
+      else { d.payoutsOk++; d.payoutDrops += dr; kind = 'payout'; msg = 'выплата ' + (dr / 1e6) + ' XAH'; }
+      evs.push({ t: r.at, level: 'info', kind, msg: msg + (sid ? ' · ' + sid : ''), session: sid, address: isAddr(r.address) ? r.address : null, lk: 'L|' + String(r.hash || '') + '|' + r.kind });
+    }
+    for (const k of new Set([...Object.keys(S.ledgerPart || {}), ...Object.keys(days)])) {
+      const cur = S.econ[k] || (S.econ[k] = ledgerBlank()), prev = (S.ledgerPart || {})[k] || ledgerBlank(), nx = days[k] || ledgerBlank();
+      for (const f of ['ticketsAdmitted', 'admittedDrops', 'refundsOk', 'refundDrops', 'payoutsOk', 'payoutDrops']) cur[f] = Math.max(0, (num(cur[f]) || 0) - (prev[f] || 0)) + nx[f];
+    }
+    S.ledgerPart = days;
+    // events: drop previously injected ledger events, merge the fresh set, keep time order
+    S.events = S.events.filter(e => !(e && typeof e.lk === 'string'));
+    for (const e of evs) S.events.push(e);
+    S.events.sort((a, b) => a.t - b.t); while (S.events.length > L.EVENTS_CAP) S.events.shift();
+    dirty = true; return { days: Object.keys(days).length, events: evs.length };
+  }
+  function ledgerQueue(recs = []) {
+    const p = recs.filter(r => r && r.kind === 'payout' && Number.isFinite(r.at)), f = recs.filter(r => r && r.kind === 'refund' && Number.isFinite(r.at));
+    const sum = a => a.reduce((s, r) => s + (drops(Number(r.drops)) || 0), 0);
+    return { statuses: { done: p.length, refund: f.length }, total: p.length + f.length, openDrops: 0, doneDrops: sum(p), source: 'ledger rshunt', readAt: now() };
+  }
+  return { ledgerEconomy, ledgerQueue, start, stop, load, save, sample, query, tap, ingestAudit, event, phase, game, integrity, countWs, wsConnect, wsClose, rtt: noteRtt, error, clientReport,
     stats: () => ({ ...self, raw: S.raw.length, roll: S.roll.length, rounds: S.rounds.length, events: S.events.length, incidents: S.incidents.length, suspects: Object.keys(S.suspects).length }),
     _state: () => S, limits: L };
 }

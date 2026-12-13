@@ -141,7 +141,7 @@ export function createClusterAnalytics({ dir, sessions = null, summary = null, r
   const walletEvents = createWalletEvents({ file: join(dir, 'wallet-events.jsonl'), log, now });
   const reviewAcks = createReviewAcks({ file: join(dir, 'review-acks.json') }), suspectReviews = createSuspectReviews({ file: join(dir, 'suspect-reviews.json'), audit: (act, d) => log('[analytics] audit', act, d && d.address || '') });
   const walletQuery = createWalletQuery({ file: walletEvents.file, nameOf, now });
-  const routes = createAnalyticsRoutes({ analytics, sessionLive: sessionLiveFrom(sessions), nameOf, queue: null, review: null, reviewAcks, suspectReviews, walletQuery, now, log });
+  const routes = createAnalyticsRoutes({ analytics, sessionLive: sessionLiveFrom(sessions), nameOf, queue: async () => analytics.ledgerQueue(lastRecs), review: null, reviewAcks, suspectReviews, walletQuery, now, log });
   // t2842 zt (N1-N3): every hunt-log style line (hunt event stream of EVERY node via the gateway, ledger tickets/payouts, end summaries) goes through
   //   tapLog -> idempotent wallet rows (key k; replays / follower rebuilds / restarts / backfill never double count) + server-analytics ingestAudit
   //   (only for NEW keys, and for ledger rows only if they happened after this process started: no history lumped into today's economy).
@@ -164,12 +164,13 @@ export function createClusterAnalytics({ dir, sessions = null, summary = null, r
     for (const it of huntLogToEvents(args, { full: true })) { const [act, d, au, k0] = it, k = (d && d.k) || k0 || null;
       if (k) { if (seen.has(k)) { st.dup++; continue; } remember(k); if (!act && k0) { ended.push(k); saveEnded(); } }
       if (act && d) queue.push([act, d]);
-      audit(au, !(d && d.t) || d.t >= startedAt - 60_000); }
+      audit(au, !(d && d.t) && !(act === 'ticket' || act === 'payout' || act === 'refund')); }   // t2845 zw: ledger tickets/payouts/refunds -> analytics.ledgerEconomy (ledger time, every sync), not live audit
     const added = queue.length - q0;
     { const t1 = now(); if (t1 - winAt >= 1000) { winAt = t1; winN = 0; } winN += added; }
     if (queue.length >= BATCH_AT || (flushT && queue.length) || winN >= BATCH_AT) { if (!flushT) { flushT = setTimeout(flush, 300); if (flushT.unref) flushT.unref(); } } else if (queue.length && !flushT) flush(); } catch {} };
   const huntEnd = (sid, world, id = null) => { try { st.huntEnds++; for (const l of huntEndLines(sid, world && world.h ? world.h : world, { id })) tapLog(l); } catch (e) { log('[analytics] huntEnd', e.message); } };
-  const ledger = (recs, id = null) => { try { st.ledgerAt = now(); st.ledgerRecs = (recs || []).length; for (const l of ledgerLines(recs, { id })) tapLog(l); } catch (e) { log('[analytics] ledger', e.message); } };
+  let lastRecs = [];   // t2845 zw: last pool ledger records (payout queue snapshot)
+  const ledger = (recs, id = null) => { try { st.ledgerAt = now(); st.ledgerRecs = (recs || []).length; lastRecs = recs || []; for (const l of ledgerLines(recs, { id })) tapLog(l); try { analytics.ledgerEconomy(lastRecs); } catch (e) { log('[analytics] ledgerEconomy', e.message); } } catch (e) { log('[analytics] ledger', e.message); } };
   const maps = (recs, id = null) => { try { st.mapsAt = now(); for (const l of mapLines(recs, { id, now: now() })) tapLog(l); } catch (e) { log('[analytics] maps', e.message); } };
   return { analytics, routes, walletEvents, walletQuery, tapLog, huntEnd, ledger, maps, flush, handle: (q, s, u) => routes.handle(q, s, u), start: () => { try { analytics.start(); } catch (e) { log('[analytics] start', e.message); } try { seed(); } catch {} },
     info: () => { try { const s = analytics.stats(); return { samples: s.raw, rounds: s.rounds, dropped: s.dropped, probeErrors: s.probeErrors, wallet: { ...st, keys: seen.size, pending: queue.length } }; } catch { return null; } } };
