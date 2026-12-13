@@ -1,5 +1,5 @@
-import './wallet-scope.mjs?v=t2804v1';   // t2804: FIRST import: at load it adopts / clears the unkeyed per-wallet browser state before anything reads it
-import * as WalletScope from './wallet-scope.mjs?v=t2804v1';
+import './wallet-scope.mjs?v=t2804v1-t2805v1';   // t2804: FIRST import: at load it adopts / clears the unkeyed per-wallet browser state before anything reads it
+import * as WalletScope from './wallet-scope.mjs?v=t2804v1-t2805v1';
 import { createFaqUI } from './faq-ui.js';
 import { fetchHuntSettlement, sidFromSession, nodePayoutState } from './hunt-settle.mjs?v=t2640-audit-v1-t2800-v4-t2801v3';   // t2640: public ledger settlement
 import { inferScreen, applyScreenDom, touchAllowedFor, inHuntClass, HUB_SCREENS } from './screen-state.js?v=t1874-screens-v2-t1875-nodelay-v1-t1876-specfly-v1-t1887-mint-v1';   // t1869u: one screen at a time
@@ -17,7 +17,7 @@ import { createSky } from './sky-bg.js?v=t1399-sky-b-v1-t1546-holonozzle-v1-t155
 import {createVolleyPlan,predictedVolley,createPlasmaView,createHitBudget} from './plasma-authority-ui.mjs?v=t1229-own-origin-v1-t1381-range1200-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1562-boostplasma-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2721u-s121-v3';   // t1381u: life cap 2→3 s (R_HIT 1200 / 540 = 2.22 s)
 import { ASSIST_CONE, ASSIST_BLEND, LOCK_CONE, LOCK_BREAK, TURN_ASSIST, nudgeDir, pickConeTarget, leadDir, lockStillValid } from './aim-assist.mjs?v=t1509-aimassist-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1509u: touch aim assist
 import { createUnloadAck, unloadDenyText } from './unload-ack.mjs?v=t2803v1-t2803v2';   // t2803
-import {createServerAnalyticsUI} from './server-analytics-ui.mjs?v=t1449-ravendenied-v1-t1465-explorerlink-v1-t1467-walletnames-v1-t1506-signinplat-v1-t1509-aimassist-v1-t1527-mail-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1568-reviewack-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1629-adminstats-v1-t1631-suspectack-v1-t1632-sessionsmaponly-v1-t1633-scrollstyle-v1-t1636-suspectackoverview-v1-t1639-ticketclose-v1-t1641-lostbank-v1-t1642-sessmapfit-v1-t1643-statstrim-v1-t1644-sessmapsize-v1-t1644-sessmapsize-v1b-t1644-sessmapsize-v1c-t1645-hitflashB-v1-t1693-walletmint-v1-t1807-notestnet-v1-t2802v5-t2803v1-t2803v2';
+import {createServerAnalyticsUI} from './server-analytics-ui.mjs?v=t1449-ravendenied-v1-t1465-explorerlink-v1-t1467-walletnames-v1-t1506-signinplat-v1-t1509-aimassist-v1-t1527-mail-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1568-reviewack-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1629-adminstats-v1-t1631-suspectack-v1-t1632-sessionsmaponly-v1-t1633-scrollstyle-v1-t1636-suspectackoverview-v1-t1639-ticketclose-v1-t1641-lostbank-v1-t1642-sessmapfit-v1-t1643-statstrim-v1-t1644-sessmapsize-v1-t1644-sessmapsize-v1b-t1644-sessmapsize-v1c-t1645-hitflashB-v1-t1693-walletmint-v1-t1807-notestnet-v1-t2802v5-t2803v1-t2803v2-t2805v2';
 import{createSectorFullUI}from'./sector-full-ui.mjs?v=t1578-palette-v1-t1580-gyrohide-v1-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';
 import{createRavenGateUI}from'./raven-gate-ui.mjs?v=t1450-ravengate-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';
 import DOCK_NAMES_SNAPSHOT from './dock-names-snapshot.mjs?v=t1521-docknames-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2802v5';   // t1521u: dock name fallback until /api/dock-names is live   // t1450u: no-raven-licence popup
@@ -2726,7 +2726,24 @@ async function afterAuth() {
   try { status = await dockRead(auth); } catch (e) { status = { state: 'error' }; if (e && e.message === 'session-revoked') { try { dispatchEvent(new CustomEvent('sh-session-revoked', { detail: { reason: 'superseded', sid: auth.sid } })); } catch (_) {} return; } }   // t2802 v2: node said revoked -> sh-xaman-qr drops it -> 'Signed in elsewhere.'
   if (AUTH?.address !== auth.address || AUTH?.sid !== auth.sid) return;
   if (status.state === 'ready' && world.byAddr[auth.address]?.type === 'raven') { applyAuthHome(AUTH); showMainMenu(); }
+  else if (status.state === 'temp' && WalletScope.prefGet('hideTempDock', auth.address)) { applyAuthHome(AUTH); showMainMenu(); }   // t2805: this wallet ticked "Don't show again" on the temporary-dock message: straight to the menu, same as CONTINUE
   else showDockWait(auth, status);
+}
+// t2805: "Don't show again" checkbox of the temporary-dock message, built here (index.html keeps its markup); shown only for state temp, stored per wallet address by wallet-scope
+function tempDockHideBox(address, temp) {
+  const box = $('dockWaitBox'); if (!box) return;
+  let lab = $('dockWaitHide');
+  if (!lab) {
+    lab = document.createElement('label'); lab.id = 'dockWaitHide'; lab.style.cssText = 'display:none;gap:6px;align-items:center;justify-content:center;margin:6px 0';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'dockWaitHideCb';
+    const tx = document.createElement('span'); tx.id = 'dockWaitHideTx';
+    lab.append(cb, tx); (box.querySelector('.dockWaitActions') || box).append(lab);
+    cb.onchange = () => { const a = lab.dataset.addr; if (a) WalletScope.prefSet('hideTempDock', a, cb.checked); };
+  }
+  lab.dataset.addr = address || '';
+  $('dockWaitHideTx').textContent = globalThis.SpaceHuntI18n.t('dock.temp.hideAgain');
+  $('dockWaitHideCb').checked = false;
+  lab.style.display = temp && address ? 'flex' : 'none';
 }
 const dockRead = auth => fetchPlayerDock(auth, MODE, fetch, { mapDock: a => world.byAddr[a]?.type === 'raven' });   // t2802: the node's dock answer; the map only when the node has no route
 function showDockWait(auth, initial) {
@@ -2743,6 +2760,7 @@ function showDockWait(auth, initial) {
     const v = dockView(result.state); ready = v.ready; temp = result.state === 'temp';
     title.textContent = v.title; st.textContent = v.status; btn.disabled = !ready;
     retry.hidden = result.state !== 'error';
+    tempDockHideBox(address, temp);
   };
   const close = () => { dockWaitController?.stop(); box.style.display = 'none'; dockWaitOn = false; dockWaitIdentity = ''; };
   dockWaitController = watchDock({ read: () => dockRead(auth), isCurrent: current, render });
@@ -7491,6 +7509,23 @@ function showTicketPending(text) {
   try { ensureTicketKeyWarn(); } catch (_) {}
   try { syncScreen(); } catch (_) {}
 }
+// t2805 step 1 of 2: before the first-time registration QR a short window explains it; Continue reveals the QR of the payload that is already waiting.
+// The bridge keeps polling meanwhile, so a payment signed from a push notification still counts. Other offers end the intro.
+function loginIntroEnd() {
+  const box = $('ticketBox'), go = $('ticketRetry'); if (box) box.dataset.intro = '';
+  if (go && go.dataset.intro === '1') { go.dataset.intro = ''; go.onclick = retryTicket; (go.querySelector('span') || go).textContent = globalThis.SpaceHuntI18n.t("m0733"); }
+}
+function loginIntro(m) {
+  const box = $('ticketBox'), go = $('ticketRetry'); if (!box) return;
+  const intro = !!(m.login && m.intro) && showTicketOffer._introDone !== m.uuid;
+  box.dataset.intro = intro ? '1' : '';
+  if (!intro) { if (go && go.dataset.intro === '1') { go.dataset.intro = ''; retryBtn(false); } return; }
+  $('ticketQr').style.display = 'none'; ticketQrWait(false); qrRefreshBtn(false);
+  const links = $('ticketLinks'); if (links) links.style.display = 'none';
+  if (go) { go.dataset.intro = '1'; go.style.display = ''; const sp = go.querySelector('span') || go; sp.textContent = globalThis.SpaceHuntI18n.t('ticket.step1Go');
+    go.onclick = () => { if (box.dataset.intro !== '1') return retryTicket(); showTicketOffer._introDone = m.uuid; go.dataset.intro = ''; go.onclick = retryTicket; sp.textContent = globalThis.SpaceHuntI18n.t("m0733"); retryBtn(false);
+      if (m.qr) { $('ticketQr').style.display = 'block'; } qrRefreshBtn(!!(m.qr || m.web)); if (links) links.style.display = ''; }; }
+}
 function showTicketOffer(m) {
   showTicketPending._gate = false;   // t2655
   if (m.session && net.session && m.session !== net.session) {
@@ -7506,10 +7541,10 @@ function showTicketOffer(m) {
   payPending = false; box.dataset.state = 'offer'; box.dataset.kind = m.kind === 'next' ? 'next' : 'ticket'; releaseLookForPay(); retryBtn(false);
   try { ensureTicketKeyWarn(); } catch (_) {}
   showTicketOffer._uuid = m.uuid || null;
-  $('ticketTitle').textContent = m.login ? String(m.title || '') : m.kind === 'next' ? globalThis.SpaceHuntI18n.t("m0470") : globalThis.SpaceHuntI18n.t("m0468");   // t2804: m.login = the bank registration payment (1 drop), text from the cluster bridge
+  $('ticketTitle').textContent = m.login ? globalThis.SpaceHuntI18n.t('ticket.step1') : m.kind === 'next' ? globalThis.SpaceHuntI18n.t("m0470") : globalThis.SpaceHuntI18n.t("m0468");   // t2805: the login offer IS step 1 of 2 (registration); its title is the step text   // t2804: m.login = the bank registration payment (1 drop), text from the cluster bridge
   setTicketPrice(m.login ? null : m.xah);
   const who = (AUTH && AUTH.address) ? C.short(AUTH.address) : (m.payer ? C.short(m.payer) : globalThis.SpaceHuntI18n.t("m0471"));
-  $('ticketText').textContent = m.login ? String(m.text || '') : m.pushed   // t2625: shorter copy
+  $('ticketText').textContent = m.login ? '' : m.pushed   // t2625: shorter copy
     ? globalThis.SpaceHuntI18n.t("hud.ticket.signPush",{p0:(m.xah),p1:(m.drops),p2:(who)})
     : globalThis.SpaceHuntI18n.t("hud.ticket.sign",{p0:(m.xah),p1:(m.drops),p2:(who)});
   const img = $('ticketQr');
@@ -7530,6 +7565,8 @@ function showTicketOffer(m) {
     const metaTxt = (m.pushed ? globalThis.SpaceHuntI18n.t("m0474")+" " : '') + globalThis.SpaceHuntI18n.t("m0475",{p0:mid(m.destination || '', 8, 5),p1:(m.networkId || ''),p2:mid(m.uuid || '', 8, 5)});
     const mt = $('ticketMeta'); mt.textContent = metaTxt; mt.title = (m.uuid ? String(m.uuid) : ''); }
   if (m.kind === 'next') $('ticketText').textContent = globalThis.SpaceHuntI18n.t("m1476",{p0:($('ticketText').textContent)});
+  if (m.step === 2 && !m.login) $('ticketText').textContent = globalThis.SpaceHuntI18n.t('ticket.step2') + ' · ' + $('ticketText').textContent;   // t2805: only after a login in this same flow
+  loginIntro(m);
   ticketLiveUi(false); box.style.display = 'flex'; ticketTimerOn();
   if (m.uuid) {
     clearInterval(showTicketOffer._t);
@@ -7633,6 +7670,7 @@ function retryBtn(on) { const b = $('ticketRetry'); if (b) b.style.display = on 
 const entryWindowOpen = () => (S.phase === 'lobby' || S.phase === 'verify' || S.phase === 'idle' || !S.phase) && S.role !== 'hunter' && S.role !== 'pending';
 // Xaman: отклонено / истекло без подписи → текст + «Оплатить снова» (новый payload, новый QR)
 function showTicketCancelled(m) {
+  loginIntroEnd();   // t2805: a declined / expired registration request ends the step-1 intro; the button is "Pay again" again
   if ($('ticketBox')?.style.display === 'none' || (m.uuid && m.uuid !== showTicketOffer._uuid)) return;   // старый payload, уже есть новый
   clearInterval(showTicketOffer._t); payPending = false;
   const box = $('ticketBox'); if (!box) return;
@@ -7640,9 +7678,10 @@ function showTicketCancelled(m) {
   const can = m.canRetry !== false && (kind === 'next' || entryWindowOpen());
   box.dataset.state = 'cancelled'; box.dataset.kind = kind; releaseLookForPay();
   $('ticketTitle').textContent = kind === 'next' ? globalThis.SpaceHuntI18n.t("m0470") : globalThis.SpaceHuntI18n.t("m0468");
-  const what = m.why === 'rejected' ? '⛔ ' + (m.reason || globalThis.SpaceHuntI18n.t("m0482")) + '.' + (m.payer ? " "+globalThis.SpaceHuntI18n.t("m1480",{p0:(C.short(m.payer))}) : '') : m.why === 'expired' ? globalThis.SpaceHuntI18n.t("m0484") : globalThis.SpaceHuntI18n.t("m0168");
+  const declined = m.why === 'declined' || m.why === 'rejected';   // t2805: a Xaman reject / cancel is the player's own decline, never the raven text (m0482 stays for a real raven / licence failure)
+  const what = declined ? globalThis.SpaceHuntI18n.t('ticket.declined') : m.why === 'expired' ? globalThis.SpaceHuntI18n.t("m0484") : globalThis.SpaceHuntI18n.t("m0168");
   $('ticketText').textContent = can
-    ? (m.why === 'rejected' ? globalThis.SpaceHuntI18n.t("m1481",{p0:(what)}) : kind === 'next' ? globalThis.SpaceHuntI18n.t("m1482",{p0:(what)}) : globalThis.SpaceHuntI18n.t("m1483",{p0:(what)}))
+    ? (declined ? what + ' ' + globalThis.SpaceHuntI18n.t("m0491") : kind === 'next' ? globalThis.SpaceHuntI18n.t("m1482",{p0:(what)}) : globalThis.SpaceHuntI18n.t("m1483",{p0:(what)}))
     : globalThis.SpaceHuntI18n.t("m1484",{p0:(what)});
   $('ticketQr').style.display = 'none'; $('ticketQr').removeAttribute('src'); ticketQrWait(false); qrRefreshBtn(false);
   const web = $('ticketWeb'); web.href = '#'; web.textContent = globalThis.SpaceHuntI18n.t("m0489");

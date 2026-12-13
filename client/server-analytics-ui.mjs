@@ -237,6 +237,27 @@ export function adaptClusterStats({ status = null, health = null, fair = null, b
     survivor: sv && typeof sv === 'object' ? { on: sv.on === true, since: tms(sv.since), reason: str(sv.reason) } : null,   // zs: {on, since (ms|null), reason: hook-degraded | roster-shrunk | disabled | null}; absent -> no card
   };
 }
+// t2805-v2 C2: does this node's analytics section carry hunt results? Field reads of the analytics sections live here too (single owner).
+// -> { rounds, recorded }: rounds = rounds this section lists; recorded = any of joins / hunters / loot / tickets / payouts is non-zero.
+const n0 = v => (typeof v === 'number' && Number.isFinite(v)) ? v : 0;
+const sumObj = o => (o && typeof o === 'object') ? Object.values(o).reduce((a, v) => a + n0(v), 0) : n0(o);
+export function adaptHuntResults(d) {
+  if (!d || typeof d !== 'object') return { rounds: 0, recorded: false };
+  let rounds = 0, c = 0;
+  if (d.section === 'rounds') {
+    const list = arr(d.rounds), sm = d.summary || {};
+    rounds = num(d.total) ?? list.length;
+    c += n0(sm.joins) + sumObj(sm.loot);
+    for (const r of list) if (r && typeof r === 'object') c += n0(r.joins) + n0(r.hunters) + n0(r.peakHunters) + sumObj(r.loot) + n0(r.tickets) + sumObj(r.payouts);
+  } else if (d.section === 'overview') {
+    const t = d.totals || {}; rounds = n0(t.rounds); c += n0(t.joins);
+  } else if (d.section === 'wallets') {
+    const list = arr(d.wallets); rounds = num(d.total) ?? list.length;
+    for (const w of list) if (w && typeof w === 'object') c += n0(w.sessions) + n0(w.collected) + n0(w.unloaded) + n0(w.lost) + n0(w.tickets) + n0(w.payouts);
+  }
+  return { rounds, recorded: c > 0 };
+}
+export function huntResultsNotRecorded(d) { const h = adaptHuntResults(d); return h.rounds > 0 && !h.recorded; }
 async function getJson(fetcher, url, init = {}, ms = 4000) {   // init is passed as given: the cross-origin /health call sends no credentials, headers or cache option (node CORS: origin spacehunt.space only)
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null, t = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
   try { const r = await fetcher(url, { ...init, signal: ctrl ? ctrl.signal : undefined }); return r && r.ok ? await r.json() : null; } catch (_) { return null; } finally { if (t) clearTimeout(t); }
@@ -583,6 +604,8 @@ export function createServerAnalyticsUI({
       filters.appendChild(addrInput());
     }
   }
+  // t2805-v2 C2: rounds exist but every hunt counter is 0 -> say so; rows stay visible.
+  function notRecordedNote(d) { if (huntResultsNotRecorded(d)) body.appendChild(mk(doc, 'p', { cls: 'saNote saNotRecorded', text: T('cstat.notRecorded') })); }
   // ---------- sections ----------
   function render(d, append) {
     clear(sub);
@@ -604,6 +627,7 @@ export function createServerAnalyticsUI({
   function openWallet(address) { st.wallet = address; st.detail = null; st.filters = {}; st.eventsMore = []; st.walletLog = []; clear(body); clear(filters); renderTabs(); load(); }
   function closeWallet() { st.wallet = null; st.filters = {}; st.eventsMore = []; clear(body); clear(filters); renderTabs(); load(); }
   function wallets(d) {
+    notRecordedNote(d);
     const tools = mk(doc, 'div', { cls: 'saTools' });
     const search = mk(doc, 'input', { type: 'search', autocomplete: 'off', spellcheck: 'false', maxlength: '48', placeholder: globalThis.SpaceHuntI18n.t('wallets.search'), 'aria-label': globalThis.SpaceHuntI18n.t('wallets.search') });
     search.value = st.filters.q || '';
@@ -841,6 +865,7 @@ export function createServerAnalyticsUI({
     body.appendChild(list);
   }
   function overview(d) {
+    notRecordedNote(d);
     const c = d.current || {}, t = d.totals || {}, b = c.bank;
     body.appendChild(section(doc, globalThis.SpaceHuntI18n.t("m0863"), [cards(doc, [
       [globalThis.SpaceHuntI18n.t("m0864"), c.phase || '—', c.session ? globalThis.SpaceHuntI18n.t("m1515",{p0:(c.session)}) : globalThis.SpaceHuntI18n.t("m0866")],
@@ -896,6 +921,7 @@ export function createServerAnalyticsUI({
   function rounds(d) {
     const grid = mk(doc, 'div', { cls: 'saChartGrid' });
     const s = d.summary || {}, list = d.rounds || [];
+    notRecordedNote(d);
     body.appendChild(cards(doc, [[globalThis.SpaceHuntI18n.t("m0937"), fmtNum(d.total)], [globalThis.SpaceHuntI18n.t("m0938"), fmtDur(s.avgHuntMs)], [globalThis.SpaceHuntI18n.t("m0883"), fmtNum(s.joins)], [globalThis.SpaceHuntI18n.t("m0884"), fmtNum(s.deaths)],
       [globalThis.SpaceHuntI18n.t("m0200"), fmtNum(s.loot?.collected) + ' ◉'], [globalThis.SpaceHuntI18n.t("m0199"), fmtNum(s.loot?.unloaded) + ' ◉'], [globalThis.SpaceHuntI18n.t("m0201"), fmtNum(s.loot?.lost) + ' ◉']]));
     const rows = list.slice(0, 30).reverse();

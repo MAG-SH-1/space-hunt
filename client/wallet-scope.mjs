@@ -27,3 +27,15 @@ export function clear({ local, session } = {}) {
 }
 // at load (main.js imports this module first): a stored sign-in adopts / clears the state before any module reads it
 export const booted = (() => { try { const a = JSON.parse(globalThis.localStorage.getItem('hunt.auth') || 'null'); return a && typeof a.address === 'string' ? scopeTo(a.address, { adopt: true }) : false; } catch { return false; } })();
+// t2805: per-wallet preferences that must SURVIVE a wallet switch and never leak to another wallet: the address is part of the key.
+// One of them: "Don't show again" on the temporary-dock message (dockWaitBox, state temp).
+export const prefKey = (name, address) => 'hunt.pref.' + name + '.' + address;
+export function prefGet(name, address, local) {
+  const L = local || st({}, 'localStorage'); if (!address || !L) return false;
+  try { return L.getItem(prefKey(name, address)) === '1'; } catch { return false; }
+}
+export function prefSet(name, address, on, local) {
+  const L = local || st({}, 'localStorage'); if (!address || !L) return false;
+  try { if (on) L.setItem(prefKey(name, address), '1'); else L.removeItem(prefKey(name, address)); } catch {}
+  return !!on;
+}

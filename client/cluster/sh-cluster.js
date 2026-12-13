@@ -12,7 +12,7 @@ import { ClusterSocket, loadFinished, leaderUnreachable, markLeaderOk, leaderRec
 import { gameKey } from './game-key.js';
 import { fetchHuntSettlement, xahauRpc } from '../hunt-settle.mjs?v=t2640-audit-v1-t2800-v4-t2801v3';   // t2655 B: same module instance as main.js
 import { ageOf, leftAfterAge, roomPhaseLeft, clockPoint, clockMoved } from '../hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-v7';
-import { ticketTxjson } from './ticket.js?v=t2129';
+import { ticketTxjson } from './ticket.js?v=t2129-t2805v1';
 import { createPlayerReg } from './player-reg.mjs?v=t2804v1';   // t2804: the bank hook's player row P+account, read before a ticket is offered
 import { lobbySeatFromMsg, ticketTxMatches, ledgerSchedule } from './lobby-seat.js?v=t2704u-seat-v1';   // t2704u
 import { readSession } from '../sh-xaman-qr.js?v=t2320-t2802v5-t2803v1';
@@ -344,7 +344,7 @@ export class HuntBridge {
     {   // t2804: the bank hook accepts a ticket only from a registered wallet (player row P+account). Missing row -> the LOGIN payment first, never a ticket that the ledger would reject
       const rg = await this.regOf(this.address, false);
       if (rg === null) { this.deliver({ t: 'ticket-denied', code: 'reg-unknown', kind: 'ticket', reason: tr('regUnknown') }); return; }
-      if (rg === false) { if (await this.login(m)) return this.ticket({ ...m, refresh: true }); return; }
+      if (rg === false) { if (await this.login(m)) return this.ticket({ ...m, refresh: true, step2: true }); return; }
     }
     let key; try { key = await this.key(); } catch { this.deliver({ t: 'ticket-denied', reason: tr('noKey'), kind: 'ticket' }); return; }
     const sid = this.sid, drops = String(this.cfg.ticketDrops || '10000000'), session = 'S' + sid;
@@ -356,14 +356,15 @@ export class HuntBridge {
     let c; try { const pr = await fx(TP, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sid, pub: key.pubHex, account: this.address }) }); c = await pr.json(); if (!pr.ok || !c.uuid) throw new Error(c && c.error || ('HTTP ' + pr.status)); }
     catch (e) { if (this.tkPend === tk) this.tkPend = null; this.deliver({ t: 'ticket-denied', kind: 'ticket', reason: 'Xaman payload: ' + String(e && e.message || e) }); return; }
     const link = c.next && c.next.always || '';
-    tk.offer = { t: 'ticket-offer', kind: 'ticket', uuid: c.uuid, qr: c.refs && c.refs.qr_png || null, web: link, deeplink: link, pushed: !!c.pushed, xah: Number(drops) / 1e6, drops, session, payer: this.address };
+    tk.offer = { t: 'ticket-offer', kind: 'ticket', step: m.step2 ? 2 : 0, uuid: c.uuid, qr: c.refs && c.refs.qr_png || null, web: link, deeplink: link, pushed: !!c.pushed, xah: Number(drops) / 1e6, drops, session, payer: this.address };
     this.deliver(tk.offer);
     let r = null; const t0 = Date.now();
     let gated = false;
     while (Date.now() - t0 < 330000) { await new Promise(z => setTimeout(z, 2000)); if (!gated && !saleGate(this.hr).ok) { const g2 = saleGate(this.hr); gated = true; const gk = saleGate.CODES.has(g2.code) ? g2.code : 'leaderDown'; this.note(gk, 'red'); this.deliver({ t: 'ticket-denied', code: g2.code || 'leader-unreachable', kind: 'ticket', uuid: c.uuid, reason: (g2.code === 'playable' && g2.reason) ? g2.reason : tr(gk), retryMs: this.gateRetry(g2), gateCode: g2.gateCode || g2.code }); } try { const q = await (await fx(TP + '/' + c.uuid)).json(); if (q.resolved || q.expired || q.cancelled) { r = q; break; } } catch {} }
     if (this.tkPend === tk) this.tkPend = null; else if (!(r && r.signed === true)) return;   // superseded by a refreshed QR: the old payload ends silently
-    if (!r || r.expired || r.cancelled) return this.deliver({ t: 'ticket-cancelled', uuid: c.uuid, kind: 'ticket', why: 'expired' });
-    if (r.signed !== true) return this.deliver({ t: 'ticket-rejected', uuid: c.uuid, kind: 'ticket' });
+    if (r && r.cancelled && !r.expired) return this.deliver({ t: 'ticket-cancelled', uuid: c.uuid, kind: 'ticket', why: 'declined' });   // t2805: cancelled in Xaman = the player declined
+    if (!r || r.expired) return this.deliver({ t: 'ticket-cancelled', uuid: c.uuid, kind: 'ticket', why: 'expired' });
+    if (r.signed !== true) return this.deliver({ t: 'ticket-rejected', uuid: c.uuid, kind: 'ticket', why: 'declined' });
     { const bad = ledgerFail(r.dispatched); if (bad) return this.deliver({ t: 'ticket-denied', code: 'ledger-rejected', kind: 'ticket', uuid: c.uuid, reason: tr('ledgerRejected') + ' (' + bad + ').' }); }   // t2804: Xaman reports the ledger result (e.g. tecHOOK_REJECTED): no "waiting for a seat"
     const txid = r.txid || null;
     this.note('paid', 'grn'); this.tr('~', 'paid');
@@ -380,13 +381,14 @@ export class HuntBridge {
     let c; try { const pr = await fx(TP, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'login', account: address }) }); c = await pr.json(); if (!pr.ok || !c.uuid) throw new Error(c && c.error || ('HTTP ' + pr.status)); }
     catch (e) { if (this.lgPend === lg) this.lgPend = null; this.deliver({ t: 'ticket-denied', kind: 'ticket', reason: 'Xaman payload: ' + String(e && e.message || e) }); return false; }
     const link = c.next && c.next.always || '';
-    lg.offer = { t: 'ticket-offer', kind: 'ticket', login: true, title: tr('regTitle'), text: tr('regText'), uuid: c.uuid, qr: c.refs && c.refs.qr_png || null, web: link, deeplink: link, pushed: !!c.pushed, xah: null, drops: '1', session: this.sid ? 'S' + this.sid : null, payer: address };
+    lg.offer = { t: 'ticket-offer', kind: 'ticket', login: true, intro: true, step: 1, title: tr('regTitle'), text: tr('regText'), uuid: c.uuid, qr: c.refs && c.refs.qr_png || null, web: link, deeplink: link, pushed: !!c.pushed, xah: null, drops: '1', session: this.sid ? 'S' + this.sid : null, payer: address };
     this.deliver(lg.offer);
     let r = null; const t0 = Date.now();
     while (Date.now() - t0 < 330000) { await nap(this.loginPollMs || 2000); if (this.lgPend !== lg || this.address !== address) return false; try { const q = await (await fx(TP + '/' + c.uuid)).json(); if (q.resolved || q.expired || q.cancelled) { r = q; break; } } catch {} }
     if (this.lgPend === lg) this.lgPend = null; else return false;
-    if (!r || r.expired || r.cancelled) { this.deliver({ t: 'ticket-cancelled', uuid: c.uuid, kind: 'ticket', why: 'expired' }); return false; }
-    if (r.signed !== true) { this.deliver({ t: 'ticket-rejected', uuid: c.uuid, kind: 'ticket' }); return false; }
+    if (r && r.cancelled && !r.expired) { this.deliver({ t: 'ticket-cancelled', uuid: c.uuid, kind: 'ticket', why: 'declined' }); return false; }
+    if (!r || r.expired) { this.deliver({ t: 'ticket-cancelled', uuid: c.uuid, kind: 'ticket', why: 'expired' }); return false; }
+    if (r.signed !== true) { this.deliver({ t: 'ticket-rejected', uuid: c.uuid, kind: 'ticket', why: 'declined' }); return false; }
     { const bad = ledgerFail(r.dispatched); if (bad) { this.deliver({ t: 'ticket-denied', code: 'ledger-rejected', kind: 'ticket', uuid: c.uuid, reason: tr('ledgerRejected') + ' (' + bad + ').' }); return false; } }
     const t1 = Date.now();
     while (Date.now() - t1 < (this.regWaitMs || 90000)) { if (this.address !== address) return false; if (await this.regOf(address, true) === true) return true; await nap(this.regPollMs || 2500); }
