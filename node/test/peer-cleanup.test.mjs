@@ -136,7 +136,7 @@ const envOf = c => { const e = c.adopted.find(a => a.v === 57); return e; };
 { const c = cluster(); const n = c.nodes[2]; n.policy.extend = true; n.policy.autoReplace = true; const b = { lid: LID(3), mom: 1, lxp: NOW + 300, hz: NOW + 7200 };
   n.policy.abandonLids = [LID(3).slice(0, 8)]; let r = await n.check('E', b); ok('E refused: lease abandoned (let-lapse)', /abandoned/.test(r.why || ''), r.why); n.policy.abandonLids = [];
   c.w.st.rep[H20(3)] = 120; r = await n.check('E', b); ok('E refused by a signer: host rep 120 < MRP 200 (t2313)', /reputation 120 < MRP/.test(r.why || ''), r.why);
-  delete c.w.st.rep[H20(3)]; n.repLow = new Map([[LID(3), { first: Date.now() - 10 * 60_000, n: 5 }]]); r = await n.check('E', b); ok('E refused: doomed (low-rep history) (t2313)', /dead or doomed/.test(r.why || ''), r.why);
+  delete c.w.st.rep[H20(3)]; n.repLow = new Map([[LID(3), { first: Date.now() - 3 * 3600_000, n: 5 }]]); r = await n.check('E', b); ok('E refused: doomed (low-rep history) (t2313)', /dead or doomed/.test(r.why || ''), r.why);
   n.repLow = new Map(); r = await n.check('E', b); ok('healthy lease is not refused for dead/doomed/rep reasons', !/dead|doomed|reputation|abandon/.test(r.why || ''), r.why || 'digest');
   ok('acqCap v4 (MXN 7, leaseRows 7, spare 0): tokens 7 doomed 1 -> no A (as t2370)', !acqCap({ tokens: 7, doomed: 1, mxn: 7, maxLeases: 7 }).free);
   ok('acqCap v5 (MXN 9, leaseRows 9, spare 2): tokens 7 doomed 1 -> A (cap 8)', (x => x.free && x.cap === 8)(acqCap({ tokens: 7, doomed: 1, mxn: 9, maxLeases: 7, spare: 2, leaseRows: 9 })));

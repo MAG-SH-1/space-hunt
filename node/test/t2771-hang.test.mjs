@@ -87,13 +87,22 @@ async function fCase({ id, ledger, phase = 'lobby', finished = false, coord = 1,
   const v = { ledger, lastSid: 126, last: { status, seats, cap: 4, deadline, mode: 2, bonus: 0n } };
   await m.pollSession(s, v); return sent.filter(x => x.op === 'F').length;
 }
+async function fCaseOps(o, ops) { const { m, sent } = mkMgr({ id: o.id, coord: 1, submitRes: { submitted: true, engine_result: 'tesSUCCESS', ok: true } });
+  m.ops = { ...m.ops, ...ops }; m.tickets = { poolAddress: POOL_ADDR, pool: POOL, huntConfig: async () => ({ error: 'stub' }) }; m.relayUnsigned = async (op, sid) => { sent.push({ op, sid }); return { submitted: true }; };
+  const s = m.sess(126); s.phase = o.phase || 'lobby'; const v = { ledger: o.ledger, lastSid: 126, last: { status: ST.OPEN, seats: 1, cap: 4, deadline: 2000, mode: 2, bonus: 0n }, G: 0n };
+  await m.pollSession(s, v); return sent.filter(x => x.op === 'F').length; }
 ok('no early F: deadline not passed (ledger 2000 = DLN) -> nobody sends, coordinator or backup', (await fCase({ id: 1, ledger: 2000 })) === 0 && (await fCase({ id: 2, ledger: 2000 })) === 0 && (await fCase({ id: 2, ledger: 1990 })) === 0);
 ok('coordinator sends F right after the deadline (ledger 2001)', (await fCase({ id: 1, ledger: 2001 })) === 1);
 ok('backup rank 1 (node 2): not before DLN + 8 (ledger 2005)', (await fCase({ id: 2, ledger: 2005 })) === 0);
 ok('backup rank 1 sends at DLN + 9', (await fCase({ id: 2, ledger: 2009 })) === 1);
 ok('backup rank 2 (node 3): not at DLN + 9, sends at DLN + 17', (await fCase({ id: 3, ledger: 2009 })) === 0 && (await fCase({ id: 3, ledger: 2017 })) === 1);
 ok('non-roster node 4 never sends backup F', (await fCase({ id: 4, ledger: 2100 })) === 0);
-ok('no backup F while the session is running', (await fCase({ id: 2, ledger: 2100, phase: 'running' })) === 0);
+ok('no F while the session is running within DLN + fRunGraceLedgers (4): coordinator at DLN+1 and DLN+4', (await fCaseOps({ id: 1, ledger: 2001, phase: 'running' }, {})) === 0 && (await fCaseOps({ id: 1, ledger: 2004, phase: 'running' }, {})) === 0);
+// t2853 (F replay b2): a hunt stalled past the deadline (node.finished never set) no longer blocks F: R is rejected by the hook after DLN anyway
+ok('t2853: stalled running hunt -> coordinator sends F at DLN + 5', (await fCaseOps({ id: 1, ledger: 2005, phase: 'running' }, {})) === 1);
+ok('t2853: stalled running hunt -> backup rank 1 sends F at DLN + 9', (await fCase({ id: 2, ledger: 2009, phase: 'running' })) === 1);
+ok('t2853: ops.fRunGraceLedgers 10 -> no coordinator F at DLN + 5 while running, F at DLN + 11', await (async () => { const a = await fCaseOps({ id: 1, ledger: 2005, phase: 'running' }, { fRunGraceLedgers: 10 }), b = await fCaseOps({ id: 1, ledger: 2011, phase: 'running' }, { fRunGraceLedgers: 10 }); return a === 0 && b === 1; })());
+
 ok('backup F allowed when the running hunt finished', (await fCase({ id: 2, ledger: 2100, phase: 'running', finished: true })) === 1);
 ok('no F on an empty session', (await fCase({ id: 2, ledger: 2100, seats: 0 })) === 0);
 { // ordering: simulate ledger advancing; count distinct senders that fire before the coordinator's F lands at DLN+3

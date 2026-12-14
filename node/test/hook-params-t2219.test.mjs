@@ -59,7 +59,7 @@ function mockRpc({ accountParams = [], def = defParams } = {}) {
   const ops = new LeaseOps({
     id: 1, key: { priv: null, pubHex: '00' }, net: { handler: null, join() {} }, peers: [],
     chain: { now: async () => 1, table: async () => [] }, pool: 'rshuntDAo3451etRiKw18juAknirjTtsnL',
-    policy: { ...OPS_DEFAULTS, doomChecks: 3, doomMs: 0, mrp: 200 }, log: () => {},
+    policy: { ...OPS_DEFAULTS, doomChecks: 3, doomMs: 0, mrp: 200, repHoldMs: 0, repExitReads: 1, repCheckGapMs: 0 }, log: () => {},
   });
   ops.acqBackoff = Date.now() + 15 * 60_000;
   ok('noteRep first 2 lows do not doom', ops.noteRep('LID1', true) === false && ops.noteRep('LID1', true) === false && ops.acqBackoff > Date.now());

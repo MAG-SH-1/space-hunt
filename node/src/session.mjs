@@ -88,6 +88,8 @@ export class SessionManager {
   dlnInfo(v, last, s = null, hl = {}) {
     if (!v || !last || !Number.isInteger(last.deadline) || !Number.isInteger(v.ledger)) return {};
     const left = last.deadline - v.ledger, out = { ledgersToDln: left };
+    // t2853 watchdog: a paid session (OPEN or CLOSED, seats > 0) still on the ledger ops.fOverdueLedgers (default 150 ~ 10 min) past its DLN = no F/R landed
+    if (last.seats > 0 && last.mode !== 1 && left < 0 && -left >= this.fOverdueLedgers()) out.fOverdue = { sid: v.lastSid, ledgersPast: -left, status: last.status, seats: last.seats, fSent: !!(s && s.FTx && s.FTx.submitted), fResult: s && s.FTx ? (s.FTx.engine_result || s.FTx.refused || null) : null };
     if (last.status !== ST.CLOSED || !(last.seats > 0)) return out;
     const per = Number.isInteger(this.ops.ledgerMs) && this.ops.ledgerMs > 0 ? this.ops.ledgerMs : 4000, lim = Number.isInteger(this.ops.dlnAlertLedgers) ? this.ops.dlnAlertLedgers : 60;
     const huntL = Number.isFinite(hl.leftMs) ? Math.ceil(hl.leftMs / per) : 0, margin = left - huntL;
@@ -262,6 +264,12 @@ export class SessionManager {
     if (!ok) try { const r = await this.tickets.rpc('account_info', { account: this.relayer.address, ledger_index: 'validated' }); ok = Number(r.account_data.Balance) >= min; } catch {}
     this.rFund = { at: t, ok }; return ok;
   }
+  // t2853 (F replay b2): after the deadline the bank hook rejects R ('too late, use refund', bank-hook-v076.c:684), so a hunt that is still
+  // 'running' (stalled leader / lost quorum, node.finished never set) can no longer pay out. Do not hold F for it beyond ops.fRunGraceLedgers
+  // (default 4, 2..50) ledgers past the deadline; before that (and for a finished hunt or a non-running session) the rule is unchanged.
+  fOverdueLedgers() { const n = this.ops && this.ops.fOverdueLedgers; return Number.isInteger(n) && n >= 10 && n <= 2000 ? n : 150; }
+  fRunGraceLedgers() { const n = this.ops && this.ops.fRunGraceLedgers; return Number.isInteger(n) && n >= 2 && n <= 50 ? n : 4; }
+  fRunOk(s, v, cur) { return s.phase !== 'running' || !!(s.node && s.node.finished) || (Number.isInteger(cur.deadline) && v.ledger > cur.deadline + this.fRunGraceLedgers()); }
   fBackupLedgers() { const n = this.ops && this.ops.fBackupLedgers; return Number.isInteger(n) && n >= 2 && n <= 100 ? n : 8; }
   fBackupRank() { const c = this.coordinator(), ids = (this.ids || []).filter(i => i !== c && typeof this.slotOf === 'function' && this.slotOf(i) != null).sort((a, b) => a - b); const r = ids.indexOf(this.id); return r < 0 ? ids.length + 1 : r + 1; }
   async relayUnsigned(op, sid) {   // 'F' needs no signature
@@ -393,11 +401,11 @@ export class SessionManager {
     if (s.phase === 'gone' || s.phase === 'done') return;
     const cur = s.sid === v.lastSid ? v.last : await this.tickets.session(s.sid);
     if (!cur && s.phase !== 'running') { s.phase = 'gone'; return; }
-    if (cur && cur.seats > 0 && cur.mode !== 1 && needsRefund(v, cur) && (s.phase !== 'running' || (s.node && s.node.finished)) && this.isCoord() && (!s.fAt || Date.now() - s.fAt > this.resendMs)) { s.fAt = Date.now(); s.FTx = await this.relayUnsigned('F', s.sid); return; }
+    if (cur && cur.seats > 0 && cur.mode !== 1 && needsRefund(v, cur) && this.fRunOk(s, v, cur) && this.isCoord() && (!s.fAt || Date.now() - s.fAt > this.resendMs)) { s.fAt = Date.now(); s.FTx = await this.relayUnsigned('F', s.sid); return; }
     // t2771 backup F (Lexx 23:14): the coordinator has not landed F by deadline + rank x fBackupLedgers (default 8 ledgers ~ 30 s) -> the next ROSTER node
     // (this.slotOf set, not observe) submits F itself, staggered by rank like R (t2641). Only when needsRefund holds (ledger > deadline, seats > 0, OPEN/CLOSED)
     // and the session is not running (or its hunt finished). The session disappears from the ledger once F lands, so later backups find nothing; the hook rejects duplicates.
-    if (cur && cur.seats > 0 && cur.mode !== 1 && needsRefund(v, cur) && (s.phase !== 'running' || (s.node && s.node.finished)) && !this.isCoord() && !this.observe
+    if (cur && cur.seats > 0 && cur.mode !== 1 && needsRefund(v, cur) && this.fRunOk(s, v, cur) && !this.isCoord() && !this.observe
         && typeof this.slotOf === 'function' && this.slotOf(this.id) != null && v.ledger > cur.deadline + this.fBackupRank() * this.fBackupLedgers() && (!s.fAt || Date.now() - s.fAt > this.resendMs)) {
       s.fAt = Date.now(); this.ev('backup F', s.sid, 'rank', this.fBackupRank(), 'ledger', v.ledger, 'deadline', cur.deadline); s.FTx = await this.relayUnsigned('F', s.sid); return; }
     if (s.phase === 'lobby') {

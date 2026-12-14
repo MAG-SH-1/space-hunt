@@ -73,7 +73,7 @@ function setup({ auto = true, rows = 5, ppc = 0.011, probeAlive = false, deadMs 
       activate: async d => { acts.push({ by: id, d }); return { submitted: true, ok: true, engine_result: 'tesSUCCESS', hash: 'P' }; } };
     return new LeaseOps({ id, key: k, net: view, peers, chain, relayer, pool: POOL, settings: JSON.parse(JSON.stringify(settings)),
       probe: async (h) => probeAlive && h === 'h4' ? { pub: KEYS[4].pubHex } : null, secrets: { has: () => true, sec: {} }, pickHost: async () => { picks.push(id); return null; },
-      policy: { deadMs, loopMs: 1e9, autoReplace: auto, hardCap: 0.011, rotate: false, doomMs, doomChecks: 3, ...(acqPerDay ? { maxAcquirePerDay: acqPerDay } : {}) } });
+      policy: { deadMs, loopMs: 1e9, autoReplace: auto, hardCap: 0.011, rotate: false, doomMs, doomChecks: 3, repHoldMs: 0, repExitReads: 1, repCheckGapMs: 0, ...(acqPerDay ? { maxAcquirePerDay: acqPerDay } : {}) } });
   });
   for (const n of nodes) n.tick = n.tick.bind(n);
   return { net, nodes, sent, picks, acts, st };

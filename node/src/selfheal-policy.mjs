@@ -30,10 +30,10 @@ export function sessionIdle(s) {
 }
 // t2250 (Lexx/captain, prep 30.11): live target stays maxLeases() (5 + 2 standby = 7). spare (0..2, default 0) lets A take an extra
 // token ONLY for a doomed lease that still owns its token. Cap also bounded by hook MXN and leaseRows (default 7 = lease hook v4 NL).
-export const HARD_MAX_SPARE = 2;
+export const HARD_MAX_SPARE = 2, HARD_MAX_OVERLAP = 1;   // t2852 zy: never more than ONE overlap token at a time (a 10th row = SetHook MXN, not done)
 export function acqCap({ tokens, doomed, mxn, maxLeases, spare = 0, leaseRows = 7 }) {
   const sp = Math.max(0, Math.min(HARD_MAX_SPARE, Math.floor(Number(spare) || 0))), rows = Math.max(1, Math.floor(Number(leaseRows) || 7));
-  const cap = Math.min(mxn || maxLeases, rows, maxLeases + Math.min(sp, Math.max(0, doomed)));
+  const cap = Math.min(mxn || maxLeases, rows, maxLeases + Math.min(sp, HARD_MAX_OVERLAP, Math.max(0, doomed)));
   return { cap, live: tokens - doomed, free: tokens < cap && tokens - doomed < maxLeases };
 }
 export class CleanupState {
