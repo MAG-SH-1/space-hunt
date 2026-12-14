@@ -350,6 +350,8 @@ export function createServerAnalytics({
     // Days bucketed in another zone (pre-Kyiv format) cannot be re-split honestly → dropped, not relabelled.
     if (o.econTz === ECON_TZ) { for (const [k, v] of Object.entries(o.econ || {})) if (/^\d{4}-\d\d-\d\d$/.test(k) && v && typeof v === 'object') n.econ[k] = v; }
     else if (o.econ && Object.keys(o.econ).length) n.econDroppedLegacy = Object.keys(o.econ).length;
+    // t2856 zz: the ledger share of each econ day (ledgerEconomy subtracts it before adding the fresh ledger part) must survive the reload, else days double count
+    if (o.econTz === ECON_TZ && o.ledgerPart && typeof o.ledgerPart === 'object') { n.ledgerPart = {}; for (const [k, v] of Object.entries(o.ledgerPart)) if (n.econ[k] && v && typeof v === 'object') n.ledgerPart[k] = v; }
     n.totals = { samples: num(o.totals && o.totals.samples) || 0 };
     return n;
   }
@@ -518,7 +520,7 @@ export function createServerAnalytics({
   }
 
   // t2845 zw (captain 13.12 ~11:50 Kyiv, Economy/Events empty): ledger-derived economy + events. Recomputed from the pool ledger records on every
-  //   ledger sync (idempotent, survives restarts: analytics.json is not reloaded on the cluster). Ledger part REPLACES earlier ledger part; live counters kept.
+  //   ledger sync (idempotent). Ledger part REPLACES earlier ledger part; live counters kept. t2856 zz: analytics.json IS reloaded now; ledgerPart is persisted with it.
   const ledgerBlank = () => ({ ticketsSigned: 0, ticketsCancelled: 0, ticketsAdmitted: 0, admittedDrops: 0, refundsOk: 0, refundsFailed: 0, refundDrops: 0,
     payoutsOk: 0, payoutsQueued: 0, payoutsFailed: 0, payoutDrops: 0, coinsCollected: 0, coinsUnloaded: 0, coinsLost: 0 });
   function ledgerEconomy(recs = []) {

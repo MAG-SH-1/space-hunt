@@ -124,7 +124,7 @@ export class CommsExtras {
   }
   bind(rows, used) { for (const r of rows) this.put('atts', r.id, { ...r, used }); }
   canSeeAtt(a, r) { if (!r || r.del) return false; if (!r.used) return r.a === a || this.isStaff(a);
-    if (r.ctx === 'ticket') { const t = this.get('tickets', r.tid); return this.canSee(a, t); } return true; }
+    if (r.ctx === 'ticket') { const m = /^tm(\d+)$/.exec(String(r.used)), tm = m ? this.get('tmsgs', m[1]) : null, t = this.get('tickets', tm ? tm.tid : r.tid); return this.canSee(a, t); } return true; }   // t2808: the ticket comes from the message that owns the picture (a picture attached while OPENING a ticket has tid=null)
   img(a, id, thumb) { const r = H_RE.test(String(id)) ? this.get('atts', id) : null; if (!this.canSeeAtt(a, r)) return null; const b = this.readBlob(r.h, thumb); if (!b && !this.want.has(r.h)) this.want.set(r.h, 0); return b; }
   // ---- ideas ----
   votesOf(id) { let n = 0; for (const [k, r] of this.m.votes) if (r.on && k.startsWith(id + '|')) n++; return n; }

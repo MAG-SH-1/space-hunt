@@ -13,14 +13,16 @@ import { createWalletEvents, isAddr, rotatedPaths } from './wallet-events.mjs';
 
 const num = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
 // summary() = session manager summary (phase idle|lobby|hunt|closed), room() = the running core room or null
-export function clusterProbe(summary, room) {
+// t2856 zz: presence() = mesh-wide online count (comms presence of every node, same number as /health api.comms.online); without it the old per-node room peer count.
+export function clusterProbe(summary, room, presence = null) {
   return () => {
     let s = null, rm = null; try { s = summary ? summary() : null; } catch {} try { rm = room ? room() : null; } catch {}
     if (!s && !rm) return null;
     let hunters = 0, spectators = 0;
     if (rm && rm.peers) for (const p of rm.peers.values()) { if (p && !p.sessionDead && p.role !== 'spectator') hunters++; else spectators++; }
     const ph = rm && (rm.phase === 'hunt' || rm.phase === 'extract' || rm.phase === 'end') ? rm.phase : s ? (s.phase === 'closed' ? 'end' : s.phase) : null;
-    return { phase: ph, session: s && s.sid ? 'S' + s.sid : null, online: rm && rm.peers ? rm.peers.size : 0, hunters, spectators,
+    let mesh = null; try { mesh = presence ? num(presence()) : null; } catch {}
+    return { phase: ph, session: s && s.sid ? 'S' + s.sid : null, online: mesh != null ? mesh : rm && rm.peers ? rm.peers.size : 0, hunters, spectators,
       paid: s ? num(s.seats) : null, seatLimit: s ? num(s.cap) : null, bank: s ? { value: num(s.bankXah), unit: 'XAH', source: 'hook' } : null,
       guards: null, bullets: null, risks: [] };
   };
@@ -142,8 +144,20 @@ export function sessionLiveFrom(sessions) {
 // NOT excluded on purpose: the captain's own wallets (rGCGLNV..., rMAGjhT...): his deposits are exactly what the queue is for.
 export const SERVICE_WALLETS = [AMM_DEFAULT, 'rG9iDYFzD6exJU8VsL9McjQmcDke11UGMS', 'rHAEf1KENtwee28yuUaAfGxduzrjoPSVXy'];
 export const REVIEW_LOOKBACK_MS = 30 * 86400_000;   // fallback horizon when settings have no autonomousSince
-export function createClusterAnalytics({ dir, sessions = null, summary = null, room = null, nameOf = null, log = () => {}, now = () => Date.now(), nodeWallets = () => [], reviewSince = () => null, serviceWallets = SERVICE_WALLETS } = {}) {
-  const analytics = createServerAnalytics({ file: join(dir, 'analytics.json'), probe: clusterProbe(summary, room), log, label: 'cluster', now });
+export const AUTH_EVENT_MAX_AGE_MS = 15 * 60_000;   // t2856 zz: a sign-in older than this arriving in a peer dump (after a restart) is not logged as news
+export function createClusterAnalytics({ dir, sessions = null, summary = null, room = null, presence = null, nameOf = null, log = () => {}, now = () => Date.now(), nodeWallets = () => [], reviewSince = () => null, serviceWallets = SERVICE_WALLETS } = {}) {
+  // t2856 zz (captain 14.12 11:17 Kyiv: "Сбор с 10:13", Events empty, 1 online): analytics.json lives in <plDir>/analytics (outside the code dir the update replaces)
+  //   but was never LOADED on the cluster, and the first save 60 s after start overwrote it with the fresh state -> history reset on every install/restart.
+  //   Now start() loads it first (ledgerPart persisted too, so the ledger economy is not counted twice), then samples/saves.
+  const analytics = createServerAnalytics({ file: join(dir, 'analytics.json'), probe: clusterProbe(summary, room, presence), log, label: 'cluster', now });
+  // t2856 zz: sign-in / sign-out events from the mesh-replicated AuthSessions (every node applies every sign-in) -> Events is cluster-wide, not only this node's sockets
+  const authSeen = new Set();
+  if (sessions && typeof sessions.on === 'function') sessions.on((a, keepSid, endedSid) => { try {
+    const sid = keepSid || endedSid; if (!isAddr(a) || !sid) return;
+    const k = a + '|' + sid + '|' + (keepSid ? 's' : 'e'); if (authSeen.has(k)) return; authSeen.add(k); if (authSeen.size > 2000) authSeen.delete(authSeen.values().next().value);
+    const r = sessions.recs && sessions.recs.get ? sessions.recs.get(a) : null, at = r && Number.isFinite(+r.aat) ? +r.aat * 1000 : null;
+    if (keepSid && at != null && now() - at > AUTH_EVENT_MAX_AGE_MS) return;
+    analytics.event(keepSid ? 'signin' : 'signout', { address: a }); } catch {} });
   const walletEvents = createWalletEvents({ file: join(dir, 'wallet-events.jsonl'), log, now });
   const reviewAcks = createReviewAcks({ file: join(dir, 'review-acks.json') }), suspectReviews = createSuspectReviews({ file: join(dir, 'suspect-reviews.json'), audit: (act, d) => log('[analytics] audit', act, d && d.address || '') });
   const walletQuery = createWalletQuery({ file: walletEvents.file, nameOf, now });
@@ -189,6 +203,12 @@ export function createClusterAnalytics({ dir, sessions = null, summary = null, r
   const huntEnd = (sid, world, id = null) => { try { st.huntEnds++; for (const l of huntEndLines(sid, world && world.h ? world.h : world, { id })) tapLog(l); } catch (e) { log('[analytics] huntEnd', e.message); } };
   const ledger = (recs, id = null) => { try { st.ledgerAt = now(); st.ledgerRecs = (recs || []).length; lastRecs = recs || []; for (const l of ledgerLines(recs, { id })) tapLog(l); try { analytics.ledgerEconomy(lastRecs); } catch (e) { log('[analytics] ledgerEconomy', e.message); } } catch (e) { log('[analytics] ledger', e.message); } };
   const maps = (recs, id = null) => { try { st.mapsAt = now(); for (const l of mapLines(recs, { id, now: now() })) tapLog(l); } catch (e) { log('[analytics] maps', e.message); } };
-  return { analytics, routes, reviewAcks, review: reviewView, walletEvents, walletQuery, tapLog, huntEnd, ledger, maps, flush, handle: (q, s, u) => routes.handle(q, s, u), start: () => { try { analytics.start(); } catch (e) { log('[analytics] start', e.message); } try { seed(); } catch {} },
-    info: () => { try { const s = analytics.stats(); return { samples: s.raw, rounds: s.rounds, dropped: s.dropped, probeErrors: s.probeErrors, wallet: { ...st, keys: seen.size, pending: queue.length } }; } catch { return null; } } };
+  return { analytics, routes, reviewAcks, review: reviewView, walletEvents, walletQuery, tapLog, huntEnd, ledger, maps, flush, handle: (q, s, u) => routes.handle(q, s, u),
+    start: () => { try { seed(); } catch {}
+      // t2856 zz: load the saved history BEFORE the sampler/save timers start (a save before load would overwrite the file with the fresh state)
+      let p; try { p = Promise.resolve(analytics.load()); } catch (e) { p = Promise.resolve('error'); }
+      return p.catch(e => { log('[analytics] load', e && e.message); return 'error'; }).then(stLoad => {
+        try { analytics.event('node-start', { level: stLoad === 'loaded' || stLoad === 'fresh' ? 'info' : 'warn', msg: 'процесс узла запущен · история: ' + stLoad }); } catch {}
+        try { analytics.start(); } catch (e) { log('[analytics] start', e.message); } return stLoad; }); },
+    info: () => { try { const s = analytics.stats(); return { load: s.loadState, since: (() => { try { return analytics._state().since; } catch { return null; } })(), samples: s.raw, rounds: s.rounds, dropped: s.dropped, probeErrors: s.probeErrors, wallet: { ...st, keys: seen.size, pending: queue.length } }; } catch { return null; } } };
 }
