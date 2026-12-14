@@ -837,11 +837,12 @@ function connect() {
   // t1298u: без токена в URL — WS того же origin несёт HttpOnly-cookie sh_sess (выставлена game-token для этой же сессии)
   const w = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/comms'); ws = w;
   let opened = false;
-  w.onopen = () => { opened = true; wsTry = 0; $('link').classList.remove('off'); };
+  w.addEventListener('reconnecting', () => $('link').classList.add('off'));   // t2807v1: sh-boot's failover is switching node; the page keeps this socket object
+  w.onopen = ev => { opened = true; wsTry = 0; $('link').classList.remove('off'); if (ev && ev.reconnect) backfill(); };
   w.onclose = ev => { $('link').classList.add('off'); if (ws !== w || !TOKEN || IDENT !== id) return; ws = null;
     if (ev && ev.code === 4401) return attach();   // сервер: сессия игры сменилась / завершена
     if (!opened || tokenExp(TOKEN) < Date.now()) return attach();   // 401 на апгрейде или истёк токен — заново из сессии игры
-    setTimeout(() => { if (!ws && TOKEN && IDENT === id) connect(); }, Math.min(15000, 1000 * 2 ** wsTry++)); };
+    setTimeout(() => { if (!ws && TOKEN && IDENT === id) connect(); }, globalThis.SHBoot ? globalThis.SHBoot.backoff(wsTry++) : 5000); };   // t2807v1: only a final close of the socket gets here (node drops / stalls are handled by sh-boot Link)
   w.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
     if (m.t === 'session-ended') { if (ws === w) { ws = null; try { w.close(); } catch (_) {} attach(); } return; }
@@ -864,6 +865,14 @@ function connect() {
     if (m.t === 'mute' && m.address === ME.address) refreshMe();
     if (m.t === 'avatar' && m.address) avatarChanged(m.address, m.avatar || null);
   };
+}
+// t2807v1: after a reconnect (node switch, stall, dropped link) pull what was missed. The nodes have no resume id on /ws/comms (history has 'before' only),
+// so: GET history of the open channel; addMsg() drops rows already on screen (data-id), deleted rows are skipped.
+async function backfill() {
+  const ch = CH; if (chInfo(ch)?.kind !== 'chat' || tokenExp(TOKEN) < Date.now()) return;   // an expired token: the 4401 path (attach) reloads everything
+  let j; try { j = await api('/history?ch=' + encodeURIComponent(ch) + '&limit=100'); } catch (_) { return; }
+  if (ch !== CH) return;
+  for (const m of j.msgs) if (!m.deleted) addMsg(m);
 }
 let baseTitle = document.title, hid = 0;
 function bump() { hid++; document.title = `(${hid}) ` + baseTitle; }
