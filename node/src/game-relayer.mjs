@@ -34,13 +34,13 @@ export function gameKind(tx, { pool, networkId = MAINNET_ID, maxFeeDrops = 10000
     pay: get('PAY') ? [...Buffer.from(get('PAY'), 'hex').reduce((a, _, i, b) => (i % 9 === 0 ? a.push(b.readBigUInt64BE(i + 1)) : 0, a), [])] : [] };
 }
 // ledger re-check (read-only) -> null = OK, else why not
-export async function ledgerCheck(k, tickets) {
+export async function ledgerCheck(k, tickets, { persistent = false } = {}) {
   const v = await tickets.opsView(), s = k.sid === v.lastSid ? v.last : await tickets.session(k.sid);
-  if (k.op === 'O') return v.last && !lapsedEmpty(v, v.last) ? 'a session exists' : k.sid === v.lastSid + 1 ? null : 'sid not last+1';   // t2538: a lapsed empty legacy session does not block
+  if (k.op === 'O') return persistent ? (v.last && v.last.status === ST.OPEN && v.last.cap === 1 && v.last.seats === 0 ? 'empty CAP 1 session already open' : k.sid === v.lastSid + 1 ? null : 'sid not last+1') : (v.last && !lapsedEmpty(v, v.last) ? 'a session exists' : k.sid === v.lastSid + 1 ? null : 'sid not last+1');   // t2538 + persistent CAP 1 coexistence
   if (!s) return 'no such session on the ledger (already settled?)';
   if (k.op === 'K') return s.status === ST.OPEN ? null : 'sales not open';
   if (k.op === 'B') return s.status !== ST.CLOSED ? 'sales not closed' : s.bonus !== 0n ? 'bonus already added' : k.amt > v.G ? 'AMT above G' : null;
-  if (k.op === 'R') { const sum = k.pay.reduce((a, d) => a + d, 0n); return s.status !== ST.CLOSED ? 'sales not closed' : sum > s.bank ? 'payouts ' + sum + ' above the session bank ' + s.bank : null; }
+  if (k.op === 'R') { const sum = k.pay.reduce((a, d) => a + d, 0n); const closedOk = s.status === ST.CLOSED || (persistent && s.cap === 1 && s.seats >= 1); return !closedOk ? 'sales not closed' : sum > s.bank ? 'payouts ' + sum + ' above the session bank ' + s.bank : null; }
   if (k.op === 'F') return !Number.isInteger(s.deadline) ? 'no deadline yet (WIN session without tickets)' : !(s.seats > 0) ? 'no seats (never F an empty session)' : v.ledger > s.deadline ? null : 'deadline not passed';   // t2538
   return 'op';
 }
@@ -49,8 +49,8 @@ export class GameRelayer {
   // t2771 (Lexx 23:14 Kyiv 11.12, sid 126 K stuck on 'ledger read failed: rate limit'): rpcs = RpcFailover (evr-caps pattern) for the ledger re-check;
   // submitUrls = submit endpoints in order (url first). K/F whose ledger re-check cannot be read on ANY rpc are submitted anyway: the bank hook validates.
   constructor({ relayer, tickets, pool, url = 'https://xahau.network', rpcs = null, submitUrls = null, networkId = MAINNET_ID, enabled = () => true, maxFeeDrops = 1000000, minSigs = 3,
-    perOpSid = 6, perOpSidR = 500, minGapMs = 45_000, perHour = 40, now = () => Date.now(), fetchImpl = globalThis.fetch, log = () => {} }) {
-    Object.assign(this, { relayer, tickets, pool, url, networkId, enabled, maxFeeDrops, minSigs, perOpSid, perOpSidR, minGapMs, perHour, now, fetchImpl, log });
+    perOpSid = 6, perOpSidR = 500, minGapMs = 45_000, perHour = 40, persistent = false, now = () => Date.now(), fetchImpl = globalThis.fetch, log = () => {} }) {
+    Object.assign(this, { relayer, tickets, pool, url, networkId, enabled, maxFeeDrops, minSigs, perOpSid, perOpSidR, minGapMs, perHour, persistent, now, fetchImpl, log });
     this.rpcs = rpcs; this.submitUrls = [...new Set([url, ...(Array.isArray(submitUrls) ? submitUrls : [])])].filter(x => networkId !== MAINNET_ID || MAINNET_URLS.has(x));
     this.address = relayer.address; this.sent = new Map(); this.hour = []; this.stats = { submitted: 0, refused: 0, ok: 0, failed: 0, last: null };
     let u; try { u = new URL(url); } catch { throw new Error('bad url'); }
@@ -71,7 +71,7 @@ export class GameRelayer {
     if (e.n >= cap) return this.refuse(key + ' attempt limit ' + cap, signed.hash);
     this.hour = this.hour.filter(x => t - x < 3600_000); if (this.hour.length >= this.perHour) return this.refuse('hourly cap ' + this.perHour, signed.hash);
     let why, unread = false;
-    try { why = await ledgerCheck(k, this.rpcs ? Object.create(this.tickets, { rpc: { value: (m, p) => this.rpcs.call(m, p) } }) : this.tickets); }
+    try { why = await ledgerCheck(k, this.rpcs ? Object.create(this.tickets, { rpc: { value: (m, p) => this.rpcs.call(m, p) } }) : this.tickets, { persistent: this.persistent }); }
     catch (er) { why = 'ledger read failed: ' + er.message; unread = true; }
     if (why && unread && (k.op === 'K' || k.op === 'F')) { this.log('game submit', key, 'ledger unreadable on every rpc -> submit anyway, the hook validates:', why); this.stats.unreadSubmits = (this.stats.unreadSubmits || 0) + 1; why = null; }
     if (why) return this.refuse(key + ': ' + why, signed.hash);

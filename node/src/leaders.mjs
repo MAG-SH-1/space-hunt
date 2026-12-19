@@ -58,6 +58,18 @@ export function createClusterLeaders({ file = null, seed = null, names = () => n
       for (const k of Object.keys(bySid)) if (!sids.includes(k)) delete bySid[k];
       save(); return true;
     },
+    // persistent sector: one player's exit counted once (key 'S<bankSid>' of the ticket's own bank session (same form as hunt keys, so leaders sync accepts it)).
+    // Same counters as recordHunt: collected = looted into hold, unloaded = paid, lost = collected - unloaded; sessions = entries.
+    recordExit(key, res) {
+      key = String(key || ''); if (!/^S\d{1,9}$/.test(key) || !res || !isAddr(res.address) || sids.includes(key)) return false;
+      const r = row(res.address), col = Math.max(0, Math.floor(res.collected || 0)), un = Math.max(0, Math.floor(res.paid || 0));
+      r.collected += col; r.unloaded += un; r.lost += Math.max(0, col - un); if (r.lastSession !== key) { r.lastSession = key; r.sessions++; }
+      const n = names(res.address); if (n) r.name = String(n).slice(0, 24); r.at = now();
+      bySid[key] = { [res.address]: [col, un, Math.max(0, col - un)] };
+      sids.push(key); if (sids.length > 500) sids = sids.slice(-500);
+      for (const k of Object.keys(bySid)) if (!sids.includes(k)) delete bySid[k];
+      save(); return true;
+    },
     top(limit = 20) {
       limit = Math.max(1, Math.min(100, Math.floor(+limit || 20)));
       const all = Object.values(rows).filter(r => r.sessions || r.collected || r.unloaded || r.lost)

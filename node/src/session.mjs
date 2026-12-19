@@ -478,6 +478,7 @@ export class SessionManager {
   }
   async onMsg(from, m) {
     if (this.stopped || !m) return;
+    if (m.t === 's' && m.sid === 'PS') { if (this.psChannel) this.psChannel.onMsg(from, m.m); return; }   // persistent sector channel (only set when game.persistentSector === true)
     if (m.t === 's') { const s = this.sessions.get(m.sid); if (s && s.net && s.net.h) s.net.h(from, m.m); else if (s || m.sid > 0) (this.sess(m.sid).early ||= []).push([from, m.m]); return; }
     if (m.t === 'op?') {
       if (this.observe || this.keyIndex == null) return;   // observe / not in the ledger roster: never sign a game op

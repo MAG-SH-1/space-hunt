@@ -154,6 +154,7 @@ export class ClusterNode {
 
   // ---------------- follower: replay + verify ----------------
   checkInputs(e) {
+    if (this.engine.checkInputs) return this.engine.checkInputs(e, this.world);   // persistent sector: keys/sids per ticket, held in the replayed world
     if (!this.hunt.playerKeys) return true;
     for (const tick of e.ticks) for (const inp of tick) {
       const meta = this.engine.inputMeta ? this.engine.inputMeta(inp) : inp;   // sim: {p, sig}; hunt: [address, msg, sig]

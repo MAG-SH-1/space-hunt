@@ -47,8 +47,8 @@ const TAKEOVER_GRACE_MS = 15000;   // t2400c5f2: peers seeded at a leader takeov
 const AEV = /^\{"t":"(welcome|kill|unloaded|session-end)"/;   // t2842 zt: the only core events crew stats need (join, death, unload, end)
 export class PlayerGateway {
   // urls: { nodeId: 'wss://host:port/play' } (public addresses of all nodes, for redirects)
-  constructor({ mgr, net, urls = {}, maxOpsPerMsg = 8, snapMs = 100, deliver = 'flush', log = () => {} }) {
-    Object.assign(this, { mgr, net, urls, maxOpsPerMsg, snapMs, deliver, log });
+  constructor({ mgr, net, urls = {}, maxOpsPerMsg = 8, snapMs = 100, deliver = 'flush', log = () => {}, persistent = null }) {
+    Object.assign(this, { mgr, net, urls, maxOpsPerMsg, snapMs, deliver, log, persistent });
     { const v = mgr && mgr.timing ? Number(mgr.timing.idleDropMs) : NaN; this.idleDropMs = Number.isFinite(v) && v >= 0 ? v : IDLE_DROP_MS; }   // t2632   // t2360: snapMs 200 -> 100 (10 Hz pstate/roamers); deliver 'flush' = view events go out when the leader streams the entry, not after the quorum ack   // t2283: snapMs = min gap between view snapshots per session
     this.stats = { conns: 0, authOk: 0, authFail: 0, redirects: 0, opsIn: 0, opsRejected: 0, corrections: 0, correctionRing: [], timing: { ...TIMING_RT, ...((mgr && mgr.timing) || {}), snapMs, deliver } };   // t2360: timing = effective node timing (settings cluster.timing overrides the code defaults)   // t2350: corrections = {t:'correction'} events sent to players (count + last 100: sid, who, reason, at)
     this.players = new Set();
@@ -142,6 +142,7 @@ export class PlayerGateway {
       Object.assign(c, { authed: true, sid, address: m.address, pub: Buffer.from(pub, 'hex'), fromSeq: Math.max(0, m.fromSeq | 0), view: m.feed === 'view', hold: m.hold === true }); this.stats.authOk++; this.hl.line(sid, 'auth', { a: m.address, view: m.feed === 'view', hold: m.hold === true, leaderHere: this.leaderHere(sid) });   // t2715   // t2360b: hold = warm standby link
       this.players.add(c); this.replaceOlder(c); return this.admit(c);
     }
+    if (m.t === 'in' && c.authed && c.live && this.persistent) return this.psInput(c, m);   // persistent sector inputs
     if (m.t === 'in' && c.authed && c.live) {
       const s = this.mgr.sessions.get(c.sid); if (!s || !s.node || !s.node.isLeader() || !Array.isArray(m.ops)) return;
       for (const op of m.ops.slice(0, this.maxOpsPerMsg)) {
@@ -179,7 +180,69 @@ export class PlayerGateway {
     s.clients.push([op[0], op[1], op[2]]);
     if (real) { c.opAt = Date.now(); if (c.view) this.readmitIfAway(c, s); }   // an away (blipped / parked) seat is re-welcomed only by REAL input, never by a keep-alive
   }
+  // ---- persistent sector (protocol shevr-persistent-1) ----
+  // Auth already proved the ticket: keysFor(sid) reads the session key from the player's validated ticket payment memo on the ledger.
+  psAdmit(c) {
+    const ps = this.persistent, sid = c.sid, a = c.address;
+    if (!this.psCluster && !ps.bySid.has(sid)) {   // cluster mode: tickets enter only through the journal (ledger-confirmed), never from a socket
+      const r = ps.apply(['ticket', a, sid, null]);
+      if (r && r.ok === false && r.why !== 'ticket-already-applied') { this.hl.line(sid, 'ps-refused', { a, why: r.why }); this.send(c, { t: 'ps-refused', sid, why: r.why, limit: r.limit }); c.live = false; return; }
+    }
+    if (this.psCluster && !this.psCluster.isLeader()) {   // players talk to the persistent-sector leader only
+      const L = this.psCluster.node.leaderId; this.stats.redirects++;
+      return this.send(c, L === null || L === this.mgr.id ? { t: 'retry', etaMs: 300 } : { t: 'redirect', leader: L, url: this.urls[L] || null });
+    }
+    if (this.psCluster && !ps.bySid.has(sid)) { c.psWait = true; return this.send(c, { t: 'ps-wait', sid, why: 'ticket confirmation is being journaled' }); }
+    c.live = true; c.psSeq = 0;
+    this.hl.line(sid, 'admit', { a, to: 'persistent' });
+    return this.send(c, { ...ps.welcome(a), sid });
+  }
+  psInput(c, m) {
+    const ps = this.persistent;
+    for (const op of m.ops.slice(0, this.maxOpsPerMsg)) {
+      const good = Array.isArray(op) && op.length === 3 && op[0] === c.address && op[1] && typeof op[1] === 'object' && edOk(c.pub, huntInputDigest(c.sid, op), op[2]);
+      if (!good) { this.stats.opsRejected++; continue; }
+      const w = op[1];
+      if (w.t !== 'ps') continue;
+      if (this.psCluster) { if (this.psCluster.isLeader()) this.psCluster.pushInput([op[0], op[1], op[2]]); continue; }   // journaled by the leader, replayed by followers
+      if (w.k === 'move' && [w.x, w.y].every(Number.isFinite)) ps.apply(['input', c.address, 'move', w.x, w.y, Number.isFinite(w.z) ? w.z : 0]);
+      else if (w.k === 'loot' && typeof w.a === 'string') ps.apply(['input', c.address, 'loot', w.a]);
+      else if (w.k === 'unload') ps.apply(['input', c.address, 'unload']);
+      else if (w.k === 'dock') ps.apply(['input', c.address, 'dock']);
+      else if (w.k === 'exit') ps.apply(['input', c.address, 'exit']);
+      else if (w.k === 'guard-hit' && typeof w.a === 'string') ps.apply(['input', c.address, 'guard-hit', w.a, Math.floor(+w.i)]);
+      else if (w.k === 'roam-hit' && Number.isInteger(w.i)) ps.apply(['input', c.address, 'roam-hit', w.i, Number.isFinite(w.dmg) ? w.dmg : undefined]);
+      else if (w.k === 'fire') ps.apply(['input', c.address, 'fire', { dx: w.dx, dy: w.dy, dz: w.dz, volleyIndex: w.volleyIndex, seq: w.seq }]);
+    }
+  }
+  // called by node-main every tick: state + appearance events to every persistent player
+  psBroadcast() {
+    const ps = this.persistent; if (!ps) return;
+    if (this.psCluster) for (const c of this.players) if (c.psWait && c.authed && ps.bySid.has(c.sid)) { c.psWait = false; c.live = true; this.send(c, { ...ps.welcome(c.address), sid: c.sid }); }
+    const ev = ps.drainEvents();
+    const cb = ps.drainCombat ? ps.drainCombat() : [];
+    for (const c of this.players) {
+      if (!c.live || !c.authed) continue;
+      this.send(c, ps.snapshotFor(c.address));
+      if (ev.length) this.send(c, { t: 'ps-appear-list', list: ev });
+      for (const m of cb) if (!m.to || m.to === c.address) { const { to, ...rest } = m; this.send(c, rest); }
+      const p = ps.sector.players.get(c.address);
+      if (!p && !c.psEnded) { const res = [...ps.sector.results].reverse().find(r => r.address === c.address); if (res) { c.psEnded = true; const t = ps.tickets.get(res.key); const plan = t ? ps.payouts.bySid.get(t.sid) : null;
+        this.send(c, { t: 'ps-exit', sid: c.sid, reason: res.reason, paid: res.paid, lost: res.lost, collected: res.collected, payout: plan ? { drops: plan.drops, state: plan.state, ...(plan.tx !== undefined ? { tx: plan.tx } : {}), ...(plan.rTx !== undefined ? { rTx: plan.rTx } : {}) } : null }); } }
+    }
+  }
+  psPayoutNotice(m) {
+    if (!m) return;
+    const numSid = Number(m.psSid != null ? m.psSid : String(m.sid || '').replace(/^S/i, ''));
+    const out = { t: 'payout', sid: m.sid || (numSid ? 'S' + numSid : null), address: m.address, status: m.status, amount: m.amount, tx: m.tx || null, ...(m.rTx ? { rTx: m.rTx } : {}), ...(m.op ? { op: m.op } : {}) };
+    for (const c of this.players) {
+      if (!c.authed) continue;
+      if (c.address === m.address && (!numSid || c.sid === numSid)) this.send(c, out);
+    }
+    this.hl.line(numSid || 0, 'ps-payout', { a: m.address, amount: m.amount, status: m.status, tx: String(m.tx || '').slice(0, 16) });
+  }
   admit(c) {
+    if (this.persistent) return this.psAdmit(c);   // persistent sector (only when node-main attached a runtime; default null = unchanged hunt flow)
     const s = this.mgr.sessions.get(c.sid);
     if (!s || !s.node) { const lk = s && s.lobbyKeys; this.hl.line(c.sid, 'admit', { a: c.address, to: 'lobby' }); return this.send(c, { t: 'lobby', sid: c.sid, seats: lk ? lk.seats : null, cap: lk ? lk.cap : null, ...(typeof this.mgr.timesOf === 'function' ? this.mgr.timesOf(s) : {}) }); }   // t2721: + serverNow / lobbyEndsAt / verifyEndsAt / startAt (epoch ms, view only)
     const n = s.node;
