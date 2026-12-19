@@ -184,37 +184,34 @@ if (!me) {
   const pubOkNow = () => { const t = health.tls; if (!t || t.publicOk !== true) return false; const to = Date.parse(t.validTo || ''); return !Number.isFinite(to) || to > Date.now(); };
   let peersBook = null, huntView = null, coreView = null, nodeKeys = null;   // t2836: + nodeKeys
   // persistent sector runtime (local copy). Default OFF: with game.persistentSector !== true nothing below runs and the hunt flow is unchanged.
-  let psRuntime = null;
   let psCluster = null;
   const persistentEnabledSafe = c => !!(c && c.game && c.game.persistentSector === true);
-  const psProxy = new Proxy({}, { get: (_, k) => { const rt = psCluster ? psCluster.rt : psRuntime; if (!rt) return undefined; const v = rt[k]; return typeof v === 'function' ? v.bind(rt) : v; }, has: () => true });
-  try {
-    const { persistentEnabled, PersistentRuntime } = await import('../src/persistent-runtime.mjs');
-    if (persistentEnabled(cluster)) {
-      const { PerExitPayouts } = await import('../src/persistent-payout.mjs');
-      const { accountIdOf } = await import('../src/xahau.mjs');
-      const poolAddr = (cluster.cluster && cluster.cluster.poolAddress) || 'rshuntDAo3451etRiKw18juAknirjTtsnL';
-      psRuntime = new PersistentRuntime({ starmap: require('../game/live/3d/fixtures/starmap-active.json'), cfg: (cluster.game && cluster.game.persistent) || {}, leaders,
-        payouts: new PerExitPayouts({ pool: accountIdOf(poolAddr), poolAddress: poolAddr }), log: (...a) => log('persistent', ...a) });
-      // sector time is driven by the cluster journal ticks (persistent-engine), not by a wall clock
-      log('persistent sector ON (settings game.persistentSector)');
-    }
-  } catch (e) { psRuntime = null; log('persistent sector init error', e.message); }
+  const psEnabled = persistentEnabledSafe(cluster);
+  const psProxy = psEnabled ? new Proxy({}, { get: (_, k) => { const rt = psCluster ? psCluster.rt : null; if (!rt) return undefined; const v = rt[k]; return typeof v === 'function' ? v.bind(rt) : v; }, has: (_, k) => !!(psCluster && psCluster.rt && k in psCluster.rt) }) : null;
+  if (psEnabled) log('persistent sector ON (settings game.persistentSector)');
   net.https.on('request', (q, s) => {
     if (applyCors(q, s, origins)) return;
     const path = (q.url || '/').split('?')[0]; s.setHeader('content-type', 'application/json'); s.setHeader('cache-control', 'no-store');
     if (path === '/api/settings') return s.end(JSON.stringify(settingsView(cluster, { from: settingsFrom, envelope: settingsEnv })));   // t2758: running settings, redacted
     if (path === '/api/node-keys') { if (!nodeKeys) { s.writeHead(503); return s.end('{"error":"node-keys not ready","reason":"booting"}'); } return nodeKeys.serve(s, q.url); }   // t2836 (?since=<seq>)
-    if (path === '/api/persistent' || path.startsWith('/api/persistent/')) {   // persistent sector (OFF unless settings game.persistentSector === true): read-only state
-      if (!psRuntime) { s.writeHead(404); return s.end('{"error":"persistent sector off"}'); }
+    if (path === '/api/persistent' || path.startsWith('/api/persistent/')) {   // persistent sector (OFF unless settings game.persistentSector === true): read-only state from live psCluster.rt
+      if (!psEnabled) { s.writeHead(404); return s.end('{"error":"persistent sector off"}'); }
+      if (!psCluster || !psCluster.rt) { s.writeHead(503); return s.end('{"error":"persistent sector starting"}'); }
+      const rt = psCluster.rt;
       const u = new URL(q.url, 'http://x'), a = u.searchParams.get('address') || '';
-      if (path === '/api/persistent/player') return s.end(JSON.stringify(psRuntime.playerStats(a)));
-      return s.end(JSON.stringify({ enabled: true, ...psRuntime.snapshotFor(a), payouts: psRuntime.payouts.toJSON(), journalLen: psRuntime.journal.length }));
+      if (path === '/api/persistent/player') return s.end(JSON.stringify(rt.playerStats(a)));
+      const bp = psCluster.bankPlan || null;
+      const lid = psCluster.node ? psCluster.node.leaderId : null;
+      const gateInfo = pMgr ? pMgr.gateNow() : null;
+      const quorumOk = !!(gateInfo && gateInfo.gate && gateInfo.gate.ok) && (net.connected().length + 1 >= (psCluster.quorum || 3));
+      const lUrl = lid != null && gwRef && gwRef.urls ? (gwRef.urls[lid] || null) : (gateInfo && gateInfo.nextLeaderUrl || null);
+      const bankDrops = psCluster.ledgerView && psCluster.ledgerView.view && psCluster.ledgerView.view.gameDrops != null ? String(psCluster.ledgerView.view.gameDrops) : null;
+      return s.end(JSON.stringify({ enabled: true, protocol: 'shevr-persistent-1', salesSid: bp ? bp.salesSid : null, lastSid: bp ? bp.lastSid : null, ledger: bp ? bp.ledger : null, leader: lid, leaderUrl: lUrl, quorumOk, gate: gateInfo ? gateInfo.gate : null, playersOnline: rt.sector.activeShips().length, bankDrops, ...rt.snapshotFor(a), payouts: rt.payouts.toJSON(), journalLen: psCluster.node ? psCluster.node.journal.length : rt.journal.length }));
     }
     if (path === '/peers') { if (!peersBook) { s.writeHead(503); return s.end('{"error":"peers not ready"}'); } return s.end(JSON.stringify(peersBook.envelope())); }
     if (path.startsWith('/api/')) return void extrasApi.handle(q, s).then(x => x || (path.startsWith('/api/comms/') ? commsApi.handle(q, s) : parityApi.handle(q, s).then(d => d || playerApi.handle(q, s)))).then(done => { if (!done) handlePublicApi(q, s, { web: cluster.web, hunt: huntView, ravenStats, leaders }); },
       e => { log('api error', e.message); try { if (!s.headersSent) s.writeHead(500); s.end('{"error":"internal"}'); } catch {} });   // t2120 stage 2 first, then stage 1 public reads
-    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null, hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzzps6', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats }, sessions: authSessions.info(), extras: extrasApi.info(), commsExtras: commsExtras.info(), ops: opsAlerts.info(), dockNames: dockNames.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
+    s.end(JSON.stringify({ ...health, api: { ...apiStats(), players: players.info(), auth: playerApi.auth.stats, calls: playerApi.stats, comms: commsApi.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null, hunt: huntView ? huntView() : null, huntCore: coreView ? (() => { try { return coreView(); } catch (e) { return { error: 'core view' }; } })() : null, parity: { stage: 't2400c5f2b4cwqehrzz', maps: sessionMaps.size(), txFeed: txFeed.status(), docks: dockWatch.status(), leadersSync: leadersSync.health(), api: parityApi.stats }, sessions: authSessions.info(), extras: extrasApi.info(), commsExtras: commsExtras.info(), ops: opsAlerts.info(), dockNames: dockNames.info(), analytics: clusterAnalytics ? clusterAnalytics.info() : null }, links: net.connected(), mesh: net.health(), role: node ? node.role : null, term: node ? node.term : null, tick: node ? node.world.tick : null })); });
   if (clusterAnalytics) health.reviewAckSync = attachAckSync({ net, myId: me.id, acks: clusterAnalytics.reviewAcks, log: (...a) => log(...a) }).stats;   // t2851 zx: staff review ticks replicated over the mesh (display only; net exists here)
   { const { attachSettingsCatchup } = await import('../src/settings-catchup.mjs');   // t2123: a member that missed a settings broadcast gets the envelope
     health.settingsCatchup = attachSettingsCatchup({ net, myId: me.id, v: cluster.v || 0, readEnv: () => existsSync(sf) ? JSON.parse(readFileSync(sf, 'utf8')) : null, log: (...a) => log(...a) }).stats; }
@@ -262,7 +259,7 @@ if (!me) {
       funder = new NodeFunder({ pool, selfPub: key.pubHex, rosterSource: rosterVia(rpc, pool, BANK_NS), balanceOf: balanceVia(rpc), ...(cluster.funder || {}), log: (...a) => log('funder', ...a) });
     }
     const mgr = new SessionManager({ funder, fundMs: (cluster.funder && cluster.funder.everyMs) || 60000, id: me.id, ids: peers.map(p => p.id), key, roster: peers.map(p => ({ keyIndex: p.id, pub: p.pub })), net, tickets, relayer,
-      engine: makeHuntEngine({ starmap: require('../game/live/3d/fixtures/starmap-active.json') }), timing: cluster.timing || {}, game: cs.game || {}, lobbyMs: cs.lobbyMs || 60000, verifyMs: Number.isInteger(cs.verifyMs) && cs.verifyMs >= 0 && cs.verifyMs <= 120000 ? cs.verifyMs : 0, lobbyFrom: cs.lobbyFrom === 'firstTicket' ? 'firstTicket' : 'open', volleyPlanFromSid: Number.isInteger(cs.volleyPlanFromSid) && cs.volleyPlanFromSid > 0 ? cs.volleyPlanFromSid : null, ops: cs.ops || {}, lead: cs.lead || {}, pubOk: pubOkNow, tlsTo: () => (health.tls && health.tls.publicOk && health.tls.validTo) || null, autoOpen: cs.observe !== true && (cs.openSales === true || OPEN_SALES), openUntilSid: Number.isInteger(cs.openSalesUntilSid) ? cs.openSalesUntilSid : null, keyIndex: null, slotOf: () => null, rTries: 6, rWaitMs: 90_000, resendMs: 60_000, observe: cs.observe === true, pollMs: cs.pollMs || (cs.observe === true ? 5000 : 2000), networkId: cs.networkId || 21337, log: (...a) => log('session', ...a) });
+      engine: makeHuntEngine({ starmap: require('../game/live/3d/fixtures/starmap-active.json') }), timing: cluster.timing || {}, game: cs.game || {}, lobbyMs: cs.lobbyMs || 60000, verifyMs: Number.isInteger(cs.verifyMs) && cs.verifyMs >= 0 && cs.verifyMs <= 120000 ? cs.verifyMs : 0, lobbyFrom: cs.lobbyFrom === 'firstTicket' ? 'firstTicket' : 'open', volleyPlanFromSid: Number.isInteger(cs.volleyPlanFromSid) && cs.volleyPlanFromSid > 0 ? cs.volleyPlanFromSid : null, ops: cs.ops || {}, lead: cs.lead || {}, pubOk: pubOkNow, tlsTo: () => (health.tls && health.tls.publicOk && health.tls.validTo) || null, persistentMode: psEnabled, autoOpen: !psEnabled && cs.observe !== true && (cs.openSales === true || OPEN_SALES), openUntilSid: Number.isInteger(cs.openSalesUntilSid) ? cs.openSalesUntilSid : null, keyIndex: null, slotOf: () => null, rTries: 6, rWaitMs: 90_000, resendMs: 60_000, observe: cs.observe === true, pollMs: cs.pollMs || (cs.observe === true ? 5000 : 2000), networkId: cs.networkId || 21337, log: (...a) => log('session', ...a) });
     mgr.mapDocks = mapDocks;   // t2835: docks of the frozen cluster map; payers outside it are checked for a ledger raven licence (dock-proof.mjs)
     mgr.onHuntEnd = (sid, world) => { if (world && world.h && leaders.recordHunt(sid, world.h)) log('leaders: hunt', sid, 'counted');   // t2290
       if (clusterAnalytics) clusterAnalytics.huntEnd(sid, world, me.id);   // t2842 zt: per-wallet end summary (survived/unloaded/collected) on every node, read-only
@@ -292,7 +289,7 @@ if (!me) {
     }
     const gw = new PlayerGateway({ persistent: psProxy, mgr, net, log: (...a) => log(...a), urls: Object.fromEntries(cluster.peers.map(p => [p.id, p.playUrl || `wss://${p.host}:${p.port}/play`])) });
     mgr.presence = () => gw.presence(); mgr.urls = gw.urls;
-    if (psRuntime) { const psb = setInterval(() => { try { gw.psBroadcast(); } catch (e) { log('persistent broadcast error', e.message); } }, 200); psb.unref?.(); }
+    if (psCluster) { const psb = setInterval(() => { try { gw.psBroadcast(); } catch (e) { log('persistent broadcast error', e.message); } }, 200); psb.unref?.(); }
     if (psCluster) { gw.psCluster = psCluster; psCluster.onPayout = m => gw.psPayoutNotice(m); }
     gw.auth = playerApi.auth; gw.sessions = authSessions; gwRef = gw;   // t2835 item 2: /play auth frame may carry the sh-session token; revoked -> close 4011
     if (clusterAnalytics) gw.atap = a => { if (logTap) logTap(a); };   // t2842 zt N1/N3: core events of every node -> analytics (never node.log)

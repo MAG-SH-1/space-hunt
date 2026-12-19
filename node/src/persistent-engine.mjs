@@ -64,10 +64,16 @@ export function makePersistentEngine({ starmap, cfg = {}, leaders = null, payout
     applyEntry(w, ticks, h, journal) {
       // follower: every ticket in the entry must be confirmed on THIS node's own ledger view
       if (confirmed && !this.restoring) for (const t of ticks) for (const inp of t) if (inp && inp[0] === '' && inp[1] && inp[1].t === '_psTicket' && !confirmed(inp[1])) return { ok: false, world: w, why: 'ticket-not-confirmed' };
+      // O(1) incremental step on current world w (matching engine-hunt.mjs); rebuild() ONLY on hash mismatch
+      for (const t of ticks) step(w, t);
+      if (hash(w) === h) return { ok: true, world: w };
+      // Hash mismatch: rebuild clean previous world so w is never left corrupted, then reject or adopt
+      const prev = rebuild(null, journal);
+      prev.paused = w.paused;
       const n = rebuild(null, journal);
       for (const t of ticks) step(n, t);
       n.paused = w.paused;
-      return hash(n) === h ? { ok: true, world: n } : { ok: false, world: w };
+      return hash(n) === h ? { ok: true, world: n } : { ok: false, world: prev };
     },
     checkInputs(e, w) {
       const rt = w.rt;

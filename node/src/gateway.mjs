@@ -123,6 +123,28 @@ export class PlayerGateway {
   presence() { const m = new Map(); for (const c of this.players) if (c.authed && c.address && Number.isInteger(c.sid) && c.ws && c.ws.readyState === 1) { let set = m.get(c.sid); if (!set) m.set(c.sid, set = new Set()); set.add(c.address); } return m; }
   sessionList() { return [...this.mgr.sessions.values()].filter(s => !['gone', 'done'].includes(s.phase)).map(s => ({ sid: s.sid, phase: s.phase, seats: s.view ? s.view.seats : null, cap: s.view ? s.view.cap : null })); }
   async keysFor(sid) {
+    if (this.persistent) {   // persistent sector: concurrent CAP=1 sessions; resolve from psCluster or directly from ledger (never gated on legacy mgr.sessions)
+      const pc = this.psCluster;
+      if (pc && pc.ledgerView && pc.ledgerView.keysOf && pc.ledgerView.keysOf.has(sid)) {
+        const ks = pc.ledgerView.keysOf.get(sid);
+        if (ks && Object.keys(ks).length) return ks;
+      }
+      if (pc && pc.confirmed && pc.confirmed.has(sid)) {
+        const t = pc.confirmed.get(sid);
+        if (t && t.a && t.pub) return { [t.a]: t.pub };
+      }
+      if (this.mgr && this.mgr.tickets) {
+        this._psKeyCache ||= new Map();
+        const hit = this._psKeyCache.get(sid);
+        if (hit && Date.now() - hit.at <= 2000) return hit.keys;
+        const v = await this.mgr.tickets.session(sid); if (!v) return null;
+        const seats = await this.mgr.tickets.seats(sid, v.seats);
+        const txs = await this.mgr.tickets.poolTxs(v.opened > 0 ? v.opened : -1);
+        const keys = await this.mgr.tickets.sessionKeys(sid, seats.map(x => x.address), txs);
+        this._psKeyCache.set(sid, { at: Date.now(), keys });
+        return keys;
+      }
+    }
     const s = this.mgr.sessions.get(sid); if (!s) return null;
     if (s.cfg) return s.cfg.pub.keys;
     if (!s.lobbyKeys || Date.now() - s.lobbyKeys.at > 2000) {   // lobby: read seats + memos from the ledger (read-only)
@@ -133,6 +155,12 @@ export class PlayerGateway {
     return s.lobbyKeys.keys;
   }
   async onMsg(c, m) {
+    if (this.persistent && !c.authed && (m.t === 'spectate' || (m.t === 'auth' && m.role === 'spectator'))) {
+      const addr = typeof m.address === 'string' && m.address ? m.address.slice(0, 48) : 'spectator';
+      Object.assign(c, { authed: true, spectator: true, sid: 0, address: addr, pub: null, fromSeq: 0, view: true, hold: false });
+      this.stats.authOk++; this.hl.line(0, 'auth', { a: addr, role: 'spectator' });
+      this.players.add(c); return this.psAdmit(c);
+    }
     if (m.t === 'auth' && !c.authed) {
       const sid = Number(m.sid), keys = await this.keysFor(sid), pub = keys && keys[m.address];
       if (!pub || !edOk(Buffer.from(pub, 'hex'), playAuthMsg(sid, this.mgr.id, c.nonce, m.address), m.sig)) { this.stats.authFail++; this.hl.line(sid, 'auth-fail', { a: typeof m.address === 'string' ? m.address.slice(0, 36) : null, keys: !!keys }); this.send(c, { t: 'error', why: 'auth' }); return c.ws.close(4003, 'auth'); }
@@ -184,13 +212,18 @@ export class PlayerGateway {
   // Auth already proved the ticket: keysFor(sid) reads the session key from the player's validated ticket payment memo on the ledger.
   psAdmit(c) {
     const ps = this.persistent, sid = c.sid, a = c.address;
-    if (!this.psCluster && !ps.bySid.has(sid)) {   // cluster mode: tickets enter only through the journal (ledger-confirmed), never from a socket
-      const r = ps.apply(['ticket', a, sid, null]);
-      if (r && r.ok === false && r.why !== 'ticket-already-applied') { this.hl.line(sid, 'ps-refused', { a, why: r.why }); this.send(c, { t: 'ps-refused', sid, why: r.why, limit: r.limit }); c.live = false; return; }
-    }
-    if (this.psCluster && !this.psCluster.isLeader()) {   // players talk to the persistent-sector leader only
+    if (this.psCluster && !this.psCluster.isLeader()) {   // players & spectators talk to the persistent-sector leader only
       const L = this.psCluster.node.leaderId; this.stats.redirects++;
       return this.send(c, L === null || L === this.mgr.id ? { t: 'retry', etaMs: 300 } : { t: 'redirect', leader: L, url: this.urls[L] || null });
+    }
+    if (c.spectator) {
+      c.live = true; c.psSeq = 0;
+      this.hl.line(0, 'admit', { a, to: 'persistent-spectator' });
+      return this.send(c, { ...ps.welcome(null), sid: 0, spectator: true, me: null, you: null });
+    }
+    if (!this.psCluster && !ps.bySid.has(sid)) {   // standalone unit-test mode only; cluster mode admits only ledger-confirmed journaled tickets
+      const r = ps.apply(['ticket', a, sid, null]);
+      if (r && r.ok === false && r.why !== 'ticket-already-applied') { this.hl.line(sid, 'ps-refused', { a, why: r.why }); this.send(c, { t: 'ps-refused', sid, why: r.why, limit: r.limit }); c.live = false; return; }
     }
     if (this.psCluster && !ps.bySid.has(sid)) { c.psWait = true; return this.send(c, { t: 'ps-wait', sid, why: 'ticket confirmation is being journaled' }); }
     c.live = true; c.psSeq = 0;
@@ -198,6 +231,7 @@ export class PlayerGateway {
     return this.send(c, { ...ps.welcome(a), sid });
   }
   psInput(c, m) {
+    if (c.spectator || !c.pub || !Array.isArray(m.ops)) return;   // spectators are strictly read-only
     const ps = this.persistent;
     for (const op of m.ops.slice(0, this.maxOpsPerMsg)) {
       const good = Array.isArray(op) && op.length === 3 && op[0] === c.address && op[1] && typeof op[1] === 'object' && edOk(c.pub, huntInputDigest(c.sid, op), op[2]);
@@ -215,20 +249,24 @@ export class PlayerGateway {
       else if (w.k === 'fire') ps.apply(['input', c.address, 'fire', { dx: w.dx, dy: w.dy, dz: w.dz, volleyIndex: w.volleyIndex, seq: w.seq }]);
     }
   }
-  // called by node-main every tick: state + appearance events to every persistent player
+  // called by node-main every tick: state + appearance events to every persistent player & spectator
   psBroadcast() {
     const ps = this.persistent; if (!ps) return;
-    if (this.psCluster) for (const c of this.players) if (c.psWait && c.authed && ps.bySid.has(c.sid)) { c.psWait = false; c.live = true; this.send(c, { ...ps.welcome(c.address), sid: c.sid }); }
+    if (this.psCluster) for (const c of this.players) if (c.psWait && c.authed && !c.spectator && ps.bySid.has(c.sid)) { c.psWait = false; c.live = true; this.send(c, { ...ps.welcome(c.address), sid: c.sid }); }
     const ev = ps.drainEvents();
     const cb = ps.drainCombat ? ps.drainCombat() : [];
     for (const c of this.players) {
       if (!c.live || !c.authed) continue;
-      this.send(c, ps.snapshotFor(c.address));
+      this.send(c, ps.snapshotFor(c.spectator ? null : c.address));
       if (ev.length) this.send(c, { t: 'ps-appear-list', list: ev });
-      for (const m of cb) if (!m.to || m.to === c.address) { const { to, ...rest } = m; this.send(c, rest); }
+      for (const m of cb) if (!m.to || (!c.spectator && m.to === c.address)) { const { to, ...rest } = m; this.send(c, rest); }
+      if (c.spectator || c.psEnded) continue;
       const p = ps.sector.players.get(c.address);
-      if (!p && !c.psEnded) { const res = [...ps.sector.results].reverse().find(r => r.address === c.address); if (res) { c.psEnded = true; const t = ps.tickets.get(res.key); const plan = t ? ps.payouts.bySid.get(t.sid) : null;
-        this.send(c, { t: 'ps-exit', sid: c.sid, reason: res.reason, paid: res.paid, lost: res.lost, collected: res.collected, payout: plan ? { drops: plan.drops, state: plan.state, ...(plan.tx !== undefined ? { tx: plan.tx } : {}), ...(plan.rTx !== undefined ? { rTx: plan.rTx } : {}) } : null }); } }
+      if (!p) {
+        const res = [...ps.sector.results].reverse().find(r => { const t = ps.tickets.get(r.key); return t && t.sid === c.sid && r.address === c.address; });
+        if (res) { c.psEnded = true; const t = ps.tickets.get(res.key); const plan = t ? ps.payouts.bySid.get(t.sid) : null;
+          this.send(c, { t: 'ps-exit', sid: c.sid, reason: res.reason, paid: res.paid, lost: res.lost, collected: res.collected, payout: plan ? { drops: plan.drops, state: plan.state, ...(plan.tx !== undefined ? { tx: plan.tx } : {}), ...(plan.rTx !== undefined ? { rTx: plan.rTx } : {}) } : null }); }
+      }
     }
   }
   psPayoutNotice(m) {

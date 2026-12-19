@@ -35,7 +35,7 @@ export class ClusterNode {
     // o: id, keyIndex, key{priv,pub}, roster[{keyIndex,pub}], net, ids[], hunt{sid,seed,players,guardians,ticks,treasure,seats,cap,pool,relayer,playerKeys}, clients, signals, log
     this.role = 'follower'; this.term = 0; this.leaderId = null; this.votedFor = {};
     this.world = this.engine.create(this.hunt); this.world.paused = true;
-    this.journal = []; this.faulty = new Set(); this.lastSeen = new Map(); this.sigs = new Map(); this.invoke = null; this.result = null;
+    this.journal = []; this.journalBase = 0; this.faulty = new Set(); this.lastSeen = new Map(); this.sigs = new Map(); this.invoke = null; this.result = null;
     this.events = []; this.pausedTicks = []; this.stopped = false;
     // phase 4: players only ever see COMMITTED entries (held by a majority incl. the leader). An entry the old leader streamed but no
     // majority stored could be replaced by the next leader -> a player mirror would diverge. acks carry the entry hash.
@@ -69,11 +69,22 @@ export class ClusterNode {
     if (leader) this.becomeLeader(1);
   }
   stop() { this.offLink && this.offLink(); this.stopped = true; clearInterval(this.hbTimer); clearInterval(this.watchTimer); clearInterval(this.tickTimer); clearTimeout(this.resumeTimer); }
-  syncReq(to) { if (!this.askSync()) return; const n = this.journal.length; this.net.send(this.id, to, { t: 'sync?', seq: n, hash: n ? this.journal[n - 1].hash : null }); }
+  jLen() { return this.journalBase + this.journal.length; }
+  jAt(seq) { const i = seq - 1 - this.journalBase; return i >= 0 && i < this.journal.length ? this.journal[i] : null; }
+  jSlice(fromSeq, limit = Infinity) { const start = Math.max(0, fromSeq - this.journalBase); return Number.isFinite(limit) ? this.journal.slice(start, start + limit) : this.journal.slice(start); }
+  compactJournal(maxKeep = 500, keep = 250) {
+    if (this.journal.length <= maxKeep) return 0;
+    const maxDrop = Math.min(this.journal.length - keep, Math.max(0, this.commitSeq - this.journalBase));
+    if (maxDrop <= 0) return 0;
+    this.journal.splice(0, maxDrop);
+    this.journalBase += maxDrop;
+    return maxDrop;
+  }
+  syncReq(to) { if (!this.askSync()) return; const n = this.jLen(), last = n ? this.jAt(n) : null; this.net.send(this.id, to, { t: 'sync?', seq: n, hash: last ? last.hash : null }); }
   truncateTo(n, why) {   // t2360: drop journal entries after n (an orphan tail of a dead leader) and rebuild the world from the kept prefix
-    if (n >= this.journal.length || this.finished || this.isLeader()) return false;
-    this.log('rollback tail', this.journal.length, '->', n, why); this.rollbacks = (this.rollbacks || 0) + 1; if (this.rt) this.rt.rollbacks++;
-    const paused = this.world.paused; this.journal = this.journal.slice(0, n);
+    if (n >= this.jLen() || n < this.journalBase || this.finished || this.isLeader()) return false;
+    this.log('rollback tail', this.jLen(), '->', n, why); this.rollbacks = (this.rollbacks || 0) + 1; if (this.rt) this.rt.rollbacks++;
+    const paused = this.world.paused; this.journal = this.journal.slice(0, n - this.journalBase);
     if (this.engine.rebuild) this.world = this.engine.rebuild(this.hunt, this.journal);
     else { const w = this.engine.create(this.hunt); for (const e of this.journal) for (const t of e.ticks) this.engine.step(w, t); this.world = w; }
     this.world.paused = paused; this.commitSeq = Math.min(this.commitSeq, n); return true;
@@ -132,24 +143,24 @@ export class ClusterNode {
   }
   flushBatch() {
     if (!this.batch.ticks.length) return;
-    const e = { seq: this.journal.length + 1, term: this.term, fromTick: this.batch.fromTick, ticks: this.batch.ticks, hash: this.engine.hash(this.world) };
+    const e = { seq: this.jLen() + 1, term: this.term, fromTick: this.batch.fromTick, ticks: this.batch.ticks, hash: this.engine.hash(this.world) };
     this.journal.push(e); this.batch = { fromTick: this.world.tick, ticks: [] };
     this.net.broadcast(this.id, { t: 'entry', term: this.term, e, commit: this.commitSeq });
     this.onEntry && this.onEntry(e);   // leader-local hook (gateway buffers this entry's events)
     this.advanceCommit();
   }
-  ack(to) { const n = this.journal.length; if (to !== null && to !== this.id) this.net.send(this.id, to, { t: 'ack', term: this.term, seq: n, hash: n ? this.journal[n - 1].hash : null }); }
+  ack(to) { const n = this.jLen(), last = n ? this.jAt(n) : null; if (to !== null && to !== this.id) this.net.send(this.id, to, { t: 'ack', term: this.term, seq: n, hash: last ? last.hash : null }); }
   onAck(from, m) {
     if (this.isLeader() && m.term === this.term) (this.ackAt ||= new Map()).set(from, Date.now());   // t2641 hole 5: a follower of this term answered
-    if (!this.isLeader() || m.term !== this.term || !Number.isInteger(m.seq) || m.seq < 1 || m.seq > this.journal.length) return;
-    if (this.journal[m.seq - 1].hash !== m.hash) return;   // a divergent tail does not count
+    if (!this.isLeader() || m.term !== this.term || !Number.isInteger(m.seq) || m.seq < 1 || m.seq > this.jLen()) return;
+    const cur = this.jAt(m.seq); if (cur && cur.hash !== m.hash) return;   // a divergent tail does not count
     if ((this.acked.get(from) || 0) < m.seq) { this.acked.set(from, m.seq); this.advanceCommit(); }
   }
   advanceCommit() {
     if (!this.isLeader()) return;
-    const need = this.quorum - 1, seqs = [...this.acked.values()].sort((a, b) => b - a);
-    const c = need <= 0 ? this.journal.length : (seqs.length >= need ? Math.min(seqs[need - 1], this.journal.length) : 0);
-    while (this.commitSeq < c) { this.commitSeq++; this.onCommit && this.onCommit(this.journal[this.commitSeq - 1]); }
+    const need = this.quorum - 1, seqs = [...this.acked.values()].sort((a, b) => b - a), len = this.jLen();
+    const c = need <= 0 ? len : (seqs.length >= need ? Math.min(seqs[need - 1], len) : 0);
+    while (this.commitSeq < c) { this.commitSeq++; const je = this.jAt(this.commitSeq); if (je && this.onCommit) this.onCommit(je); }
   }
 
   // ---------------- follower: replay + verify ----------------
@@ -166,7 +177,7 @@ export class ClusterNode {
     return true;
   }
   apply(e, from) {
-    if (e.seq !== this.journal.length + 1) return 'gap';
+    if (e.seq !== this.jLen() + 1) return 'gap';
     if (e.fromTick !== this.world.tick) return 'tick';
     if (!this.checkInputs(e)) return 'forged-input';
     const r = this.engine.applyEntry(this.world, e.ticks, e.hash, this.journal, this.hunt);
@@ -239,12 +250,12 @@ export class ClusterNode {
     if (this.leaderHealthy() && this.leaderId !== from) { this.rt.voteRefused++; return this.net.send(this.id, from, { t: 'vote', term: m.term, granted: false }); }   // t2360b: I still hear the leader
     this.term = Math.max(this.term, m.term); this.votedFor[m.term] = from;
     for (const f of m.faulty || []) this.faulty.add(f);
-    const missing = this.journal.slice(m.seq);   // hand over what the candidate lacks (longest journal wins)
+    const missing = this.jSlice(m.seq, 64);   // bounded handover (no multi-MB flood)
     this.net.send(this.id, from, { t: 'vote', term: m.term, granted: true, missing });
   }
   onVote(from, m) {
     if (this.campaignTerm !== m.term || this.isLeader() || !m.granted || this.faulty.has(from)) return;
-    for (const e of m.missing || []) { if (e.seq === this.journal.length + 1) { const r = this.apply(e, from); if (r !== 'ok') this.log('handover entry rejected', r); } }
+    for (const e of m.missing || []) { if (e.seq === this.jLen() + 1) { const r = this.apply(e, from); if (r !== 'ok') this.log('handover entry rejected', r); } }
     this.votes.add(from);
     if (this.votes.size >= this.quorum) { this.rt.wins++; this.becomeLeader(m.term); }
   }
@@ -264,21 +275,24 @@ export class ClusterNode {
         if (this.faulty.has(from) || m.term < this.term) return;
         if (this.isLeader() && from !== this.id) { this.log('step down: entry from leader', from, 'term', m.term); this.role = 'follower'; }   // t2360a3: two leaders in one term deadlocked the hunt
         this.leaderId = from; this.lastLeader = from; this.term = m.term;
-        { const e = m.e, mine = e && Number.isInteger(e.seq) && e.seq >= 1 ? this.journal[e.seq - 1] : null;   // t2360: an entry we already hold at this seq
+        { const e = m.e, mine = e && Number.isInteger(e.seq) && e.seq >= 1 ? this.jAt(e.seq) : null;   // t2360: an entry we already hold at this seq
           if (mine && mine.hash === e.hash && mine.fromTick === e.fromTick) { this.ack(from); break; }       // duplicate (sync overlap): skip
           if (mine && (e.term | 0) >= (mine.term | 0)) this.truncateTo((mine.term | 0) < (e.term | 0) ? Math.min(e.seq - 1, this.commitSeq) : e.seq - 1, 'conflict at seq ' + e.seq); }   // different entry from a same/newer-term leader: our tail is an orphan
-        const oldTail = this.journal.length > this.commitSeq && (this.journal[this.journal.length - 1].term | 0) < (m.term | 0);   // t2360a3: rejoined old leader / partitioned follower
+        const lastE = this.journal.length ? this.journal[this.journal.length - 1] : null;
+        const oldTail = this.jLen() > this.commitSeq && lastE && (lastE.term | 0) < (m.term | 0);   // t2360a3: rejoined old leader / partitioned follower
         const r = this.apply(m.e, from);
         if (r === 'hash' && oldTail) { this.truncateTo(this.commitSeq, 'diverged old-term tail at seq ' + (m.e && m.e.seq)); this.rt && (this.rt.resyncs = (this.rt.resyncs || 0) + 1); this.syncAt = 0; this.syncReq(from); break; }
-        if ((r === 'ok' || (r === 'gap' && this.journal.length && (this.journal[this.journal.length - 1].term | 0) === (m.term | 0))) && Number.isInteger(m.commit) && !this.isLeader()) this.commitSeq = Math.max(this.commitSeq, Math.min(m.commit, this.journal.length));   // a new leader starts streaming from here
+        if ((r === 'ok' || (r === 'gap' && this.journal.length && (this.journal[this.journal.length - 1].term | 0) === (m.term | 0))) && Number.isInteger(m.commit) && !this.isLeader()) this.commitSeq = Math.max(this.commitSeq, Math.min(m.commit, this.jLen()));   // a new leader starts streaming from here
         if (r === 'hash' || r === 'forged-input') this.markFaulty(from, r);
         else if (r === 'gap') this.syncReq(from);
         else if (r === 'ok') { this.world.paused = false; this.ack(from); if (this.world.tick >= this.world.endTick) this.finish(); }
         break;
       }
-      case 'sync?': { if (this.faulty.has(from) || !this.isLeader()) break; let at = Math.max(0, m.seq | 0);
-        if (at > 0 && (at > this.journal.length || (m.hash && this.journal[at - 1].hash !== m.hash))) at = Math.max(0, Math.min(at, this.journal.length) - 16);   // t2360: follower's tail differs -> step back 16 entries
-        for (const e of this.journal.slice(at)) this.net.send(this.id, from, { t: 'entry', term: this.term, e }); break; }
+      case 'sync?': { if (this.faulty.has(from) || !this.isLeader()) break; const jlen = this.jLen(); let at = Math.max(this.journalBase, m.seq | 0);
+        const atE = at > 0 ? this.jAt(at) : null;
+        if (at > this.journalBase && (at > jlen || (m.hash && atE && atE.hash !== m.hash))) at = Math.max(this.journalBase, Math.min(at, jlen) - 16);   // t2360: follower's tail differs -> step back 16 entries
+        const SYNC_CHUNK = 64;   // bounded chunk per sync? request (never flood multi-MB synchronously)
+        for (const e of this.jSlice(at, SYNC_CHUNK)) this.net.send(this.id, from, { t: 'entry', term: this.term, e }); break; }
       case 'fault': if (!this.faulty.has(m.who)) { this.faulty.add(m.who); if (this.leaderId === m.who) { this.leaderId = null; this.world.paused = true; } } break;
       case 'stepdown': if (from === this.leaderId && from !== this.id && !this.faulty.has(from)) { this.leaderId = null; this.world.paused = true; this.rt.lastLostAt = Date.now(); this.log('leader stepped down', from); this.watchdog(); } break;   // t2656
       case 'vote?': this.onVoteReq(from, m); break;

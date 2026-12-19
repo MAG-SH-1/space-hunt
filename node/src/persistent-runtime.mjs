@@ -72,7 +72,7 @@ export class PersistentRuntime {
   // messages for one player (client protocol shevr-persistent-1)
   welcome(address) {
     const p = this.sector.players.get(address);
-    return { t: 'ps-welcome', protocol: PS_PROTOCOL, seed: this.sector.cfg.seed, me: p ? this.sector.view(p) : null, ...this.snapshotFor(address),
+    return { ...this.snapshotFor(address), t: 'ps-welcome', protocol: PS_PROTOCOL, seed: this.sector.cfg.seed, me: p ? this.sector.view(p) : null,
       ...(this.sector.volleyWelcome(address) || {}),
       timers: { playMs: this.sector.cfg.playMs, extractMs: this.sector.cfg.extractMs, warnMs: this.sector.cfg.warnMs } };
   }

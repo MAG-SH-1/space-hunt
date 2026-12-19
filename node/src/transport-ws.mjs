@@ -141,7 +141,7 @@ export class WsNet {
     st.attempts++;
     st.lastDialAt = new Date().toISOString();
     let finished = false;
-    const ws = new WebSocket(`wss://${p.host}:${p.port}/`, { rejectUnauthorized: false, maxPayload: 8 << 20, handshakeTimeout: 3000 });
+    const ws = new WebSocket(`wss://${p.host}:${p.port}/`, { rejectUnauthorized: false, maxPayload: 8 << 20, handshakeTimeout: 10000 });
     this.inflight.set(p.id, { ws, at: Date.now() });
     const fail = why => {
       if (finished) return;

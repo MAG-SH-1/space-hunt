@@ -33,7 +33,7 @@ export class SessionManager {
   //    game {huntMs, extractMs}, lobbyMs, ops {cap, sessionLedgers, dlnSlack, restMs}, autoOpen, quorum, networkId, pollMs, log,
   //    funder (NodeFunder, optional: automatic node top-up), fundMs (default 60 s)
   constructor(o) {
-    Object.assign(this, { verifyMs: 0, lobbyFrom: 'open', volleyPlanFromSid: null, quorum: 3, lobbyMs: 20000, pollMs: 500, networkId: 21337, game: {}, timing: {}, log: () => {}, slackMs: 3000, autoOpen: true, resendMs: 15000 }, o);
+    Object.assign(this, { verifyMs: 0, lobbyFrom: 'open', volleyPlanFromSid: null, quorum: 3, lobbyMs: 20000, pollMs: 500, networkId: 21337, persistentMode: false, game: {}, timing: {}, log: () => {}, slackMs: 3000, autoOpen: true, resendMs: 15000 }, o);
     this.ops = { ...DEFAULT_OPS, ...(o.ops || {}) };
     // t2656: lead policy (OFF unless settings cluster.session.lead.* turn it on). pubOk() = this node's player TLS is public (host-tls);
     //   presence() = this node's gateway: Map sid -> Set(address) of authenticated live player sockets (lobby or hunt).
@@ -225,6 +225,7 @@ export class SessionManager {
   setSlots({ keyIndex, slotOf, roster, quorum }) { this.keyIndex = keyIndex; this.slotOf = slotOf; this.roster = roster; if (quorum) this.quorum = quorum; }
   pkey(op, sid, body) { return op + ':' + sid + ':' + body.toString('hex'); }
   async propose(op, sid, body) {
+    if (this.persistentMode) return null;
     if (this.observe) { this.stats.observeSkips++; return; }
     const k = this.pkey(op, sid, body); let p = this.props.get(k);
     if (!p) { p = { op, sid, body, sigs: new Map(), sentAt: 0 }; this.props.set(k, p); }
@@ -293,6 +294,7 @@ export class SessionManager {
     const at = v && Number.isFinite(v.ledgerAt) ? v.ledgerAt : this.viewAt; if (!v || !Number.isInteger(v.ledger) || !Number.isFinite(at)) return v;
     const d = Math.max(0, Math.floor((Date.now() - at) / this.ledgerMsOps())); return d ? { ...v, ledger: v.ledger + d } : v; }
   async kTick() {
+    if (this.persistentMode) return;
     if (this.stopped || this.kTicking) return; this.kTicking = true;
     try {
       try { this.gossip(); } catch {}   // presence: own timer (gossip() self-limits to gossipMs)
@@ -386,6 +388,7 @@ export class SessionManager {
       const t0 = Date.now(), v = await this.tickets.opsView(); this.view = v; this.viewAt = t0;   // t2834: viewAt = poll start (ledger-index clock estimate)
       this.gossip();   // t2656
       try { this.summary(); } catch {}   // t2641 hole 6: the 'ALERT dln' log fires even with nobody reading /health
+      if (this.persistentMode) return;   // persistent sector: psCluster is sole owner of bank ops (O/R/F) and gameplay
       if (v.last && !this.sessions.has(v.lastSid)) { this.sess(v.lastSid).view = v.last; this.ev('session on ledger', v.lastSid, 'status', v.last.status, 'seats', v.last.seats + '/' + v.last.cap); }
       if (!v.last || lapsedEmpty(v, v.last)) {   // t2538: a lapsed EMPTY legacy session is passed by the next O (no F on empty sessions)
         if (!this.goneAt) this.goneAt = Date.now();
@@ -479,6 +482,7 @@ export class SessionManager {
   async onMsg(from, m) {
     if (this.stopped || !m) return;
     if (m.t === 's' && m.sid === 'PS') { if (this.psChannel) this.psChannel.onMsg(from, m.m); return; }   // persistent sector channel (only set when game.persistentSector === true)
+    if (this.persistentMode && m.t !== 'tlsok') return;   // persistent sector: ignore legacy hunt/bank-op mesh traffic
     if (m.t === 's') { const s = this.sessions.get(m.sid); if (s && s.net && s.net.h) s.net.h(from, m.m); else if (s || m.sid > 0) (this.sess(m.sid).early ||= []).push([from, m.m]); return; }
     if (m.t === 'op?') {
       if (this.observe || this.keyIndex == null) return;   // observe / not in the ledger roster: never sign a game op

@@ -27,6 +27,9 @@ export class PersistentCluster {
     this.confirmedTickets = new Map();   // sid -> { a, drops } confirmed on this node's own ledger view
     this.engine = makePersistentEngine({ starmap, cfg, leaders, payouts, confirmed: m => { const c = this.confirmedTickets.get(m.sid); return !!c && c.a === m.a; } });
     this.file = dir ? dir + '/persistent-journal.jsonl' : null;
+    this.maxJournalEntries = Math.max(64, Number(cfg.maxJournalEntries) || 500);
+    this.keepJournalEntries = Math.max(32, Math.min(this.maxJournalEntries - 16, Number(cfg.keepJournalEntries) || Math.floor(this.maxJournalEntries / 2)));
+    this.maxRestoreLines = Math.max(500, Number(cfg.maxRestoreLines) || 2000);
     const net = { join: (i, h) => { this.h = h; }, send: (f, to, m) => mesh.send(f, to, { t: 's', sid: PS_CHANNEL, m }), broadcast: (f, m) => mesh.broadcast(f, { t: 's', sid: PS_CHANNEL, m }) };
     this.net = net;
     this.clients = new LiveClients();
@@ -63,25 +66,60 @@ export class PersistentCluster {
   }
   restore() {
     if (!this.file || !existsSync(this.file)) return 0;
+    const raw = readFileSync(this.file, 'utf8');
+    const lines = raw.split('\n').filter(l => l.trim().length > 0);
+    if (lines.length > this.maxRestoreLines) {
+      // Rotate oversized legacy v6 journal (e.g. 90k+ lines) so startup never hangs in restore()
+      const bak = this.file + '.legacy-' + Date.now();
+      try { renameSync(this.file, bak); } catch {}
+      this.saved = 0;
+      this.log('persistent journal rotated oversized legacy file', lines.length, '->', bak);
+      return 0;
+    }
     let n = 0; this.engine.restoring = true;
-    for (const line of readFileSync(this.file, 'utf8').split('\n')) {
-      if (!line.trim()) continue;
+    for (const line of lines) {
       let e; try { e = JSON.parse(line); } catch { break; }
+      if (e && e._snapshot === 1) {
+        if (Number.isInteger(e.journalBase) && e.journalBase > 0) this.node.journalBase = e.journalBase;
+        if (Number.isInteger(e.commitSeq) && e.commitSeq > 0) this.node.commitSeq = e.commitSeq;
+        continue;
+      }
       if (this.node.apply(e, this.id) !== 'ok') break;
       n++;
     }
     this.engine.restoring = false;
-    this.saved = this.node.journal.length;
+    this.saved = this.node.jLen();
     this.log('persistent journal restored', n);
     return n;
   }
+  compact() {
+    const dropped = this.node.compactJournal(this.maxJournalEntries, this.keepJournalEntries);
+    if (dropped > 0) {
+      this._needsRewrite = true;
+      this.log('persistent journal compacted', dropped, 'kept', this.node.journal.length, 'base', this.node.journalBase);
+    }
+    return dropped;
+  }
   persist() {
+    this.compact();
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true });
-      const j = this.node.journal;
-      if (j.length < this.saved) { const tmp = this.file + '.tmp'; writeFileSync(tmp, j.map(e => JSON.stringify(e)).join('\n') + (j.length ? '\n' : '')); renameSync(tmp, this.file); this.saved = j.length; return; }
-      if (j.length > this.saved) { appendFileSync(this.file, j.slice(this.saved).map(e => JSON.stringify(e)).join('\n') + '\n'); this.saved = j.length; }
+      const j = this.node.journal, total = this.node.jLen();
+      if (this._needsRewrite || total < this.saved) {
+        const tmp = this.file + '.tmp';
+        const header = this.node.journalBase > 0 ? JSON.stringify({ _snapshot: 1, journalBase: this.node.journalBase, commitSeq: this.node.commitSeq, tick: this.node.world.tick, hash: this.engine.hash(this.node.world) }) + '\n' : '';
+        writeFileSync(tmp, header + j.map(e => JSON.stringify(e)).join('\n') + (j.length ? '\n' : ''));
+        renameSync(tmp, this.file);
+        this.saved = total;
+        this._needsRewrite = false;
+        return;
+      }
+      if (total > this.saved) {
+        const newCount = total - this.saved;
+        appendFileSync(this.file, j.slice(-newCount).map(e => JSON.stringify(e)).join('\n') + '\n');
+        this.saved = total;
+      }
     } catch (e) { this.log('persistent journal save error', e.message); }
   }
   start() {
