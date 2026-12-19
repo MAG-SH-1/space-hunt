@@ -22,7 +22,7 @@ const canon = v => v instanceof Map ? '{' + [...v.entries()].sort((a, b) => Stri
   : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
   : JSON.stringify(v === undefined ? null : v);
 
-export function makePersistentEngine({ starmap, cfg = {}, leaders = null, payouts = null, confirmed = null }) {
+export function makePersistentEngine({ starmap, cfg = {}, leaders = null, payouts = null, confirmed = null, overdue = null }) {
   const players = new Map();   // shared with hunt.playerKeys: address -> session pub hex (latest ticket)
   const create = () => {
     const rt = new PersistentRuntime({ starmap, cfg, leaders, payouts });
@@ -37,6 +37,7 @@ export function makePersistentEngine({ starmap, cfg = {}, leaders = null, payout
       if (m.pub) players.set(m.a, String(m.pub).toUpperCase());
       return;
     }
+    if (a === '' && m && m.t === '_psExpire') { w.rt.apply(['expire', m.sid, m.a, m.drops ?? null]); return; }
     if (!m || m.t !== 'ps') return;
     if (m.k === 'move' && [m.x, m.y].every(Number.isFinite)) w.rt.apply(['input', a, 'move', m.x, m.y, Number.isFinite(m.z) ? m.z : 0, Number.isFinite(m.yaw) ? m.yaw : undefined, Number.isFinite(m.pitch) ? m.pitch : undefined]);
     else if (['loot', 'unload', 'dock', 'exit'].includes(m.k)) w.rt.apply(['input', a, m.k, m.a]);
@@ -60,10 +61,11 @@ export function makePersistentEngine({ starmap, cfg = {}, leaders = null, payout
     tickMs: PS_TICK_MS,
     create, step, rebuild, hash, players,
     inputDigest: huntInputDigest,
-    inputMeta: inp => ({ p: inp[0], sig: inp[2], sys: inp[0] === '' && !!inp[1] && inp[1].t === '_psTicket' }),
+    inputMeta: inp => ({ p: inp[0], sig: inp[2], sys: inp[0] === '' && !!inp[1] && (inp[1].t === '_psTicket' || inp[1].t === '_psExpire') }),
     applyEntry(w, ticks, h, journal) {
       // follower: every ticket in the entry must be confirmed on THIS node's own ledger view
       if (confirmed && !this.restoring) for (const t of ticks) for (const inp of t) if (inp && inp[0] === '' && inp[1] && inp[1].t === '_psTicket' && !confirmed(inp[1])) return { ok: false, world: w, why: 'ticket-not-confirmed' };
+      if (overdue && !this.restoring) for (const t of ticks) for (const inp of t) if (inp && inp[0] === '' && inp[1] && inp[1].t === '_psExpire' && !overdue(inp[1])) return { ok: false, world: w, why: 'expire-not-overdue' };
       // O(1) incremental step on current world w (matching engine-hunt.mjs); rebuild() ONLY on hash mismatch
       for (const t of ticks) step(w, t);
       if (hash(w) === h) return { ok: true, world: w };
@@ -79,7 +81,7 @@ export function makePersistentEngine({ starmap, cfg = {}, leaders = null, payout
       const rt = w.rt;
       for (const tick of e.ticks) for (const inp of tick) {
         if (!Array.isArray(inp)) return false;
-        if (inp[0] === '' && inp[1] && inp[1].t === '_psTicket') continue;
+        if (inp[0] === '' && inp[1] && (inp[1].t === '_psTicket' || inp[1].t === '_psExpire')) continue;
         const ks = [...rt.tickets.entries()].filter(([key]) => key.startsWith(inp[0] + '#')); const k = ks.length ? ks[ks.length - 1] : null;
         const sid = k ? rt.tickets.get(k[0]).sid : null;
         const pub = players.get(inp[0]);

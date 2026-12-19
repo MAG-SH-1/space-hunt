@@ -48,15 +48,37 @@ export class ClusterNode {
     this.peerSeq = new Map();
     this.rt = { prevotes: 0, preRefused: 0, campaigns: 0, wins: 0, voteRefused: 0, linkDown: 0, rollbacks: 0, ineligibleIgnored: 0, lastLostAt: null, lastWinMs: null };
     this.suspect = new Map();
+    // v9 live-tick contract: a leader must keep its world clock moving. stallMs = self-check limit (restart loop, then step down at 2*stallMs); followers allow 2*stallMs + 2*electMs so self-stepdown wins.
+    this.tickStallMs = Number.isInteger(o.tickStallMs) && o.tickStallMs > 0 ? o.tickStallMs : Math.max(4 * this.electMs, 16 * this.tickMs);
+    this.tickProg = { lastStepAt: 0, lastWdAt: 0, restartAt: 0 };   // self (leader) progress
+    this.leaderProg = null; this.stallCool = new Map();   // id -> until: tick-stalled nodes sit out leadership (part of the eligibility contract)                                         // follower view of the leader: { id, term, tick, at, stalled }
+    Object.assign(this.rt, { tickStalls: 0, tickRestarts: 0, stallIgnored: 0, stallDeposed: 0 });
     this.offLink = this.net.onLink ? this.net.onLink((id, up) => this.onLink(id, up)) : null;
   }
+  stallCooling(id, now = Date.now()) { const u = this.stallCool.get(id); if (u && now >= u) this.stallCool.delete(id); return !!u && now < u; }
+  coolStalled(id, now = Date.now()) { this.stallCool.set(id, now + 10 * this.tickStallMs); }
   peerEligible(id) {
-    if (this.faulty.has(id)) return false;
+    if (this.faulty.has(id) || this.stallCooling(id)) return false;
     try { return this.isEligiblePeer(id) === true; } catch { return false; }
   }
   selfEligible() {
-    if (this.faulty.has(this.id)) return false;
+    if (this.faulty.has(this.id) || this.stallCooling(this.id)) return false;
     try { return this.isSelfEligible() === true; } catch { return false; }
+  }
+  // leader self-check: is my own simulation advancing? (paused/finished/lease-hold are legit non-ticking states)
+  selfTickStalled(now = Date.now()) {
+    if (!this.isLeader() || this.world.paused || this.finished || this.world.tick >= this.world.endTick || !this.tickProg.lastStepAt) return false;
+    return now - this.tickProg.lastStepAt > this.tickStallMs;
+  }
+  // follower check: has the current leader's advertised world tick stopped moving while it still sends hb?
+  noteLeaderProgress(from, m, now = Date.now()) {
+    const p = this.leaderProg, live = !m.paused && !m.fin && Number.isInteger(m.tick);
+    if (!p || p.id !== from || p.term !== m.term || !live || m.tick > p.tick) { this.leaderProg = { id: from, term: m.term, tick: m.tick | 0, at: now, stalled: false }; return; }
+  }
+  leaderStalled(now = Date.now()) {
+    const p = this.leaderProg; if (!p || p.id !== this.leaderId || this.leaderId === this.id) return false;
+    if (!p.stalled && now - p.at > 2 * this.tickStallMs + 2 * this.electMs) { p.stalled = true; this.rt.stallDeposed++; this.coolStalled(p.id, now); this.log('leader tick stall', p.id, 'tick', p.tick); }
+    return p.stalled;
   }
   stageOk(m) { return this.protocolStage == null || (!!m && m.stage === this.protocolStage); }
   validLeaderMsg(from, m) { return this.peerEligible(from) && this.stageOk(m); }
@@ -66,7 +88,7 @@ export class ClusterNode {
   gone(i, now = Date.now()) { return i !== this.id && (this.faulty.has(i) || this.suspect.has(i) || now - (this.lastSeen.get(i) || 0) >= this.electMs); }
   leaderHealthy(now = Date.now()) {   // as a voter: do I still hear the current eligible leader (recently, link up)?
     const L = this.leaderId; if (L === null || !this.peerEligible(L)) return false; if (L === this.id) return this.isLeader() && this.selfEligible();
-    return !this.suspect.has(L) && now - (this.lastSeen.get(L) || 0) < this.electMs / 2;
+    return !this.suspect.has(L) && !this.leaderStalled(now) && now - (this.lastSeen.get(L) || 0) < this.electMs / 2;
   }
   standbyId(now = Date.now()) { const L = this.isLeader() ? this.id : this.leaderId; return this.succ().find(i => i !== L && !this.gone(i, now)) ?? null; }
   onLink(id, up) {
@@ -108,7 +130,7 @@ export class ClusterNode {
   heartbeat() {
     if (this.stopped) return;
     if (this.isLeader() && !this.selfEligible()) { this.stepDown('ineligible'); return; }
-    this.net.broadcast(this.id, { t: 'hb', ...this.stageField(), term: this.term, role: this.role, seq: this.jLen(), tick: this.world.tick, commit: this.commitSeq });
+    this.net.broadcast(this.id, { t: 'hb', ...this.stageField(), term: this.term, role: this.role, seq: this.jLen(), tick: this.world.tick, paused: !!this.world.paused, fin: !!this.finished, commit: this.commitSeq });
     if (this.invoke && this.isLeader() && this.invMsg && (this.invN = (this.invN || 0) + 1) % 40 === 0) this.net.broadcast(this.id, this.invMsg);   // t2641 audit #1: re-offer the signed R sigs (late / restarted followers), every ~10 s
     // lossy links / leader change after the end: keep offering our result signature to the current leader until it has an Invoke
     if (this.finished && this.mySig && this.leaderId !== null && this.leaderId !== this.id && !this.faulty.has(this.leaderId) && !this.sigAcked) this.net.send(this.id, this.leaderId, this.mySig);
@@ -131,6 +153,7 @@ export class ClusterNode {
       if (this.stopped || !this.isLeader()) return;
       this.pausedTicks.push(pausedAt); this.world.paused = false; this.leaseFrom = Date.now();
       this.clients && this.clients.connect(this.id);
+      this.tickProg.lastStepAt = Date.now(); this.tickProg.restartAt = 0;
       this.tickTimer = setInterval(() => this.leaderTick(), this.tickMs);
       if (term > 1 && this.rt.lastLostAt) this.rt.lastWinMs = Date.now() - this.rt.lastLostAt;
       this.onLeader && this.onLeader(term);   // t2360b: gateway welcomes its 'hold' players at once
@@ -139,11 +162,12 @@ export class ClusterNode {
   leaderTick() {
     if (this.stopped || !this.isLeader() || this.world.paused) return;
     if (!this.selfEligible()) { this.stepDown('ineligible'); return; }
-    if (this.leaseHold()) return;   // t2641 hole 5: no quorum -> no tick (hunt time stops, nothing journaled)
+    if (this.leaseHold()) { this.tickProg.lastStepAt = Date.now(); return; }   // t2641 hole 5: no quorum -> no tick (hunt time stops, nothing journaled)
     if (this.world.tick >= this.world.endTick) { this.flushBatch(); clearInterval(this.tickTimer); this.finish(); return; }
     const inputs = this.clients ? this.clients.take(this.id, this.world.tick) : [];
     if (this.tamperInputs) this.tamperInputs(this.world.tick, inputs);
-    this.engine.step(this.world, inputs.map(x => x));
+    if (this.freezeTick) return;   // test hook: simulates a hung simulation (timer alive, world clock frozen)
+    this.engine.step(this.world, inputs.map(x => x)); this.tickProg.lastStepAt = Date.now();
     if (this.tamperWorld) this.tamperWorld(this.world);
     this.batch.ticks.push(inputs);
     if (this.batch.ticks.length >= this.batchTicks) this.flushBatch();
@@ -221,7 +245,7 @@ export class ClusterNode {
     this.flushBatch(); clearInterval(this.tickTimer); clearTimeout(this.resumeTimer);
     this.role = 'follower'; this.leaderId = null; this.world.paused = true; this.stepDownUntil = Date.now() + 3 * this.electMs; this.rt.lastLostAt = Date.now();
     this.rt.stepDowns = (this.rt.stepDowns || 0) + 1; this.log('step down', why, 'term', this.term, 'seq', this.jLen());
-    this.net.broadcast(this.id, { t: 'stepdown', ...this.stageField(), term: this.term, seq: this.jLen() });
+    this.net.broadcast(this.id, { t: 'stepdown', ...this.stageField(), term: this.term, seq: this.jLen(), ...(why === 'tick-stall' ? { stall: true } : {}) });
     return true;
   }
   // ---------------- election ----------------
@@ -229,7 +253,16 @@ export class ClusterNode {
     if (this.stopped) return;
     const now = Date.now();
     if (this.isLeader() && !this.selfEligible()) { this.stepDown('ineligible'); return; }
-    const leaderOk = (this.isLeader() && this.selfEligible()) || (this.leaderId !== null && this.peerEligible(this.leaderId) && now - (this.lastSeen.get(this.leaderId) || 0) < this.electMs);
+    // event-loop gap (GC pause / host stall) => our own clocks are not evidence; rebase baselines instead of judging anyone
+    const gap = this.tickProg.lastWdAt && now - this.tickProg.lastWdAt > this.tickStallMs / 2; this.tickProg.lastWdAt = now;
+    if (gap) { if (this.tickProg.lastStepAt) this.tickProg.lastStepAt = now; if (this.leaderProg && !this.leaderProg.stalled) this.leaderProg.at = now; }
+    if (this.selfTickStalled(now)) {
+      this.rt.tickStalls++;
+      if (!this.tickProg.restartAt) { this.tickProg.restartAt = now; this.tickProg.restartTick = this.world.tick; this.tickProg.lastStepAt = now; this.rt.tickRestarts++; this.log('tick stall: restart tick loop');
+        clearInterval(this.tickTimer); this.tickTimer = setInterval(() => this.leaderTick(), this.tickMs); }
+      else { this.coolStalled(this.id, now); this.stepDown('tick-stall'); return; }
+    } else if (this.tickProg.restartAt && this.world.tick > this.tickProg.restartTick) this.tickProg.restartAt = 0;   // hysteresis: only real progress clears it
+    const leaderOk = (this.isLeader() && this.selfEligible()) || (this.leaderId !== null && this.peerEligible(this.leaderId) && !this.leaderStalled(now) && now - (this.lastSeen.get(this.leaderId) || 0) < this.electMs);
     if (leaderOk || this.finished) return;
     if (!this.world.paused) { this.world.paused = true; this.log('pause at tick', this.world.tick); }
     if (this.leaderId !== null) { this.log('leader lost', this.leaderId); this.rt.lastLostAt = now; this.leaderId = null; }
@@ -301,6 +334,7 @@ export class ClusterNode {
         if (m.role !== 'leader') break;
         if (!this.validLeaderMsg(from, m)) { this.rt.ineligibleIgnored++; break; }
         if (m.term < this.term) break;
+        if (from !== this.id) { this.noteLeaderProgress(from, m); if (from === this.leaderId && this.leaderStalled()) { this.rt.stallIgnored++; break; } }
         this.ack(from);
         const jlen = this.jLen();
         if (Number.isInteger(m.commit) && !this.isLeader() && this.journal.length && (this.journal[this.journal.length - 1].term | 0) === (m.term | 0)) this.commitSeq = Math.max(this.commitSeq, Math.min(m.commit, jlen));
@@ -346,7 +380,8 @@ export class ClusterNode {
         const SYNC_CHUNK = 64;   // bounded chunk per sync? request (never flood multi-MB synchronously)
         for (const e of this.jSlice(at, SYNC_CHUNK)) this.net.send(this.id, from, { t: 'entry', ...this.stageField(), term: this.term, e }); break; }
       case 'fault': if (!this.faulty.has(m.who)) { this.faulty.add(m.who); if (this.leaderId === m.who) { this.leaderId = null; this.world.paused = true; } } break;
-      case 'stepdown': if (from === this.leaderId && from !== this.id && !this.faulty.has(from)) { this.leaderId = null; this.world.paused = true; this.rt.lastLostAt = Date.now(); this.log('leader stepped down', from); this.watchdog(); } break;   // t2656
+      case 'stepdown': if (m.stall === true && from !== this.id && this.stageOk(m)) this.coolStalled(from);
+        if (from === this.leaderId && from !== this.id && !this.faulty.has(from)) { this.leaderId = null; this.world.paused = true; this.rt.lastLostAt = Date.now(); this.log('leader stepped down', from); this.watchdog(); } break;   // t2656
       case 'vote?': this.onVoteReq(from, m); break;
       case 'vote': this.onVote(from, m); break;
       case 'sig': this.onSig(from, m); break;

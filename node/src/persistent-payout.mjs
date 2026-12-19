@@ -43,6 +43,18 @@ export class PerExitPayouts {
     this.bySid.set(sid, plan);
     return { ok: true, plan };
   }
+  // v9 overdue refund: the session passed its on-chain deadline without R -> the only valid settlement is the unsigned 'F'
+  // (hook refunds the whole bank to the seat). One plan per sid: an existing plan (R or F) is never replaced.
+  planRefund(ticket, address) {
+    const sid = Number(ticket && ticket.sid);
+    if (!Number.isInteger(sid) || sid <= 0) return { ok: false, why: 'bad-sid' };
+    const prev = this.bySid.get(sid);
+    if (prev) return { ok: false, why: 'already-planned', state: prev.state, plan: prev };
+    const drops = ticket.bankDrops != null ? String(BigInt(ticket.bankDrops)) : '0';
+    const plan = { sid, key: address + '#expire', address, rows: [], drops, capped: false, state: 'planned', op: 'F', refund: true, digest: null };
+    this.bySid.set(sid, plan);
+    return { ok: true, plan };
+  }
   unsignedInvoke(sid) {
     const p = this.bySid.get(sid); if (!p || !this.relayer || !this.poolAddress) return null;
     return buildInvoke({ relayer: this.relayer, poolAddress: this.poolAddress, sid, rows: p.rows, sigs: [], networkId: this.networkId });
@@ -70,7 +82,7 @@ export class PerExitPayouts {
     return [...this.bySid.values()].sort((a, b) => a.sid - b.sid).map(p => ({
       sid: p.sid, key: p.key, address: p.address,
       rows: p.rows.map(([i, d]) => [i, d.toString()]),
-      drops: p.drops, capped: p.capped, digest: p.digest,
+      drops: p.drops, capped: p.capped, digest: p.digest, ...(p.refund ? { refund: true } : {}),
     }));
   }
   toJSON() { return [...this.bySid.values()].map(p => ({ ...p, rows: p.rows.map(([i, d]) => [i, d.toString()]) })); }

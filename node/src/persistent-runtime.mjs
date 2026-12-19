@@ -39,6 +39,15 @@ export class PersistentRuntime {
       if (r.ok) { const p = this.sector.players.get(a); const k = a + '#' + p.ticket; this.tickets.set(k, { sid, seatIdx: 0, bankDrops: c }); this.bySid.set(sid, k); }
       return r;
     }
+    if (kind === 'expire') {   // ['expire', sid, address, bankDrops]: on-chain deadline passed without R -> F refund plan, seat ends
+      const sid = a; let k = this.bySid.get(sid);
+      if (!k) { k = b + '#expired'; this.tickets.set(k, { sid, seatIdx: 0, bankDrops: c }); this.bySid.set(sid, k); }   // never-applied ticket: blocks late entry
+      const t = this.tickets.get(k), addr = k.slice(0, k.indexOf('#'));
+      const plan = this.payouts.planRefund(t, addr);
+      const p = this.sector.players.get(addr);
+      if (p && addr + '#' + p.ticket === k) { this.sector.finish(p, 'expired'); this.afterExits(); }
+      return plan;
+    }
     if (kind === 'input') {
       const s = this.sector;
       if (b === 'move') return { ok: s.move(a, c, d, op[5] || 0, op[6], op[7]) };

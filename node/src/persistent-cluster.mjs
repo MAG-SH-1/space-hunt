@@ -14,6 +14,7 @@ import { payBytes } from './persistent-payout.mjs';
 import { opDigest, signResult, verifySig, buildInvoke, buildOpInvoke } from './result.mjs';
 import { opParams } from './ops-policy.mjs';
 import { settleFromTxs } from './payout-notice.mjs';
+import { ST } from './tickets.mjs';
 
 export const PS_PROTOCOL_STAGE = 'shevr-persistent-v8';
 
@@ -31,7 +32,8 @@ export class PersistentCluster {
     this.scanCache = newScanCache(); this.syncInFlight = false; this.syncSkipped = 0;
     this.slotOf = slotOf || (peerId => { const r = (this.roster || []).find(x => x.keyIndex === peerId); return r ? r.keyIndex : peerId; });
     this.confirmedTickets = new Map();   // sid -> { a, drops } confirmed on this node's own ledger view
-    this.engine = makePersistentEngine({ starmap, cfg, leaders, payouts, confirmed: m => { const c = this.confirmedTickets.get(m.sid); return !!c && c.a === m.a; } });
+    this.engine = makePersistentEngine({ starmap, cfg, leaders, payouts, confirmed: m => { const c = this.confirmedTickets.get(m.sid); return !!c && c.a === m.a; },
+      overdue: m => this.expireOk(m) });
     this.file = dir ? dir + '/persistent-journal.jsonl' : null;
     this.maxJournalEntries = Math.max(64, Number(cfg.maxJournalEntries) || 500);
     this.keepJournalEntries = Math.max(32, Math.min(this.maxJournalEntries - 16, Number(cfg.keepJournalEntries) || Math.floor(this.maxJournalEntries / 2)));
@@ -48,6 +50,8 @@ export class PersistentCluster {
       ...timing
     });
     this.queuedTickets = new Map();
+    this.expireSent = new Map();       // sid -> last time the leader journaled _psExpire (retry after resendMs if the entry was lost)
+    this.expireGraceLedgers ??= 4; this.expireLagLedgers ??= 30;
     this.props = new Map();            // 'O'|'R':sid:bodyHex -> { op, sid, body, sigs: Map<from, sigBuf>, sentAt, relaying, tries, tx }
     this.fState = new Map();           // sid -> { sentAt, tries, relaying, tx }
     this.confirmTries = new Map();     // sid -> number of poolTxs polls after session vanished
@@ -152,14 +156,40 @@ export class PersistentCluster {
   }
   get rt() { return this.node.world.rt; }
   isLeader() { return this.node.isLeader(); }
-  noteConfirmed(t) { this.confirmedTickets.set(t.sid, { a: t.a, drops: t.drops }); if (!this.rt.bySid.has(t.sid)) this.queuedTickets.set(t.sid, t); else if (t.pub) this.engine.players.set(t.a, String(t.pub).toUpperCase()); }
+  noteConfirmed(t) { this.confirmedTickets.set(t.sid, { a: t.a, drops: t.drops, deadline: Number.isInteger(t.deadline) ? t.deadline : null }); if (!this.rt.bySid.has(t.sid)) this.queuedTickets.set(t.sid, t); else if (t.pub) this.engine.players.set(t.a, String(t.pub).toUpperCase()); }
   feedTickets() {
     if (!this.isLeader()) return 0;
     let n = 0;
     for (const [sid, t] of [...this.queuedTickets].sort((a, b) => a[0] - b[0])) {
       if (this.rt.bySid.has(sid)) { this.queuedTickets.delete(sid); continue; }
+      if (this.isOverdue(t.deadline)) continue;   // past its deadline: never enters; the expire path refunds it with F
       this.clients.push(['', { t: '_psTicket', a: t.a, sid, drops: t.drops ?? null, pub: t.pub ?? null }, 'ledger']); n++;
       this.queuedTickets.delete(sid);
+    }
+    return n;
+  }
+  // ---- v9 overdue sessions: a paid CAP 1 session past its on-chain deadline (no R landed) is settled by the unsigned 'F' ----
+  //   leader: journals ['', {t:'_psExpire', sid, a, drops}] once ledger > deadline + expireGraceLedgers -> every node ends the seat
+  //   (if still playing) and holds one F plan for the sid; settleTick submits it. Followers accept the entry only for a sid/address
+  //   they confirmed themselves whose deadline their own view also sees (near-)passed (expireLagLedgers tolerance for view lag).
+  isOverdue(deadline, ledger = this.ledgerView && this.ledgerView.ledger, slack = this.expireGraceLedgers) {
+    return Number.isInteger(deadline) && Number.isInteger(ledger) && ledger > deadline + slack;
+  }
+  expireOk(m) {
+    const c = this.confirmedTickets.get(m.sid);
+    return !!c && c.a === m.a && Number.isInteger(c.deadline) && this.isOverdue(c.deadline, undefined, -this.expireLagLedgers);
+  }
+  feedExpiries(L = this.ledgerView, now = Date.now()) {
+    if (!this.isLeader() || !L || !L.sessions) return 0;
+    let n = 0;
+    for (const t of confirmedTickets(L)) {
+      if (t.status !== ST.OPEN && t.status !== ST.CLOSED) continue;
+      if (!this.isOverdue(t.deadline, L.ledger)) continue;
+      if (this.rt.payouts.bySid.has(t.sid)) continue;   // R or F already planned: settleTick owns it (overdue R plans go F there)
+      const at = this.expireSent.get(t.sid); if (at && now - at < this.resendMs) continue;
+      this.expireSent.set(t.sid, now);
+      this.clients.push(['', { t: '_psExpire', sid: t.sid, a: t.a, drops: t.drops ?? null }, 'ledger']); n++;
+      this.log('ps expire', t.sid, 'deadline', t.deadline, 'ledger', L.ledger);
     }
     return n;
   }
@@ -344,6 +374,7 @@ export class PersistentCluster {
     this.ledgerView = L;
     if (L && Number.isInteger(L.ledger)) this.ledgerOkAt = Date.now();
     for (const t of confirmedTickets(L)) this.noteConfirmed(t);
+    this.feedExpiries(L);
     const open = planOpens({ lastSid: L.lastSid, sessions: L.sessions, windowLedgers: this.windowLedgers });
     this.bankPlan = { ledger: L.ledger, lastSid: L.lastSid, salesSid: salesSession(L), open, at: new Date().toISOString() };
     if (open && this.isLeader() && !this.observe && this.relayer) {
