@@ -79,11 +79,11 @@ const spyA = n => { const seen = []; const op = n.propose.bind(n); n.propose = a
 const spend = n => { n.budget.log.repl = [...Array(6)].map((_, i) => Date.now() - 5 * HOUR - i); };
 { const { n } = mkSim({ rows: 7 }); spend(n); const seen = spyA(n); await n.tick();
   ok('C1 repl budget 6/6 spent + 2 slots lost (7 of 9 rows): A IS proposed (lost-slot, exempt flag set)', seen.length === 1 && seen[0].exempt === true && seen[0].akind === 'repl', JSON.stringify(seen) + ' ' + skips(n).slice(-1)[0]);
-  const s = n.selfhealStatus(); ok('C2 /health selfheal.acqBudget shows lost 2, via lost-slot, hardCap 9, exempt count', s.acqBudget.lost === 2 && s.acqBudget.via === 'lost-slot' && s.acqBudget.hardCap === 9 && s.acqBudget.exempt === 0 && s.aSkip === null, JSON.stringify(s.acqBudget)); }
+  const s = n.selfhealStatus(); ok('C2 /health selfheal.acqBudget shows lost 2, via lost-slot, hardCap 18 (t3043 burst), exempt count', s.acqBudget.lost === 2 && s.acqBudget.via === 'lost-slot' && s.acqBudget.hardCap === 18 && s.acqBudget.exempt === 0 && s.aSkip === null, JSON.stringify(s.acqBudget)); }
 { const { n } = mkSim({ rows: 9 }); spend(n); const seen = spyA(n); await n.tick();   // all 9 rows owned, none dead flagged: no lost slot
   ok('C3 runaway guard: budget spent and NO lost slot (9/9 rows live) -> no A, reason in /health aSkip', seen.length === 0 && /budget\.allowed false \(repl\).*no lost roster slot/.test(n.selfhealStatus().aSkip?.why || ''), n.selfhealStatus().aSkip?.why); }
-{ const { n } = mkSim({ rows: 7 }); spend(n); n.budget.log.exempt = [...Array(9)].map((_, i) => Date.now() - 3 * HOUR - i); const seen = spyA(n); await n.tick();
-  ok('C4 runaway guard: 9 lost-slot A already in 24 h (hard cap = roster slots) -> no A even with 2 slots lost', seen.length === 0 && /hard cap 9\/9/.test(n.selfhealStatus().aSkip?.why || ''), n.selfhealStatus().aSkip?.why); }
+{ const { n } = mkSim({ rows: 7 }); spend(n); n.budget.log.exempt = [...Array(18)].map((_, i) => Date.now() - 3 * HOUR - i); const seen = spyA(n); await n.tick();
+  ok('C4 runaway guard (t3043): 18 lost-slot A already in 24 h (burst hard cap = 2*9) -> no A even with 2 slots lost', seen.length === 0 && /hard cap 18\/18/.test(n.selfhealStatus().aSkip?.why || ''), n.selfhealStatus().aSkip?.why); }
 { const { n } = mkSim({ rows: 7 }); spend(n); n.budget.log.repl.push(Date.now() - 2 * MIN); n.budget.log.repl.push(Date.now() - 3 * MIN); const seen = spyA(n); await n.tick();
   ok('C5 2 slots lost and 2 replacement A sent 2-3 min ago: no third A for the same slots', seen.length === 0 && /already covered/.test(n.selfhealStatus().aSkip?.why || ''), n.selfhealStatus().aSkip?.why); }
 { const { n } = mkSim({ rows: 7 }); const seen = spyA(n); await n.tick();   // budget NOT spent: unchanged daily path, not exempt
@@ -101,7 +101,7 @@ const spend = n => { n.budget.log.repl = [...Array(6)].map((_, i) => Date.now() 
   n.acqLog = [...Array(10)].map((_, i) => Date.now() - 4 * HOUR - i);   // maxAcquirePerDay 4 + maxReplacePerDay 6 = 10 signed already
   c.st.rows = c.st.rows.slice(0, 9); let r0 = await n.check('A', mkB()); ok('S1 signer: 10 signed, 0 lost slots (9 rows) -> refused (MXN 9 / max nodes gate, before the limit)', /acquire\+replace limit per 24h reached/.test(r0.why || '') || /max nodes|MXN/.test(r0.why || ''), r0.why);
   c.st.rows = c.st.rows.slice(0, 7); const r1 = await n.check('A', mkB()); ok('S2 signer: 10 signed but 2 slots lost in MY view -> the limit does not stop it (next gate is a later one)', r1.why === 'STUB hostCheck reached', r1.why);
-  n.acqLog = [...Array(10 + 9)].map((_, i) => Date.now() - 4 * HOUR - i); const r2 = await n.check('A', mkB()); ok('S3 signer: 19 signed (limit 10 + hard cap 9) -> refused even with slots lost', /acquire\+replace limit per 24h reached .*hard cap 9/.test(r2.why || ''), r2.why); }
+  n.acqLog = [...Array(10 + 18)].map((_, i) => Date.now() - 4 * HOUR - i); const r2 = await n.check('A', mkB()); ok('S3 signer (t3043): 28 signed (limit 10 + burst hard cap 18) -> refused even with slots lost', /acquire\+replace limit per 24h reached .*hard cap 18/.test(r2.why || ''), r2.why); }
 
 writeFileSync(new URL('./results-t2843-zu.json', import.meta.url), JSON.stringify({ fails, results }, null, 1));
 console.log(fails ? 'FAILED ' + fails : 'ALL OK ' + results.length); process.exit(fails ? 1 : 0);

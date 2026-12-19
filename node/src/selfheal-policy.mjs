@@ -61,3 +61,40 @@ export function idleAdopter({ check, adopt, idle, log = () => {}, everyMs = 15_0
   }
   return { offer, status: () => (st.env ? { v: st.v, since: st.since } : null), stop: () => { clearInterval(st.timer); st.timer = null; } };
 }
+
+// t3040 Item 3: sustained broken Xahau RPC detector (n21-class: online on mesh, valid TLS, rep >= MRP, yet ledger: null / RPC dead).
+// Pure: returns string reason when unhealthy, null when healthy, undefined when unknown (old node / missing fields -> never counted).
+export function rpcDoomPolicy(ops = {}) {
+  const n = (v, d) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+  return {
+    on: ops.rpcDoom !== false,
+    checks: Math.max(1, Math.floor(n(ops.rpcDoomChecks, 6))),          // 6 distinct bad probes
+    holdMs: n(ops.rpcDoomMs, 2 * 3600_000),                            // sustained >= 2 h continuous bad streak
+    probeMs: n(ops.rpcProbeMs, 5 * 60_000),                            // min gap / cache between counted probes (5 min)
+    exitReads: Math.max(1, Math.floor(n(ops.rpcExitReads, 3))),        // 3 consecutive healthy probes to clear armed doom
+    coordDropChecks: Math.max(1, Math.floor(n(ops.rpcCoordDropChecks, 2))), // 2 bad probes -> drop from coordSeq / extCoordId
+    maxLagLedgers: Math.max(10, Math.floor(n(ops.rpcMaxLagLedgers, 100))),  // tolerates brief lag like n35 (~26 ledgers)
+    minLive: Math.max(1, Math.floor(n(ops.rpcDoomMinLive, cleanupPolicy(ops).minLive))),
+  };
+}
+export function healthRpcBad(h, opts = {}) {
+  if (!h || typeof h !== 'object') return undefined;
+  const maxLag = Number.isInteger(opts.maxLagLedgers) && opts.maxLagLedgers > 0 ? opts.maxLagLedgers : 100;
+  const ref = Number.isInteger(opts.refLedger) ? opts.refLedger : null;
+  const lagWhy = led => (ref !== null && Number.isInteger(led) && ref - led > maxLag ? 'ledger lag ' + (ref - led) + ' > ' + maxLag : null);
+  if (h.rpc && typeof h.rpc === 'object') {
+    if (h.rpc.ok === false) return String(h.rpc.why || 'rpc unhealthy').slice(0, 80);
+    if (h.rpc.ok === true) return lagWhy(h.rpc.ledger);
+  }
+  const hunt = h.api && h.api.hunt && typeof h.api.hunt === 'object' ? h.api.hunt : null;
+  if (hunt && 'ledger' in hunt) {
+    if (hunt.ledger == null) return 'hunt ledger null';
+    if (Number.isInteger(hunt.ledger)) return lagWhy(hunt.ledger);
+  }
+  const lw = h.leaseWatch && typeof h.leaseWatch === 'object' ? h.leaseWatch : null;
+  if (lw && ('ledgerNow' in lw || 'error' in lw)) {
+    if (lw.ledgerNow == null && lw.error) return 'leaseWatch rpc error: ' + String(lw.error).slice(0, 60);
+    if (Number.isInteger(lw.ledgerNow)) return null;
+  }
+  return undefined;
+}

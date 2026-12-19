@@ -1,0 +1,226 @@
+{
+ "when": "2026-12-19T19:25:02.105Z",
+ "fails": 0,
+ "results": [
+  {
+   "name": "5 up: exactly one extend Invoke, by the leader",
+   "pass": true,
+   "extra": "[0]"
+  },
+  {
+   "name": "extend targets the due lease (2), MOM 1",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": ">= 3 valid distinct roster signatures over the hook digest",
+   "pass": true,
+   "extra": "lxp-now=600"
+  },
+  {
+   "name": "Destination = pool, Account = leader relayer",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "no duplicate extend on the next tick (dedupe by prepaid-until)",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "followers never relay",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "2 of 5 down: id 2 is not coordinator, id 1 is",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "signatures from live slots 1,2,3 only",
+   "pass": true,
+   "extra": "[1,2,3]"
+  },
+  {
+   "name": "3 of 5 down: no Invoke (below M=3)",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "2 followers refuse (other ledger view), 3 agree -> extend goes",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "refusal reason logged",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "3 followers refuse -> no Invoke",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "forged \"extend a lease not due\" -> all followers refuse",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "forged \"unknown LID\" -> refused",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "forged \"MOM 2 > MXM 1\" -> refused",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "bad signature from a follower is rejected and not used",
+   "pass": true,
+   "extra": "00,02,03,04"
+  },
+  {
+   "name": "rotation Invoke built (OP N)",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "slot 4 -> standby key, NEP = epoch 7",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "rosterDigest = roster hook formula; >= 3 valid sigs of CURRENT roster keys",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "spare (not in roster) did not sign",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "rotation waits until the node is dead >= deadMs",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "rotation respects RLT (1 change / 24 h)",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "forged \"replace a live node\" -> refused",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "forged \"put an outside key in\" -> refused",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "settings v4 pushed once to the standby (POST /join)",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "envelope valid against the on-ledger roster (>= 3 sigs)",
+   "pass": true,
+   "extra": "3 sigs"
+  },
+  {
+   "name": "new peer id 5 = standby key, candidate removed",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "all live members adopt v4",
+   "pass": true,
+   "extra": "[0,1,2,3,4,5]"
+  },
+  {
+   "name": "standby itself refuses to sign (not in roster)",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "2-signature envelope refused",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "edited envelope refused",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "node start: signed v4 beats owner cluster.json v3",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "owner cluster.json with higher v wins back",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "secret-looking field refused in settings",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "3 members cannot confirm the standby key -> no settings change",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "after join: rotation gives slot 4 to the new member",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "one-shot: rotate off + rotateOnce slot 4 epoch 7 -> one N into slot 4",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "one-shot: wrong epoch (already rotated) -> no N",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "one-shot: other slot alive -> no N (dead slot 4 not touched)",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "rotate off and no one-shot -> no N",
+   "pass": true,
+   "extra": ""
+  },
+  {
+   "name": "failover: DE-like node 3 below 3 XAH -> every node picks node 4",
+   "pass": true,
+   "extra": "4,4,4,4,4,4"
+  },
+  {
+   "name": "failover: 3 and 4 unfunded -> node 0",
+   "pass": true,
+   "extra": "0,0,0,0,0,0"
+  },
+  {
+   "name": "failover: nobody funded -> plain order (node 3)",
+   "pass": true,
+   "extra": "3,3,3,3,3,3"
+  },
+  {
+   "name": "no threshold -> coordOrder as before (node 3)",
+   "pass": true,
+   "extra": ""
+  }
+ ]
+}

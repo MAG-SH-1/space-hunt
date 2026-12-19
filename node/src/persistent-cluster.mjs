@@ -51,6 +51,9 @@ export class PersistentCluster {
     });
     this.queuedTickets = new Map();
     this.expireSent = new Map();       // sid -> last time the leader journaled _psExpire (retry after resendMs if the entry was lost)
+    this.noQuorumSeen = new Map();     // sid -> first time seen overdue while noQuorum() (rank stagger for 2 survivors)
+    this.startedAt = Date.now();
+    this.noQuorumGraceMs ??= 2 * (this.node ? this.node.electMs : 1000);
     this.expireGraceLedgers ??= 4; this.expireLagLedgers ??= 30;
     this.props = new Map();            // 'O'|'R':sid:bodyHex -> { op, sid, body, sigs: Map<from, sigBuf>, sentAt, relaying, tries, tx }
     this.fState = new Map();           // sid -> { sentAt, tries, relaying, tx }
@@ -139,6 +142,7 @@ export class PersistentCluster {
     } catch (e) { this.log('persistent journal save error', e.message); }
   }
   start() {
+    this.startedAt = Date.now();
     this.node.start(); this.clients.connect(this.id);
     this.saveTimer = setInterval(() => this.persist(), 500); this.saveTimer.unref && this.saveTimer.unref();
     this.feedTimer = setInterval(() => { try { this.feedTickets(); } catch (e) { this.log('persistent feed error', e.message); } }, 250); this.feedTimer.unref && this.feedTimer.unref();
@@ -310,14 +314,50 @@ export class PersistentCluster {
     } finally { p.relaying = false; }
   }
 
-  async _relayUnsignedF(plan) {
+  // t3043 Item 4 Fix 1: detect no-quorum state (1-2 survivors: leader in leaseHold, or no healthy leader with alive < quorum after boot grace)
+  noQuorum(now = Date.now()) {
+    if (!this.node) return false;
+    if (this.node.isLeader()) return this.node.leaseHold(now);
+    if (this.node.leaderHealthy(now)) return false;
+    if (this.noQuorumGraceMs > 0 && now - (this.startedAt || 0) < this.noQuorumGraceMs) return false;
+    const alive = this.node.ids.filter(i => !this.node.gone(i, now));
+    return alive.length < this.node.quorum;
+  }
+
+  // t3043 Item 4 Fix 1: permissionless unsigned OP='F' fallback when quorum < 3 (1-2 surviving nodes)
+  // Submits F directly for expired OPEN/CLOSED sessions past deadline + expireGraceLedgers without waiting for Raft quorum.
+  // Deterministic survivor rank stagger + fState idempotency/rate-limit prevent duplicate spam.
+  async fallbackExpiredF(L = this.ledgerView, now = Date.now()) {
+    if (this.observe || !this.relayer || !L || !L.sessions) return 0;
+    if (!this.noQuorum(now)) { this.noQuorumSeen.clear(); return 0; }
+    if (!this.ledgerHealthy(now)) return 0;
+    const alive = this.node.ids.filter(i => !this.node.gone(i, now)).sort((a, b) => a - b);
+    const rank = Math.max(0, alive.indexOf(this.id));
+    let n = 0;
+    for (const t of confirmedTickets(L)) {
+      if (t.status !== ST.OPEN && t.status !== ST.CLOSED) continue;
+      if (!this.isOverdue(t.deadline, L.ledger)) continue;
+      let first = this.noQuorumSeen.get(t.sid);
+      if (!first) { first = now; this.noQuorumSeen.set(t.sid, first); }
+      if (rank > 0 && now - first < rank * this.resendMs) continue;
+      const st = this.fState.get(t.sid);
+      if (st && (st.done || st.relaying || st.tries >= this.rMaxTries || now - st.sentAt < this.resendMs)) continue;
+      const existing = this.rt && this.rt.payouts ? this.rt.payouts.bySid.get(t.sid) : null;
+      if (existing) await this._relayUnsignedF(existing, { direct: false });
+      else await this._relayUnsignedF({ sid: t.sid, address: t.a, drops: t.drops ?? '0', rows: [] }, { direct: true });
+      n++;
+    }
+    return n;
+  }
+
+  async _relayUnsignedF(plan, { direct = false } = {}) {
     const sid = plan.sid;
     if (this.observe || !this.relayer) return;
     const poolAddress = this._poolAddr();
     if (!poolAddress) return;
     let st = this.fState.get(sid);
-    if (!st) { st = { sentAt: 0, tries: 0, relaying: false, tx: null }; this.fState.set(sid, st); }
-    if (st.relaying || Date.now() - st.sentAt < this.resendMs) return;
+    if (!st) { st = { sentAt: 0, tries: 0, relaying: false, done: false, tx: null }; this.fState.set(sid, st); }
+    if (st.done || st.relaying || st.tries >= this.rMaxTries || Date.now() - st.sentAt < this.resendMs) return;
     st.sentAt = Date.now(); st.relaying = true; st.tries++;
     try {
       const inv = buildOpInvoke({ relayer: this.relayer.address, poolAddress, op: 'F', sid, sigs: [], networkId: this.networkId });
@@ -325,12 +365,16 @@ export class PersistentCluster {
       try { signed = await this.relayer.prepare(inv); r = await this.relayer.submit(signed); }
       catch (e) { r = { submitted: false, refused: 'error: ' + e.message }; }
       st.tx = { hash: signed && signed.hash, ...r };
-      this.log('ps F invoke', sid, r.submitted ? 'submitted ' + r.engine_result : r.refused);
+      this.log(direct ? 'ps F invoke (no-quorum)' : 'ps F invoke', sid, r.submitted ? 'submitted ' + r.engine_result : r.refused);
+      const hasPlan = !direct && this.rt && this.rt.payouts && this.rt.payouts.bySid.has(sid);
       if (r.submitted && r.ok) {
-        this.rt.payouts.mark(sid, 'sent', { rTx: signed ? signed.hash : null, op: 'F' });
+        st.done = true;
+        if (hasPlan) this.rt.payouts.mark(sid, 'sent', { rTx: signed ? signed.hash : null, op: 'F' });
       } else if (st.tries >= this.rMaxTries) {
-        this.rt.payouts.mark(sid, 'failed', { rTx: signed ? signed.hash : null, op: 'F', error: r.refused || r.engine_result || 'f-submit-failed' });
-        this._emitPayout({ sid, address: plan.address, amount: Number(BigInt(plan.drops)) / 1e6, status: 'failed', tx: null, rTx: signed ? signed.hash : null, op: 'F' });
+        if (hasPlan) {
+          this.rt.payouts.mark(sid, 'failed', { rTx: signed ? signed.hash : null, op: 'F', error: r.refused || r.engine_result || 'f-submit-failed' });
+          this._emitPayout({ sid, address: plan.address, amount: Number(BigInt(plan.drops)) / 1e6, status: 'failed', tx: null, rTx: signed ? signed.hash : null, op: 'F' });
+        }
       }
     } finally { st.relaying = false; }
   }
@@ -375,6 +419,7 @@ export class PersistentCluster {
     if (L && Number.isInteger(L.ledger)) this.ledgerOkAt = Date.now();
     for (const t of confirmedTickets(L)) this.noteConfirmed(t);
     this.feedExpiries(L);
+    await this.fallbackExpiredF(L);
     const open = planOpens({ lastSid: L.lastSid, sessions: L.sessions, windowLedgers: this.windowLedgers });
     this.bankPlan = { ledger: L.ledger, lastSid: L.lastSid, salesSid: salesSession(L), open, at: new Date().toISOString() };
     if (open && this.isLeader() && !this.observe && this.relayer) {

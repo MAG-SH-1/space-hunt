@@ -22,7 +22,7 @@ import { addressOfId, addressOfPub } from './xahau.mjs';
 import { LinkWatch } from './link-watch.mjs';
 import { healthTlsBad } from './host-tls.mjs';   // t2836   // t2247 link-stability rule
 import { brandOf, extendPlan, extendVerdict, AcqBudget, HostPenalty, hostFilter, degradedState, pendingTarget, standbyVerdict } from './autonomy-policy.mjs';   // t2147 autonomy
-import { withoutPeer, cleanupPolicy, acqCap, CleanupState } from './selfheal-policy.mjs';   // t2380 self-healing step 1
+import { withoutPeer, cleanupPolicy, acqCap, CleanupState, healthRpcBad, rpcDoomPolicy } from './selfheal-policy.mjs';   // t2380 + t3040 Item 3
 export { acqCap, HARD_MAX_SPARE } from './selfheal-policy.mjs';   // t2250 tests import it from here
 const GOV = addressOfId(Buffer.from('77C6E707430AC26716121F50539634E4024FB457', 'hex')), GNS = '01EAF09326B4911554384121FF56FA8FECC215FDDE2EC35D9E59F2C53EC665A0';
 const sha512h = b => createHash('sha512').update(b).digest().subarray(0, 32);
@@ -63,7 +63,9 @@ export const OPS_DEFAULTS = { loopMs: 60_000, aheadS: 1500, cxpS: 900, lxpAheadS
   //   it clears only after repExitReads (3) counted OK checks in a row. Rep 0 or a failed read is UNKNOWN (counts neither way). tests set repHoldMs 0 / repExitReads 1 / repCheckGapMs 0 = the old rule.
   repHoldMs: 2 * 3600_000, repExitReads: 3, repCheckGapMs: 5 * 60_000,
   // t2852 zy extend watchdog: a lease still not extended with <= wdReplS (6 h) left starts its replacement (counted as doomed for A, still extendable); passive scans (rep / TLS / watchdog) on every node, at most every passiveMs
-  wdReplS: 6 * 3600, passiveMs: 60_000, tlsBlackoutFrom: '21:05', tlsBlackoutTo: '22:15',
+  wdReplS: 6 * 3600, extWatchdogS: 2 * 3600, passiveMs: 60_000, tlsBlackoutFrom: '21:05', tlsBlackoutTo: '22:15',
+  // t3040 Item 3: sustained broken Xahau RPC auto-quarantine/doom (n21-class) with hysteresis & minLive spare preservation
+  rpcDoom: true, rpcDoomChecks: 6, rpcDoomMs: 2 * 3600_000, rpcProbeMs: 5 * 60_000, rpcExitReads: 3, rpcCoordDropChecks: 2, rpcMaxLagLedgers: 100,
   // t2147 autonomy (option 1): renew EARLY and LONG (fill up to the hook's AHD, <= MXM/momMax moments) once prepaid-until < renewAtS;
   // first tecHOOK_REJECTED on an extend = dead lease -> replacement at once, from its own budget maxReplacePerDay (not maxAcquirePerDay);
   // one lease per host brand; burned hosts penalised (penaltyFile); a new node must answer /health within verifyMs or it is replaced.
@@ -247,7 +249,8 @@ export class LeaseOps {
   // t2843 zu: roster slots really LOST (from the ledger lease table, same on every node): slots (maxLeases = target + standby) minus live tokens (rows - doomed/dead/abandoned).
   //   Planned lease end, dead lease and dead node all show up here; the budget lost-slot path and the signer limit use it. hard cap = roster slots, never more.
   lostSlots(t = this.lastTable || [], dm = null) { const d = dm || this.doomedLids(), dead = t.filter(r => d.has(r.lid)).length; return Math.max(0, this.maxLeases() - (t.length - dead)); }
-  replHardCap() { return Math.max(1, Math.min(HARD_MAX_NODES + HARD_MAX_STANDBY, this.maxLeases(), Math.floor(Number(this.policy.replHardCap) || this.maxLeases()))); }
+  // t3043 Item 4 Fix 4: allow replHardCap burst up to 2 * maxLeases (18) when lostSlots > 0 (preserving normal cap when lostSlots === 0)
+  replHardCap(lost = 0) { const base = Math.max(1, Math.min(HARD_MAX_NODES + HARD_MAX_STANDBY, this.maxLeases())), burst = Number(lost) > 0 ? 2 * base : base, polCap = Number(this.policy.replHardCap); return Math.max(1, Math.min(burst, Number.isFinite(polCap) && polCap > 0 ? Math.floor(polCap) : burst)); }
   // a lease row that vanished from the table (host burned it after the planned end / lapse) = a lost slot for 24 h even if nobody was flagged dead
   trackLapses(t) { const ids = new Set((t || []).map(r => r.lid)), prev = this.prevLids; this.prevLids = ids; if (!prev) return; let ch = false;
     for (const l of prev) if (!ids.has(l)) { (this.lapseLog ||= []).push(Date.now()); ch = true; this.ev('lease row gone (lapsed / burned)', String(l).slice(0, 8)); }
@@ -284,6 +287,7 @@ export class LeaseOps {
   doomedLids(wd = true) { const out = new Set([...(this.repLow || new Map())].filter(([, e]) => this.repDoomedE(e)).map(([l]) => l));
     if (wd) for (const l of (this.wdLids || [])) out.add(l);   // t2852 zy: extend watchdog (replacement only; a signer still extends it: check('E') uses doomedLids(false))
     for (const [l, e] of (this.tlsLow || new Map())) if (e.armed) out.add(l);   // t2836: TLS-doomed
+    for (const [l, e] of (this.rpcLow || new Map())) if (e.armed) out.add(l);   // t3040 Item 3: sustained broken Xahau RPC doomed
     for (const l of this.abandoned()) out.add(l); for (const l of this.deadLids) out.add(l); return out; }
   // t2836 (captain 08:12 12.12 via Lexx «меняй три узла и добавь проверку сертификата в код»): a live peer whose player TLS is not browser-trusted
   //   (host cert files unreadable -> ephemeral self-signed; tls.why EACCES / missing / wrong host / expired, or a failed browser-equivalent verify) is
@@ -319,6 +323,7 @@ export class LeaseOps {
     if (slow && this.chain.hostRep) for (const r of t) { if (this.abandoned([r]).length) continue; let rep = null; try { rep = await this.chain.hostRep(r.host20); } catch {} if (rep !== null && rep !== undefined && rep !== 0) this.noteRep(r.lid, rep < (pol.mrp || 200)); }
     { const m = this.repLow; if (m) for (const l of [...m.keys()]) if (!t.some(r => r.lid === l)) m.delete(l); }
     try { await this.tlsScan(); } catch (e) { this.ev('tls scan error', e.message); }
+    try { await this.rpcScan(t); } catch (e) { this.ev('rpc scan error', e.message); }
     // extend watchdog (T-6h): ledger-only, same on every node. Still not extended with <= wdReplS left -> counts as doomed for the replacement path; un-armed again once the lease is extended (> wdReplS + 1 h).
     const w = (this.wdSet ||= new Set()), wl = Number(pol.wdReplS ?? 21600); if (slow && this.chain.prepaid && wl > 0 && pol.extend !== false && Number(pol.renewAtS) > 0) for (const r of t) { let hz = 0; try { hz = await this.chain.prepaid(r.lid); } catch {} if (!hz) continue;
       const left = hz - now; if (left > 0 && left <= wl && !w.has(r.lid) && !this.deadLids.has(r.lid)) { w.add(r.lid); this.ev('extend watchdog: lease has only ' + Math.round(left / 60) + ' min left and is not extended -> replacement may start (overlap slot, if the hook has a free row)', r.lid.slice(0, 8)); }
@@ -336,6 +341,57 @@ export class LeaseOps {
     return null; }
   overlapStatus() { const t = this.lastTable || [], tl = new Set([...(this.tlsLow || new Map())].filter(([, e]) => e.armed).map(([l]) => l)); return { max: 1, tokens: t.length, mxn: this.lastMxn ?? null, maxLeases: this.maxLeases(), rows: Number(this.policy.leaseRows || 7), spare: Number(this.policy.spare || 0), freeRow: this.lastMxn ? t.length < Math.min(this.lastMxn, Number(this.policy.leaseRows || 7)) : null, tlsDoomed: tl.size, watchdog: [...(this.wdLids || [])].map(l => l.slice(0, 8)) }; }
   tlsStatus() { return [...(this.tlsLow || new Map())].map(([l, e]) => ({ lid: l.slice(0, 8), node: e.id, host: e.host, why: e.why, reads: e.n, since: new Date(e.first).toISOString(), doomed: !!e.armed })); }
+  // t3040 Item 3: sustained broken-RPC peer detection (n21-class). Uses existing /health probe; transient glitches (n35) reset streak.
+  async rpcBadOf(p, refLedger = null) { const rp = rpcDoomPolicy(this.policy), c = (this.rpcCache ||= new Map()), e = c.get(p.id);
+    if (e && Date.now() - e.at < rp.probeMs) return e;
+    let h = null; try { h = this.probe ? await this.probe(p.host, p.port) : null; } catch {}
+    let v, led = null;
+    if (!h || String(h.pub || '').toUpperCase() !== String(p.pub || '').toUpperCase()) v = undefined;
+    else {
+      if (h.rpc && Number.isInteger(h.rpc.ledger)) led = h.rpc.ledger;
+      else if (h.api && h.api.hunt && Number.isInteger(h.api.hunt.ledger)) led = h.api.hunt.ledger;
+      v = healthRpcBad(h, { refLedger, maxLagLedgers: rp.maxLagLedgers });
+    }
+    const n = { v, led, at: Date.now() }; c.set(p.id, n); return n; }
+  async rpcScan(table = null) { const pol = this.policy, rp = rpcDoomPolicy(pol);
+    if (!pol.autoReplace || !rp.on || !this.probe || !this.chain.table || !this.chain.hostDomain) return;
+    if (this.live().length < (pol.aloneMin || 3)) return;   // alone / minority: never doom anyone
+    const m = (this.rpcLow ||= new Map()), t = table || await this.chain.table(), lids = new Set(t.map(r => r.lid));
+    for (const l of [...m.keys()]) if (!lids.has(l)) m.delete(l);   // lapsed / gone
+    const byHost = new Map((this.settings?.peers || []).map(p => [String(p.host || '').toLowerCase(), p]));
+    const rows = [];
+    for (const r of t) { const d = String(await this.domainOf(r.host20) || '').toLowerCase(), p = d ? byHost.get(d) : null; if (p) rows.push({ r, d, p }); }
+    // First pass: probe peers (respecting rpcProbeMs cache) and derive reference ledger from healthy answers
+    const reads = []; let refLedger = null;
+    for (const x of rows) { const rd = await this.rpcBadOf(x.p, null); reads.push({ ...x, rd }); if (Number.isInteger(rd.led) && (refLedger === null || rd.led > refLedger)) refLedger = rd.led; }
+    for (const { r, d, p, rd } of reads) {
+      let v = rd.v;
+      if (v === null && refLedger !== null && Number.isInteger(rd.led) && refLedger - rd.led > rp.maxLagLedgers) v = 'ledger lag ' + (refLedger - rd.led) + ' > ' + rp.maxLagLedgers;
+      if (v === undefined) continue;
+      if (!v) {
+        const e = m.get(r.lid); if (!e) continue;
+        if (!e.armed) { m.delete(r.lid); continue; }   // transient glitch -> reset streak immediately
+        if (rd.at !== e.okSeen) { e.ok = (e.ok || 0) + 1; e.okSeen = rd.at; }
+        if (e.ok >= rp.exitReads) { m.delete(r.lid); this.ev('RPC recovered on node ' + p.id + ' (' + d + '): lease no longer doomed, extends resume', r.lid.slice(0, 8)); }
+        continue;
+      }
+      const e = m.get(r.lid) || { first: Date.now(), n: 0, ok: 0, id: p.id, host: d, seen: 0 };
+      e.ok = 0; e.okSeen = 0;
+      if (rd.at !== e.seen) { e.n++; e.seen = rd.at; }
+      e.why = v; m.set(r.lid, e);
+      if (e.armed || e.n < rp.checks || Date.now() - e.first < rp.holdMs) continue;
+      const dmNow = this.doomedLids(false);
+      const busy = [...dmNow].find(l => l !== r.lid && lids.has(l));
+      if (busy) { if (e.waitNoted !== busy) { e.waitNoted = busy; this.ev('RPC-sick node ' + p.id + ' (' + d + ') waits: lease ' + busy.slice(0, 8) + ' is being replaced first (one at a time)'); } continue; }
+      const doomedInTable = [...dmNow].filter(l => lids.has(l)).length;
+      if (t.length - doomedInTable - 1 < rp.minLive) { if (!e.minNoted) { e.minNoted = true; this.ev('RPC-sick node ' + p.id + ' (' + d + ') not doomed: would drop healthy leases below minLive (' + rp.minLive + ')'); } continue; }
+      e.armed = true; e.armedAt = Date.now(); this.acqBackoff = 0;
+      this.ev('lease DOOMED (node ' + p.id + ' ' + d + ' sustained broken Xahau RPC: ' + v + '): no more extends, replaced on lapse/swap', r.lid.slice(0, 8));
+    } }
+  rpcBadNodes() { const rp = rpcDoomPolicy(this.policy), out = new Map();
+    for (const [, e] of (this.rpcLow || new Map())) if (e.armed || e.n >= rp.coordDropChecks) out.set(e.id, e.why || 'rpc unhealthy');
+    return out; }
+  rpcStatus() { return [...(this.rpcLow || new Map())].map(([l, e]) => ({ lid: l.slice(0, 8), node: e.id, host: e.host, why: e.why, reads: e.n, since: new Date(e.first).toISOString(), doomed: !!e.armed })); }
   // t2844 zv: a lease marked dead only because its NEW instance failed the (old) bring-up checks is re-checked: reply of the host -> instance -> /health standby + host cert on the user port.
   //   Alive + cert ok -> unmarkDead (host burn undone, extends resume) and the instance becomes a candidate again (S as usual). Bounded: every reviveEveryMs (10 min), reviveMax tries per lease,
   //   only 'new instance ...' / 'instance unreachable ...' dead reasons (never rejected extends / host refusals), only with >= 2 h prepaid left. State in /health selfheal.bringUp.
@@ -423,7 +479,8 @@ export class LeaseOps {
   async coordSeq() { const l = this.live(), ord = Array.isArray(this.policy.coordOrder) ? this.policy.coordOrder : [];
     let seq = [...ord.filter(id => l.includes(id)), ...l.filter(id => !ord.includes(id)).sort((a, b) => a - b)];
     const ro = await this.rosterCached(); if (ro && Array.isArray(ro.keys)) { const rk = new Set(ro.keys.map(k => String(k.pubHex).toUpperCase())), isR = id => rk.has(this.pubOf(id) || ''); seq = [...seq.filter(isR), ...seq.filter(id => !isR(id))]; }
-    { const bad = await this.doomedNodes(), s2 = seq.filter(id => !bad.has(id)); if (s2.length && s2.length < seq.length) { const k = [...bad.keys()].join(','); if (k !== this.doomNoted) { this.doomNoted = k; this.ev('payer order: dropping node(s) with a doomed own lease', [...bad].map(([i, w]) => i + ' (' + w + ')').join('; ')); } seq = s2; } }
+    { const bad = await this.doomedNodes(), rbad = this.rpcBadNodes(); for (const [id, w] of rbad) if (!bad.has(id)) bad.set(id, 'rpc: ' + w);
+      const s2 = seq.filter(id => !bad.has(id)); if (s2.length && s2.length < seq.length) { const k = [...bad.keys()].sort((a, b) => a - b).join(','); if (k !== this.doomNoted) { this.doomNoted = k; this.ev('payer order: dropping doomed / RPC-sick node(s)', [...bad].map(([i, w]) => i + ' (' + w + ')').join('; ')); } seq = s2; } }
     const min = Number(this.policy.coordMinDrops || 0);
     if (min > 0) { const f = [], all = []; for (const id of seq) { const v = await this.walletDrops(id); if (v !== null) all.push([id, v]); if (v !== null && v >= min) f.push(id); }
       if (f.length) return f;
@@ -436,21 +493,28 @@ export class LeaseOps {
   async extCoordId() { const f = await this.coordSeq(); const sh = await this.staleShift(); this.lastShift = sh; return f.length ? f[sh % f.length] : undefined; }
   // t2651 H4: overdue of the leases the extend loop WOULD extend (same exclusions, ledger/mesh only): not abandoned / no-extend, host rep >= MRP, its node
   // on my mesh (a dead peer's lease is deliberately not extended), and a lease first seen < 30 min ago with <= 2 h left (a fresh 1-moment A) is not 'overdue'. Every node reads the same ledger -> same shift. renewStaleS 0 = off.
-  async staleShift() { const S = Number(this.policy.renewStaleS ?? 5400); if (!(S > 0) || !(Number(this.policy.renewAtS) > 0) || this.policy.extend === false || !this.chain.table || !this.chain.prepaid) return 0;
+  async staleShift() { const S = Number(this.policy.renewStaleS ?? 5400), W = Number(this.policy.extWatchdogS ?? 7200);
+    if ((!(S > 0) && !(W > 0)) || !(Number(this.policy.renewAtS) > 0) || this.policy.extend === false || !this.chain.table || !this.chain.prepaid) { this.lastOverdue = []; return 0; }
     const c = this.staleCache; if (c && Date.now() - c.at < (this.policy.staleCacheMs ?? 60_000)) return c.v;
-    let v = 0; try { const now = await this.chain.now(), renew = Math.max(this.policy.renewAtS || 0, this.policy.aheadS || 0) || 43200, pol = this.policy; let worst = 0;
+    let v = 0; const overdue = []; try { const now = await this.chain.now(), renew = Math.max(this.policy.renewAtS || 0, this.policy.aheadS || 0) || 43200, pol = this.policy; let worst = 0;
       const live = new Set(this.live()), peerOfDom = new Map((this.settings?.peers || []).map(p => [String(p.host || '').toLowerCase(), p.id]));
       for (const r of await this.chain.table()) { if (this.abandoned([r]).length) continue;
-        if (this.doomedLids(false).has(r.lid)) continue;   // t2852 zy: a TLS / rep doomed lease is deliberately not extended: it must not rotate the renewer
+        if (this.doomedLids(false).has(r.lid)) continue;   // t2852 zy + t3040: TLS / rep / RPC-sick doomed leases are deliberately not extended
         if (pol.autoReplace && this.chain.hostRep) { const rep = await this.chain.hostRep(r.host20); if (rep !== null && rep !== undefined && rep < (pol.mrp || 200)) continue; }
         if (this.chain.hostDomain) { const d = String(await this.domainOf(r.host20) || '').toLowerCase(); if (d && peerOfDom.has(d) && !live.has(peerOfDom.get(d))) continue; }
         const hz = await this.chain.prepaid(r.lid); if (!hz) continue;
         const fs = (this.lidSeen ||= new Map()); if (!fs.has(r.lid)) fs.set(r.lid, { now, ms: Date.now() });   // first sight (ledger time); a NEW 1-moment lease is not 'overdue' for 30 min
         const seen = fs.get(r.lid); if (hz - now <= 7200 && Date.now() - seen.ms < 30 * 60_000 && seen.now > hz - renew) continue;
-        const over = now - (hz - Math.min(renew, Number(pol.staleBaseS ?? 43200))); if (over > worst) worst = over; }   // t2651: staleness counts from the 12 h mark, so a longer renew window (renewAtS 18 h) does not shift the renewer
-      v = Math.min(64, Math.floor(worst / S)); if (v > 0 && v !== (c && c.v)) this.ev('renewer stale: a live lease is ' + Math.round(worst / 60) + ' min past its renew slot -> extend renewer shift ' + v); }
+        const over = now - (hz - Math.min(renew, Number(pol.staleBaseS ?? 43200))); if (over > worst) worst = over;
+        if (W > 0 && over >= W) overdue.push({ lid: String(r.lid).slice(0, 8), leftH: Math.round((hz - now) / 36) / 100, overdueMin: Math.round(over / 60) }); }
+      let sv = S > 0 ? Math.floor(worst / S) : 0;
+      if (W > 0 && worst >= W && sv === 0) sv = Math.max(1, Math.floor(worst / W));   // t3040 Item 3: guaranteed >2 h overdue E takeover
+      v = Math.min(64, sv);
+      if (v > 0 && v !== (c && c.v)) this.ev('renewer stale: a live lease is ' + Math.round(worst / 60) + ' min past its renew slot -> extend renewer shift ' + v + (W > 0 && worst >= W ? ' (E-watchdog >2h takeover)' : '')); }
     catch { v = c ? c.v : 0; }
-    this.staleCache = { v, at: Date.now() }; return v; }
+    this.lastOverdue = overdue; this.staleCache = { v, at: Date.now() }; return v; }
+  extWatchdogStatus() { const W = Number(this.policy.extWatchdogS ?? 7200), overdue = this.lastOverdue || [], sh = this.lastShift || 0;
+    return { thresholdS: W, overdue, takeover: overdue.length > 0 && sh > 0, shift: sh, primary: (this.lastSeq && this.lastSeq[0]) ?? null, renewer: this.lastExtCoord ?? null }; }
   async isCoord(roster) { const l = this.live(); if (l.length < Math.max(1, roster.M) && !(this.degr && this.degr.degraded)) return false;   // t2147: degraded -> a lone node coordinates
     const c = await this.coordId(); if (c !== this.lastCoord) { if (this.lastCoord !== undefined) this.ev('coordinator now node', c, c === this.id ? '(me, paying)' : ''); this.lastCoord = c; }
     return c === this.id; }
@@ -517,14 +581,14 @@ export class LeaseOps {
       if (hpA.MXN && t.length >= hpA.MXN) return { why: 'hook MXN ' + hpA.MXN + ' reached (' + t.length + ' owned lease tokens; a dead one frees its row when it lapses)' };   // t2230
       if (this.caps) { const g = this.caps.maxLeasesGuard(t.length); if (!g.ok) return { why: g.why }; }   // t2570: restorerMaxLeases (lease token ceiling)
       let lostS = 0;   // t2843 zu: my own view of the lost roster slots (ledger table)
-      { const low = await this.lowRepLids(t), dm = new Set([...low, ...this.abandoned(t), ...[...this.deadLids].filter(l => t.some(r => r.lid === l))]); lostS = this.lostSlots(t, dm);   // t2250: my own view of doomed tokens
+      { const low = await this.lowRepLids(t), dm = new Set([...low, ...this.abandoned(t), ...[...this.doomedLids(false)].filter(l => t.some(r => r.lid === l))]); lostS = this.lostSlots(t, dm);   // t2250 + t3040: my own view of doomed tokens (rep + abandoned + dead + TLS + RPC-sick)
         const ac = acqCap({ tokens: t.length, doomed: this.standbyN() > 0 ? dm.size : 0, mxn: hpA.MXN, maxLeases: this.maxLeases(), spare: this.standbyN() > 0 ? pol.spare : 0, leaseRows: pol.leaseRows });
         if (t.length >= ac.cap) return { why: 'already at max nodes (' + ac.cap + ' lease tokens: ' + this.maxLeases() + ' live + ' + (ac.cap - this.maxLeases()) + ' swap seat(s))' };
         if (this.standbyN() > 0 && t.length - dm.size >= this.maxLeases()) return { why: 'enough healthy leases incl. standby (my view)' }; }
       if (!(this.standbyN() > 0)) { const low = await this.lowRepLids(t), healthy = t.length - [...low].length;
         if (!(await this.deadRosterPeers(await ch.roster())).length && !low.size) return { why: 'no dead roster node and no doomed lease to replace (my view)' };
         if (healthy >= Math.min(pol.target || 5, this.maxNodes())) return { why: 'enough healthy leases (my view)' }; }
-      if (!(this.acqTags || new Set()).has(b.host + ':' + b.lxp) && this.acqCount() >= (pol.maxAcquirePerDay || 2) + (pol.maxReplacePerDay || 0) + (lostS > 0 ? this.replHardCap() : 0)) return { why: 'acquire+replace limit per 24h reached (my view; lost slots ' + lostS + ', hard cap ' + this.replHardCap() + ')' };   // t2843 zu: a really lost slot lifts the daily limit up to the roster-slot hard cap
+      if (!(this.acqTags || new Set()).has(b.host + ':' + b.lxp) && this.acqCount() >= (pol.maxAcquirePerDay || 2) + (pol.maxReplacePerDay || 0) + (lostS > 0 ? this.replHardCap(lostS) : 0)) return { why: 'acquire+replace limit per 24h reached (my view; lost slots ' + lostS + ', hard cap ' + this.replHardCap(lostS) + ')' };   // t2843 zu + t3043 Item 4 Fix 4
       if (this.penalty.blocked(hexU(accountIdOf(b.host)))) return { why: 'host penalised (burned a lease early)' };
       if (ch.hostDomain) { const nb = brandOf(await ch.hostDomain(hexU(accountIdOf(b.host))));   // t2147: one lease per host brand
         if (nb) for (const r of t) if (brandOf(await ch.hostDomain(r.host20)) === nb) return { why: 'host brand already leased (' + nb + ')' }; }
@@ -671,7 +735,7 @@ export class LeaseOps {
   survNote(roster) { const off = this.policy.survivorMode === false, on = !off && this.survivorOk(roster), reason = off ? 'disabled' : !on ? null : (this.degr && this.degr.degraded) ? 'hook-degraded' : 'roster-shrunk';
     const p = this.surv; if (!p || p.on !== on || p.reason !== reason) this.surv = { on, since: Date.now(), reason }; }
   survivorStatus() { return this.surv ? { ...this.surv } : { on: false, since: null, reason: null }; }
-  selfhealStatus() { const cp = cleanupPolicy(this.policy); return { survivor: this.survivorStatus(), cleanup: cp.on, silenceH: cp.silenceMs / 3600_000, goneMin: cp.goneMs / 60_000, cooldownH: cp.cooldownMs / 3600_000, minLive: cp.minLive, lastSigned: this.cleanup.status(), spare: Number(this.policy.spare || 0), leaseRows: Number(this.policy.leaseRows || 7), tls: this.tlsStatus(), rosterSync: this.rsync || null, acqBudget: { grow: this.budget.count('grow'), repl: this.budget.count('repl'), signed: this.acqCount(), exempt: this.budget.count('exempt'), lost: this.lastLost ?? null, hardCap: this.replHardCap(), via: this.budgetVia || null, lapsed24h: this.lapsedRecent() }, aSkip: this.lastASkip || null, bringUp: this.bringUpStatus(), overlap: this.overlapStatus() }; }
+  selfhealStatus() { const cp = cleanupPolicy(this.policy); return { survivor: this.survivorStatus(), cleanup: cp.on, silenceH: cp.silenceMs / 3600_000, goneMin: cp.goneMs / 60_000, cooldownH: cp.cooldownMs / 3600_000, minLive: cp.minLive, lastSigned: this.cleanup.status(), spare: Number(this.policy.spare || 0), leaseRows: Number(this.policy.leaseRows || 7), tls: this.tlsStatus(), rpc: this.rpcStatus(), extWatchdog: this.extWatchdogStatus(), rosterSync: this.rsync || null, acqBudget: { grow: this.budget.count('grow'), repl: this.budget.count('repl'), signed: this.acqCount(), exempt: this.budget.count('exempt'), lost: this.lastLost ?? null, hardCap: this.replHardCap(this.lastLost || 0), via: this.budgetVia || null, lapsed24h: this.lapsedRecent() }, aSkip: this.lastASkip || null, bringUp: this.bringUpStatus(), overlap: this.overlapStatus() }; }
   pkey(kind, b) { if (kind === 'X') return 'X:' + b.t1; return kind + ':' + (b.lid || b.host || (b.cand && b.cand.pub) || (b.drop && b.drop.pub) || b.slot) + ':' + (b.hz ?? b.epoch ?? b.v ?? b.lxp); }
   async propose(kind, b, akind = null) {
     const roster = await this.chain.roster(), k = this.pkey(kind, b);
@@ -752,6 +816,7 @@ export class LeaseOps {
     if (p.kind === 'E') { let cur = null; try { cur = await this.chain.prepaid(b.lid); } catch {}
       if (cur !== null && cur !== b.hz) { this.ev('E not relayed: prepaid-until already moved on the ledger (extended by another renewer)', String(b.lid).slice(0, 8), b.hz, '->', cur); return { kind: 'E', k, skipped: 'already-extended' }; } }
     let signed, r; try { signed = await this.relayer.prepare({ ...inv, NetworkID: this.networkId || 21337 }); r = await this.relayer.submit(signed); } catch (e) { signed = null; r = { refused: 'relayer: ' + String(e.message || e).slice(0, 120) }; }
+    if (p.kind === 'E' && r.submitted && r.ok) { this.lastOverdue = (this.lastOverdue || []).filter(o => o.lid !== String(b.lid).slice(0, 8)); }
     if (bridgeBody) { if (r.submitted && r.ok) setTimeout(async () => { try { if ((await this.chain.prepaid(b.lid)) === b.hz) { publish(); this.done.delete(k); this.props.delete(k); } } catch { publish(); } }, this.policy.bridgeDelayMs || 90_000).unref?.(); else publish(); }
     this.ev('relayed', p.kind, k, sigs.length + '/' + p.M, r.submitted ? 'submitted ' + r.engine_result : r.refused);
     if (p.kind === 'E' && r.submitted && extendVerdict(r) === 'dead') {   // t2147: first reject = dead, no repeats
@@ -806,7 +871,10 @@ export class LeaseOps {
       const dest = addressOfPub(String(p.pub).toUpperCase()), last = st.paid[dest]; if (last && now - last < Number(pol.topUpEveryS ?? 7 * 86400) * 1000) continue;
       if (!(await this.leaseOk(p))) continue;
       let bal = null; try { bal = await this.chain.xahBalance(dest); } catch { continue; } if (bal === null || bal >= Number(pol.topUpBelowDrops ?? 1_500_000)) continue;
-      let amt = topUpAmount(pol, bal); amt = Math.min(amt, dayCap - spent, mine - need + ACTIVATE_DROPS, Math.round(NON_ROSTER_TOPUP_CAP_XAH * 1e6)); if (amt < ACTIVATE_DROPS) { this.ev('non-roster top-up skipped (daily XAH cap / payer spare)', 'node ' + p.id); return null; }   // at 2 XAH = the old rule (payer keeps coordMinDrops + spare - 2 XAH)
+      // t3043 Item 4 Fix 3: during mass-outage recovery (survivor mode or >=3 lost slots), activate non-roster wallets with 2 XAH so 1 survivor can fund up to 25 nodes within FND=35 XAH
+      const massOutage = this.survivorOk(roster) || (Array.isArray(this.lastTable) && this.lostSlots(this.lastTable) >= 3);
+      const nonRosterCapDrops = massOutage ? ACTIVATE_DROPS : Math.round(NON_ROSTER_TOPUP_CAP_XAH * 1e6);
+      let amt = topUpAmount(pol, bal); amt = Math.min(amt, dayCap - spent, mine - need + ACTIVATE_DROPS, nonRosterCapDrops); if (amt < ACTIVATE_DROPS) { this.ev('non-roster top-up skipped (daily XAH cap / payer spare)', 'node ' + p.id); return null; }   // at 2 XAH = the old rule (payer keeps coordMinDrops + spare - 2 XAH)
       amt = Math.floor(amt); st.paid[dest] = now; st.log.push(now); st.amt.push([now, amt]); this.saveTopUp();
       let r; try { r = await this.relayer.activate(dest, amt === ACTIVATE_DROPS ? undefined : String(amt)); } catch (e) { r = { refused: String(e.message || e).slice(0, 120) }; }
       if (!(r && r.submitted && r.ok)) { st.log.pop(); st.amt.pop(); st.paid[dest] = now - Number(pol.topUpEveryS ?? 7 * 86400) * 1000 + 3600_000; this.saveTopUp(); }   // failed: retry in 1 h, not counted
@@ -826,6 +894,7 @@ export class LeaseOps {
     try { await this.passiveScans(); } catch (e) { this.ev('passive scan error', e.message); }   // t2852 zy: rep / TLS / watchdog state on EVERY node (was: only the renewer / coordinator, so a renewer change or restart let a doomed lease through)
     const doMain = await this.isCoord(roster), doExt = await this.isExtCoord(roster); if (!doMain && !doExt) return [];
     try { await this.tlsScan(); } catch (e) { this.ev('tls scan error', e.message); }   // t2836
+    try { await this.rpcScan(); } catch (e) { this.ev('rpc scan error', e.message); }   // t3040 Item 3
     const now = await this.chain.now(), pol = this.policy, out = [], lxp = now + pol.lxpAheadS;
     // t2560 mini-B: a captain restore request (lease v5q 'Q''P') while the cluster is alive is cancelled by >= M node signatures (QOP C)
     if (doMain && pol.qCancel !== false && this.chain.qPending) { let qp = null; try { qp = await this.chain.qPending(); } catch (e) { this.ev('Q pending read failed', e.message); }
@@ -857,6 +926,7 @@ export class LeaseOps {
         if (low) { this.ev('not extending: host reputation ' + rep + ' < MRP, the hook would reject (fee saved)', r.lid.slice(0, 8)); continue; } }
       if (this.deadLids.has(r.lid)) continue;
       { const te = this.tlsLow && this.tlsLow.get(r.lid); if (te && te.armed) { if (te.extNoted !== r.lid) { te.extNoted = r.lid; this.ev('not extending: node ' + te.id + ' player TLS not browser-trusted (' + te.why + ')', r.lid.slice(0, 8)); } continue; } }   // t2836
+      { const re = this.rpcLow && this.rpcLow.get(r.lid); if (re && re.armed) { if (re.extNoted !== r.lid) { re.extNoted = r.lid; this.ev('not extending: node ' + re.id + ' sustained broken Xahau RPC (' + re.why + ')', r.lid.slice(0, 8)); } continue; } }   // t3040 Item 3
       if (this.pending && (() => { try { return hexU(accountIdOf(this.pending.host)) === r.host20; } catch { return false; } })()) { if (this.noExtNoted !== r.lid) { this.noExtNoted = r.lid; this.ev('not extending yet: host has not answered our acquire', r.lid.slice(0, 8)); } continue; }   // t2228b: an extend before evnAcquireSuccess got evnExtendError (16:22, 16:25 UTC): fee only
       { const eb = (this.extBack || new Map()).get(r.lid); if (eb && eb.until > Date.now()) { const hzNow = await this.chain.prepaid(r.lid); if (hzNow === eb.hz) { if (eb.noted !== eb.until) { eb.noted = eb.until; this.ev('not extending yet: hook refused the last E (' + eb.why + '), retry after ' + new Date(eb.until).toISOString(), r.lid.slice(0, 8)); } allHz.push({ lid: r.lid, hz: hzNow }); continue; } this.extBack.delete(r.lid); } }   // t2651 H3
       const hz = await this.chain.prepaid(r.lid), hp = await this.chain.hookParams();   // t2147: early + long renew
@@ -907,7 +977,7 @@ export class LeaseOps {
       const skip = [];
       if (!pol.acquire) skip.push('acquire disabled');
       if (!pol.autoReplace) skip.push('autoReplace off');
-      { const lost = this.lostSlots(tA), bv = this.budget.allowedFor(kind, { lost, hardCap: this.replHardCap() }); this.lastLost = lost; this.budgetVia = bv.via;   // t2843 zu: daily budget OR a really lost roster slot (hard cap = roster slots)
+      { const lost = this.lostSlots(tA), bv = this.budget.allowedFor(kind, { lost, hardCap: this.replHardCap(lost) }); this.lastLost = lost; this.budgetVia = bv.via;   // t2843 zu + t3043 Item 4 Fix 4
         if (!bv.ok) skip.push('budget.allowed false (' + kind + '): ' + bv.why); else if (bv.via === 'lost-slot') this.ev('A budget: ' + bv.why); this.nextExempt = false; }
       if (!this.pickHost) skip.push('pickHost not wired');
       if (!(this.secrets && this.secrets.has())) skip.push('secrets.has false');

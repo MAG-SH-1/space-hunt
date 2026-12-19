@@ -44,11 +44,17 @@ export class LeaseWatch {
         try { if (this.ops.extCoordId) { extra.extendRenewer = await this.ops.extCoordId(); extra.renewerShift = this.ops.lastShift || 0; } } catch {}
         try { if (this.ops.extBackoffStatus) extra.extBackoff = this.ops.extBackoffStatus(); } catch {}
         try { if (this.ops.doomedNodes) extra.doomedNodes = [...(await this.ops.doomedNodes())].map(([id, why]) => ({ id, why })); } catch {}
+        try { if (this.ops.extWatchdogStatus) extra.extWatchdog = this.ops.extWatchdogStatus(); } catch {}
+        try { if (this.ops.rpcStatus) extra.rpcDegraded = this.ops.rpcStatus(); } catch {}
         dead = [...(this.ops.deadLids || [])].map(l => String(l).slice(0, 8)); } } catch {}
       if (this.minDrops > 0 && coordDrops != null && coordDrops < this.minDrops) v.alerts.push('NO_FUNDED_COORD:' + coord);
       for (const w of wallets) if (w.low) v.alerts.push('WALLET_LOW:' + w.id);
       for (const b of (extra.extBackoff || [])) v.alerts.push('EXTEND_BACKOFF:' + b.lid);
       for (const d of (extra.doomedNodes || [])) v.alerts.push('NODE_LEASE_DOOMED:' + d.id);
+      const freshOverdue = new Set(v.leases.filter(l => l.overdue).map(l => l.lid));
+      if (extra.extWatchdog && Array.isArray(extra.extWatchdog.overdue)) extra.extWatchdog = { ...extra.extWatchdog, overdue: extra.extWatchdog.overdue.filter(o => freshOverdue.has(o.lid)) };
+      for (const o of ((extra.extWatchdog && extra.extWatchdog.overdue) || [])) v.alerts.push('EXTEND_WATCHDOG:' + o.lid);
+      for (const r of (extra.rpcDegraded || [])) if (r.doomed) v.alerts.push('NODE_RPC_DOOMED:' + r.node);
       if (wallets.length && wallets.every(w => w.low)) v.alerts.push('ALL_WALLETS_LOW');
       for (const l of v.leases) if (dead.includes(l.lid)) { l.markedDead = true; if (l.leftH != null) v.alerts.push('LEASE_MARKED_DEAD:' + l.lid); }
       const cur = new Set(v.alerts); for (const a of cur) if (!this.since.has(a)) this.since.set(a, new Date().toISOString()); for (const a of [...this.since.keys()]) if (!cur.has(a)) this.since.delete(a);

@@ -115,7 +115,7 @@ export class RosterAuto {
   //    allIds () -> settings ids, live () -> ids on my mesh, myHost (settings host of this node), idle () -> bool, busy () -> bool (in-flight
   //    lease-ops proposals), policy, log, clock () -> ms
   constructor(o) {
-    Object.assign(this, { log: () => {}, idle: () => true, busy: () => false, clock: () => Date.now(), networkId: 21337, live: () => [o.id], allIds: () => [o.id] }, o);
+    Object.assign(this, { log: () => {}, idle: () => true, busy: () => false, leaseHold: () => false, clock: () => Date.now(), networkId: 21337, live: () => [o.id], allIds: () => [o.id] }, o);
     this.pol = { ...RA_DEFAULTS, ...(o.policy || {}) }; this.pool20 = accountIdOf(this.pool); this.seen = new Map(); this.events = []; this.lastPlan = []; this.st = this.load();
   }
   load() { const f = this.pol.file; let s = null; if (f) try { s = JSON.parse(rdF(f, 'utf8')); } catch {} return { sub: [], back: {}, done: {}, inflight: null, ...(s || {}) }; }
@@ -153,7 +153,8 @@ export class RosterAuto {
       if (this.st.done[op.key]) continue;
       if (this.st.back[op.key] && this.st.back[op.key] > this.clock()) { out.push({ op: op.kind, skip: 'backoff after reject' }); continue; }
       const tr = await this.turn(op); if (!tr.go) { out.push({ op: op.kind, skip: tr.why }); continue; }
-      if (op.bump && !(this.idle() && !this.busy())) { out.push({ op: op.kind, skip: 'epoch bump deferred: session not idle or lease-ops proposal in flight' }); if (op.key !== this.deferNoted) { this.deferNoted = op.key; this.ev('roster-auto ' + op.kind + ' deferred to idle', op.why); } continue; }
+      const holdBypass = op.kind === 'D' && !!this.leaseHold();   // t3043 Item 4 Fix 2: frozen session under leaseHold must not block DEATH
+      if (op.bump && !((this.idle() || holdBypass) && !this.busy())) { out.push({ op: op.kind, skip: 'epoch bump deferred: session not idle or lease-ops proposal in flight' }); if (op.key !== this.deferNoted) { this.deferNoted = op.key; this.ev('roster-auto ' + op.kind + ' deferred to idle', op.why); } continue; }
       const fw = this.feeWhy(op.kind); if (fw) { out.push({ op: op.kind, skip: fw }); continue; }
       // dedupe: fresh ledger read right before the submit; the op must still be planned with the same key
       const s2 = await this.chain.snapshot(), again = (await planOps(s2, { pubHex: this.key.pubHex, myLid, pol: this.pol })).find(x => x.key === op.key);
