@@ -15,13 +15,19 @@ import { opDigest, signResult, verifySig, buildInvoke, buildOpInvoke } from './r
 import { opParams } from './ops-policy.mjs';
 import { settleFromTxs } from './payout-notice.mjs';
 
+export const PS_PROTOCOL_STAGE = 'shevr-persistent-v8';
+
 export class PersistentCluster {
   constructor({ id, ids, key, keyIndex = null, roster = [], quorum = 3, mesh, starmap, cfg = {}, leaders = null, payouts = null,
     tickets = null, relayer = null, pool = null, poolAddress = null, networkId = 21337, slotOf = null, observe = false,
     onPayout = null, fromSid = null, lookback = undefined, windowLedgers = PS_WINDOW_LEDGERS, resendMs = 15_000, settleMs = 500, rMaxTries = 6, confirmMaxTries = 12,
+    isEligiblePeer = null, isSelfEligible = null, ledgerMaxAgeMs = 60_000, protocolStage = PS_PROTOCOL_STAGE,
     timing = {}, dir = null, log = () => {} }) {
     Object.assign(this, { id, ids, key, keyIndex, roster, quorum, mesh, tickets, relayer, pool, poolAddress, networkId, observe,
-      onPayout, fromSid, lookback, windowLedgers, resendMs, settleMs, rMaxTries, confirmMaxTries, log, dir });
+      onPayout, fromSid, lookback, windowLedgers, resendMs, settleMs, rMaxTries, confirmMaxTries, ledgerMaxAgeMs, protocolStage, log, dir });
+    this._extEligiblePeer = typeof isEligiblePeer === 'function' ? isEligiblePeer : (() => true);
+    this._extSelfEligible = typeof isSelfEligible === 'function' ? isSelfEligible : (() => this._extEligiblePeer(this.id));
+    this.ledgerOkAt = 0; this.ledgerFailCount = 0;
     this.scanCache = newScanCache(); this.syncInFlight = false; this.syncSkipped = 0;
     this.slotOf = slotOf || (peerId => { const r = (this.roster || []).find(x => x.keyIndex === peerId); return r ? r.keyIndex : peerId; });
     this.confirmedTickets = new Map();   // sid -> { a, drops } confirmed on this node's own ledger view
@@ -34,7 +40,13 @@ export class PersistentCluster {
     this.net = net;
     this.clients = new LiveClients();
     this.hunt = { sid: PS_CHANNEL, playerKeys: this.engine.players, seats: [], cap: 0 };
-    this.node = new ClusterNode({ id, ids, key, keyIndex, roster, quorum, net, hunt: this.hunt, engine: this.engine, clients: this.clients, ...timing });
+    this.node = new ClusterNode({
+      id, ids, key, keyIndex, roster, quorum, net, hunt: this.hunt, engine: this.engine, clients: this.clients,
+      protocolStage: this.protocolStage,
+      isSelfEligible: () => this.selfEligible(),
+      isEligiblePeer: peerId => this.peerEligible(peerId),
+      ...timing
+    });
     this.queuedTickets = new Map();
     this.props = new Map();            // 'O'|'R':sid:bodyHex -> { op, sid, body, sigs: Map<from, sigBuf>, sentAt, relaying, tries, tx }
     this.fState = new Map();           // sid -> { sentAt, tries, relaying, tx }
@@ -306,11 +318,31 @@ export class PersistentCluster {
     if (!this.tickets) return null;
     if (this.syncInFlight) { this.syncSkipped++; return null; }   // never overlap scans
     this.syncInFlight = true;
-    try { return await this._syncLedgerOnce(); } finally { this.syncInFlight = false; }
+    try {
+      const res = await this._syncLedgerOnce();
+      this.ledgerFailCount = 0;
+      return res;
+    } catch (e) {
+      this.ledgerFailCount++;
+      throw e;
+    } finally { this.syncInFlight = false; }
+  }
+  ledgerHealthy(now = Date.now()) {
+    if (!this.tickets) return true;
+    if (this.ledgerOkAt === 0) return this.ledgerFailCount === 0;
+    return !!(this.ledgerView && Number.isInteger(this.ledgerView.ledger) && (now - this.ledgerOkAt) <= this.ledgerMaxAgeMs);
+  }
+  selfEligible() {
+    try { return this._extSelfEligible() === true && this.ledgerHealthy(); } catch { return false; }
+  }
+  peerEligible(peerId) {
+    if (peerId === this.id) return this.selfEligible();
+    try { return this._extEligiblePeer(peerId) === true; } catch { return false; }
   }
   async _syncLedgerOnce() {
     const L = await scanLedger(this.tickets, { fromSid: this.fromSid, lookback: this.lookback, cache: this.scanCache });
     this.ledgerView = L;
+    if (L && Number.isInteger(L.ledger)) this.ledgerOkAt = Date.now();
     for (const t of confirmedTickets(L)) this.noteConfirmed(t);
     const open = planOpens({ lastSid: L.lastSid, sessions: L.sessions, windowLedgers: this.windowLedgers });
     this.bankPlan = { ledger: L.ledger, lastSid: L.lastSid, salesSid: salesSession(L), open, at: new Date().toISOString() };
@@ -380,5 +412,5 @@ export class PersistentCluster {
     } finally { this.settling = false; }
   }
 
-  status() { return { leader: this.node.leaderId, role: this.node.role, seq: this.node.journal.length, commit: this.node.commitSeq, tick: this.node.world.tick, hash: this.engine.hash(this.node.world), players: this.rt.sector.activeShips().length, pendingPayouts: this.rt.payouts.pending().length }; }
+  status() { return { leader: this.node.leaderId, role: this.node.role, eligible: this.selfEligible(), stage: this.protocolStage, seq: this.node.jLen(), commit: this.node.commitSeq, tick: this.node.world.tick, hash: this.engine.hash(this.node.world), players: this.rt.sector.activeShips().length, pendingPayouts: this.rt.payouts.pending().length }; }
 }

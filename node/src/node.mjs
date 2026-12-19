@@ -42,14 +42,30 @@ export class ClusterNode {
     this.acked = new Map(); this.commitSeq = 0; this.onCommit = null;
     this.net.join(this.id, (from, m) => this.onMsg(from, m));
     // t2360b: succession = preferred leader order (default ascending ids = the old lowest-alive rule; phase 4 sets it from RTT scores)
-    this.rt = { prevotes: 0, preRefused: 0, campaigns: 0, wins: 0, voteRefused: 0, linkDown: 0, rollbacks: 0, lastLostAt: null, lastWinMs: null };
+    this.isEligiblePeer = typeof o.isEligiblePeer === 'function' ? o.isEligiblePeer : (() => true);
+    this.isSelfEligible = typeof o.isSelfEligible === 'function' ? o.isSelfEligible : (() => this.isEligiblePeer(this.id));
+    this.protocolStage = o.protocolStage ?? null;
+    this.peerSeq = new Map();
+    this.rt = { prevotes: 0, preRefused: 0, campaigns: 0, wins: 0, voteRefused: 0, linkDown: 0, rollbacks: 0, ineligibleIgnored: 0, lastLostAt: null, lastWinMs: null };
     this.suspect = new Map();
     this.offLink = this.net.onLink ? this.net.onLink((id, up) => this.onLink(id, up)) : null;
   }
+  peerEligible(id) {
+    if (this.faulty.has(id)) return false;
+    try { return this.isEligiblePeer(id) === true; } catch { return false; }
+  }
+  selfEligible() {
+    if (this.faulty.has(this.id)) return false;
+    try { return this.isSelfEligible() === true; } catch { return false; }
+  }
+  stageOk(m) { return this.protocolStage == null || (!!m && m.stage === this.protocolStage); }
+  validLeaderMsg(from, m) { return this.peerEligible(from) && this.stageOk(m); }
+  stageField() { return this.protocolStage != null ? { stage: this.protocolStage } : {}; }
+  stopLeaderTimers() { clearInterval(this.tickTimer); clearTimeout(this.resumeTimer); }
   succ() { const s = Array.isArray(this.succession) ? this.succession.filter(i => this.ids.includes(i)) : []; return [...s, ...this.ids.filter(i => !s.includes(i)).sort((a, b) => a - b)]; }
   gone(i, now = Date.now()) { return i !== this.id && (this.faulty.has(i) || this.suspect.has(i) || now - (this.lastSeen.get(i) || 0) >= this.electMs); }
-  leaderHealthy(now = Date.now()) {   // as a voter: do I still hear the current leader (recently, link up)?
-    const L = this.leaderId; if (L === null || this.faulty.has(L)) return false; if (L === this.id) return this.isLeader();
+  leaderHealthy(now = Date.now()) {   // as a voter: do I still hear the current eligible leader (recently, link up)?
+    const L = this.leaderId; if (L === null || !this.peerEligible(L)) return false; if (L === this.id) return this.isLeader() && this.selfEligible();
     return !this.suspect.has(L) && now - (this.lastSeen.get(L) || 0) < this.electMs / 2;
   }
   standbyId(now = Date.now()) { const L = this.isLeader() ? this.id : this.leaderId; return this.succ().find(i => i !== L && !this.gone(i, now)) ?? null; }
@@ -90,7 +106,9 @@ export class ClusterNode {
     this.world.paused = paused; this.commitSeq = Math.min(this.commitSeq, n); return true;
   }
   heartbeat() {
-    if (this.stopped) return; this.net.broadcast(this.id, { t: 'hb', term: this.term, role: this.role, seq: this.journal.length, tick: this.world.tick, commit: this.commitSeq });
+    if (this.stopped) return;
+    if (this.isLeader() && !this.selfEligible()) { this.stepDown('ineligible'); return; }
+    this.net.broadcast(this.id, { t: 'hb', ...this.stageField(), term: this.term, role: this.role, seq: this.jLen(), tick: this.world.tick, commit: this.commitSeq });
     if (this.invoke && this.isLeader() && this.invMsg && (this.invN = (this.invN || 0) + 1) % 40 === 0) this.net.broadcast(this.id, this.invMsg);   // t2641 audit #1: re-offer the signed R sigs (late / restarted followers), every ~10 s
     // lossy links / leader change after the end: keep offering our result signature to the current leader until it has an Invoke
     if (this.finished && this.mySig && this.leaderId !== null && this.leaderId !== this.id && !this.faulty.has(this.leaderId) && !this.sigAcked) this.net.send(this.id, this.leaderId, this.mySig);
@@ -98,12 +116,13 @@ export class ClusterNode {
 
   // ---------------- leader ----------------
   becomeLeader(term) {
+    if (!this.selfEligible()) { this.log('refuse becomeLeader: ineligible'); return; }
     const prev = this.lastLeader ?? null;
     this.role = 'leader'; this.term = term; this.leaderId = this.id; this.lastLeader = this.id; this.acked = new Map();
     this.ackAt = new Map(); this.leaseFrom = Date.now(); this.leaseLostAt = null;   // t2641 hole 5: lease clock starts at the takeover
     this.batch = { fromTick: this.world.tick, ticks: [] };
-    this.log('leader', term, 'from tick', this.world.tick, 'seq', this.journal.length);
-    this.net.broadcast(this.id, { t: 'leader', term, seq: this.journal.length });
+    this.log('leader', term, 'from tick', this.world.tick, 'seq', this.jLen());
+    this.net.broadcast(this.id, { t: 'leader', ...this.stageField(), term, seq: this.jLen() });
     if (this.finished && this.mySig) this.onSig(this.id, this.mySig);   // t2641 audit #6: a node that becomes leader AFTER its own finish() keeps its own result signature (was lost: only followers' sigs counted -> exactly M signers => no R). Not state, not journal: hash-neutral
     if (this.signals && prev !== null && prev !== this.id) this.signals.emit(this, 'LEADER_CHANGE', { from: prev, to: this.id, term });
     // players reconnect to the new leader; the world stays paused until then (nothing moves, timer stopped)
@@ -119,6 +138,7 @@ export class ClusterNode {
   }
   leaderTick() {
     if (this.stopped || !this.isLeader() || this.world.paused) return;
+    if (!this.selfEligible()) { this.stepDown('ineligible'); return; }
     if (this.leaseHold()) return;   // t2641 hole 5: no quorum -> no tick (hunt time stops, nothing journaled)
     if (this.world.tick >= this.world.endTick) { this.flushBatch(); clearInterval(this.tickTimer); this.finish(); return; }
     const inputs = this.clients ? this.clients.take(this.id, this.world.tick) : [];
@@ -145,7 +165,7 @@ export class ClusterNode {
     if (!this.batch.ticks.length) return;
     const e = { seq: this.jLen() + 1, term: this.term, fromTick: this.batch.fromTick, ticks: this.batch.ticks, hash: this.engine.hash(this.world) };
     this.journal.push(e); this.batch = { fromTick: this.world.tick, ticks: [] };
-    this.net.broadcast(this.id, { t: 'entry', term: this.term, e, commit: this.commitSeq });
+    this.net.broadcast(this.id, { t: 'entry', ...this.stageField(), term: this.term, e, commit: this.commitSeq });
     this.onEntry && this.onEntry(e);   // leader-local hook (gateway buffers this entry's events)
     this.advanceCommit();
   }
@@ -200,61 +220,69 @@ export class ClusterNode {
     if (!this.isLeader() || this.finished || this.stopped) return false;
     this.flushBatch(); clearInterval(this.tickTimer); clearTimeout(this.resumeTimer);
     this.role = 'follower'; this.leaderId = null; this.world.paused = true; this.stepDownUntil = Date.now() + 3 * this.electMs; this.rt.lastLostAt = Date.now();
-    this.rt.stepDowns = (this.rt.stepDowns || 0) + 1; this.log('step down', why, 'term', this.term, 'seq', this.journal.length);
-    this.net.broadcast(this.id, { t: 'stepdown', term: this.term, seq: this.journal.length });
+    this.rt.stepDowns = (this.rt.stepDowns || 0) + 1; this.log('step down', why, 'term', this.term, 'seq', this.jLen());
+    this.net.broadcast(this.id, { t: 'stepdown', ...this.stageField(), term: this.term, seq: this.jLen() });
     return true;
   }
   // ---------------- election ----------------
   watchdog() {
     if (this.stopped) return;
     const now = Date.now();
-    const leaderOk = this.isLeader() || (this.leaderId !== null && !this.faulty.has(this.leaderId) && now - (this.lastSeen.get(this.leaderId) || 0) < this.electMs);
+    if (this.isLeader() && !this.selfEligible()) { this.stepDown('ineligible'); return; }
+    const leaderOk = (this.isLeader() && this.selfEligible()) || (this.leaderId !== null && this.peerEligible(this.leaderId) && now - (this.lastSeen.get(this.leaderId) || 0) < this.electMs);
     if (leaderOk || this.finished) return;
     if (!this.world.paused) { this.world.paused = true; this.log('pause at tick', this.world.tick); }
     if (this.leaderId !== null) { this.log('leader lost', this.leaderId); this.rt.lastLostAt = now; this.leaderId = null; }
+    if (!this.selfEligible()) return;   // ineligible node never campaigns
     const alive = this.ids.filter(i => !this.gone(i, now));   // t2360b: a suspected (link closed) node is not alive
-    // t2656: a leader that stepped down (not publicOk) does not campaign again for 3 x electMs; with stuckFallback (lead publicOnly) a
-    //   leaderless cluster where nobody thinks it is first (divergent publicOk views) lets the first TWO alive in its order try after 4 x electMs
-    const order = this.succ().filter(i => alive.includes(i) && !(i === this.id && this.stepDownUntil && now < this.stepDownUntil));
+    // Eligible peers only; prefer highest known journal seq (tie-break: succession / lowest id) so active seats resume without loss
+    const baseOrder = this.succ().filter(i => alive.includes(i) && this.peerEligible(i) && !(i === this.id && this.stepDownUntil && now < this.stepDownUntil));
+    const seqOf = i => i === this.id ? this.jLen() : (this.peerSeq.get(i) ?? 0);
+    const rank = new Map(baseOrder.map((id, idx) => [id, idx]));
+    const order = [...baseOrder].sort((a, b) => (seqOf(b) - seqOf(a)) || ((rank.get(a) ?? 0) - (rank.get(b) ?? 0)));
     const lostFor = this.rt.lastLostAt ? now - this.rt.lastLostAt : 0, stuck = this.stuckFallback === true && lostFor > 4 * this.electMs;
-    const asc = [...order].sort((x, y) => x - y), cand = stuck && asc.length ? asc[(Math.floor(lostFor / (4 * this.electMs)) - 1) % asc.length] : order[0];   // round-robin by ascending id, one slot per 4 x electMs
+    const asc = [...baseOrder].sort((x, y) => x - y), cand = stuck && asc.length ? asc[(Math.floor(lostFor / (4 * this.electMs)) - 1) % asc.length] : order[0];
     if (alive.length < this.quorum) { this.signals && cand === this.id && this.signals.emit({ id: this.id, isLeader: () => true }, 'QUORUM_LOST', { alive: alive.length }); return; }
     if (cand !== this.id) return;
     if (this.campaignAt && now - this.campaignAt < Math.max(2 * this.hbMs, 400)) return;
     // t2360b pre-vote: no term change until >= quorum-1 others also lost the leader (a stalled node or one bad link can't depose a healthy leader)
     if (this.preAt && now - this.preAt < Math.max(this.hbMs, 200)) return;
     this.preAt = now; this.preTerm = this.term + 1; this.preVotes = new Set([this.id]); this.rt.prevotes++;
-    this.net.broadcast(this.id, { t: 'pre?', term: this.preTerm, seq: this.journal.length });
+    this.net.broadcast(this.id, { t: 'pre?', ...this.stageField(), term: this.preTerm, seq: this.jLen() });
   }
   onPreReq(from, m) {
-    const ok = !this.isLeader() && Number.isInteger(m.term) && m.term > this.term && !this.leaderHealthy() && !this.faulty.has(from) && !(this.faulty.has(this.id));
-    if (!ok) this.rt.preRefused++;
-    this.net.send(this.id, from, { t: 'pre', term: m.term, granted: ok });
+    const seqOk = !Number.isInteger(m.seq) || m.seq >= this.jLen();
+    const ok = !this.isLeader() && Number.isInteger(m.term) && m.term > this.term && !this.leaderHealthy() && this.validLeaderMsg(from, m) && seqOk && !this.faulty.has(this.id);
+    if (!ok) { this.rt.preRefused++; if (!this.validLeaderMsg(from, m)) this.rt.ineligibleIgnored++; }
+    this.net.send(this.id, from, { t: 'pre', ...this.stageField(), term: m.term, granted: ok });
   }
   onPre(from, m) {
-    if (!m.granted || !this.preVotes || m.term !== this.preTerm || m.term !== this.term + 1 || this.isLeader() || this.faulty.has(from)) return;
+    if (!m.granted || !this.preVotes || m.term !== this.preTerm || m.term !== this.term + 1 || this.isLeader() || !this.selfEligible() || this.faulty.has(from) || !this.stageOk(m)) return;
     this.preVotes.add(from); if (this.preVotes.size >= this.quorum) { this.preVotes = null; this.campaign(); }
   }
   campaign() {
+    if (!this.selfEligible()) return;
     const now = Date.now(); this.campaignAt = now; this.rt.campaigns++;
     const term = this.term + 1; this.term = term; this.votedFor[term] = this.id;
     this.votes = new Set([this.id]); this.campaignTerm = term;
-    this.log('campaign term', term, 'seq', this.journal.length);
-    this.net.broadcast(this.id, { t: 'vote?', term, seq: this.journal.length, faulty: [...this.faulty] });
+    this.log('campaign term', term, 'seq', this.jLen());
+    this.net.broadcast(this.id, { t: 'vote?', ...this.stageField(), term, seq: this.jLen(), faulty: [...this.faulty] });
   }
   lowestAlive(alive) { return Math.min(...alive) === this.id; }
   onVoteReq(from, m) {
-    if (m.term <= this.term && this.votedFor[m.term] !== from) return this.net.send(this.id, from, { t: 'vote', term: m.term, granted: false });
+    if (!this.validLeaderMsg(from, m)) { this.rt.ineligibleIgnored++; this.rt.voteRefused++; return this.net.send(this.id, from, { t: 'vote', ...this.stageField(), term: m.term, granted: false }); }
+    if (Number.isInteger(m.seq) && m.seq < this.jLen()) { this.rt.voteRefused++; return this.net.send(this.id, from, { t: 'vote', ...this.stageField(), term: m.term, granted: false }); }
+    if (m.term <= this.term && this.votedFor[m.term] !== from) return this.net.send(this.id, from, { t: 'vote', ...this.stageField(), term: m.term, granted: false });
     if ((m.faulty || []).includes(this.id)) return;   // the cluster has excluded me: I take no part in the election
-    if (this.isLeader() && !this.faulty.has(this.id)) return;   // a healthy leader does not step down for a partitioned node
-    if (this.leaderHealthy() && this.leaderId !== from) { this.rt.voteRefused++; return this.net.send(this.id, from, { t: 'vote', term: m.term, granted: false }); }   // t2360b: I still hear the leader
+    if (this.isLeader() && this.selfEligible()) return;   // a healthy eligible leader does not step down for a partitioned node
+    if (this.leaderHealthy() && this.leaderId !== from) { this.rt.voteRefused++; return this.net.send(this.id, from, { t: 'vote', ...this.stageField(), term: m.term, granted: false }); }   // t2360b: I still hear the leader
     this.term = Math.max(this.term, m.term); this.votedFor[m.term] = from;
     for (const f of m.faulty || []) this.faulty.add(f);
     const missing = this.jSlice(m.seq, 64);   // bounded handover (no multi-MB flood)
-    this.net.send(this.id, from, { t: 'vote', term: m.term, granted: true, missing });
+    this.net.send(this.id, from, { t: 'vote', ...this.stageField(), term: m.term, granted: true, missing });
   }
   onVote(from, m) {
-    if (this.campaignTerm !== m.term || this.isLeader() || !m.granted || this.faulty.has(from)) return;
+    if (this.campaignTerm !== m.term || this.isLeader() || !this.selfEligible() || !m.granted || this.faulty.has(from) || !this.stageOk(m)) return;
     for (const e of m.missing || []) { if (e.seq === this.jLen() + 1) { const r = this.apply(e, from); if (r !== 'ok') this.log('handover entry rejected', r); } }
     this.votes.add(from);
     if (this.votes.size >= this.quorum) { this.rt.wins++; this.becomeLeader(m.term); }
@@ -268,12 +296,36 @@ export class ClusterNode {
       case 'pre?': this.onPreReq(from, m); break;
       case 'pre': this.onPre(from, m); break;
       case 'ack': this.onAck(from, m); break;
-      case 'hb': if (m.role === 'leader' && m.term >= this.term && !this.faulty.has(from)) { this.ack(from); if (Number.isInteger(m.commit) && !this.isLeader() && this.journal.length && (this.journal[this.journal.length - 1].term | 0) === (m.term | 0)) this.commitSeq = Math.max(this.commitSeq, Math.min(m.commit, this.journal.length)); if (this.leaderId !== from) this.log('follow', from, 'term', m.term); this.leaderId = from; this.lastLeader = from; this.term = m.term; if (this.isLeader() && from !== this.id) this.role = 'follower'; if (from === this.leaderId && m.seq > this.journal.length) this.syncReq(from); } break;   // lost tail entry: catch up from the heartbeat
-      case 'leader': if (m.term >= this.term && !this.faulty.has(from)) { this.term = m.term; this.leaderId = from; this.role = from === this.id ? 'leader' : 'follower'; this.campaignTerm = null;
-        if (from !== this.id && Number.isInteger(m.seq) && m.seq >= 0 && m.seq < this.journal.length && this.journal[m.seq].term < m.term) this.truncateTo(m.seq, 'new leader seq ' + m.seq); } break;   // t2360: our tail beyond the new leader's journal is an orphan
+      case 'hb': {
+        if (this.stageOk(m) && this.peerEligible(from) && Number.isInteger(m.seq)) this.peerSeq.set(from, m.seq);
+        if (m.role !== 'leader') break;
+        if (!this.validLeaderMsg(from, m)) { this.rt.ineligibleIgnored++; break; }
+        if (m.term < this.term) break;
+        this.ack(from);
+        const jlen = this.jLen();
+        if (Number.isInteger(m.commit) && !this.isLeader() && this.journal.length && (this.journal[this.journal.length - 1].term | 0) === (m.term | 0)) this.commitSeq = Math.max(this.commitSeq, Math.min(m.commit, jlen));
+        if (this.leaderId !== from) this.log('follow', from, 'term', m.term);
+        this.leaderId = from; this.lastLeader = from; this.term = m.term;
+        if (this.isLeader() && from !== this.id) { this.stopLeaderTimers(); this.role = 'follower'; }
+        if (from === this.leaderId && Number.isInteger(m.seq) && m.seq > jlen) this.syncReq(from);
+        break;
+      }
+      case 'leader': {
+        if (!this.validLeaderMsg(from, m)) { this.rt.ineligibleIgnored++; break; }
+        if (m.term < this.term) break;
+        this.term = m.term; this.leaderId = from;
+        if (from !== this.id && this.isLeader()) this.stopLeaderTimers();
+        this.role = from === this.id ? 'leader' : 'follower'; this.campaignTerm = null;
+        if (from !== this.id && Number.isInteger(m.seq) && m.seq >= this.journalBase && m.seq < this.jLen()) {
+          const nextE = this.jAt(m.seq + 1);
+          if (nextE && nextE.term < m.term) this.truncateTo(m.seq, 'new leader seq ' + m.seq);
+        }
+        break;
+      }
       case 'entry': {
-        if (this.faulty.has(from) || m.term < this.term) return;
-        if (this.isLeader() && from !== this.id) { this.log('step down: entry from leader', from, 'term', m.term); this.role = 'follower'; }   // t2360a3: two leaders in one term deadlocked the hunt
+        if (!this.validLeaderMsg(from, m)) { this.rt.ineligibleIgnored++; return; }
+        if (m.term < this.term) return;
+        if (this.isLeader() && from !== this.id) { this.log('step down: entry from leader', from, 'term', m.term); this.stopLeaderTimers(); this.role = 'follower'; }   // t2360a3: two leaders in one term deadlocked the hunt
         this.leaderId = from; this.lastLeader = from; this.term = m.term;
         { const e = m.e, mine = e && Number.isInteger(e.seq) && e.seq >= 1 ? this.jAt(e.seq) : null;   // t2360: an entry we already hold at this seq
           if (mine && mine.hash === e.hash && mine.fromTick === e.fromTick) { this.ack(from); break; }       // duplicate (sync overlap): skip
@@ -292,7 +344,7 @@ export class ClusterNode {
         const atE = at > 0 ? this.jAt(at) : null;
         if (at > this.journalBase && (at > jlen || (m.hash && atE && atE.hash !== m.hash))) at = Math.max(this.journalBase, Math.min(at, jlen) - 16);   // t2360: follower's tail differs -> step back 16 entries
         const SYNC_CHUNK = 64;   // bounded chunk per sync? request (never flood multi-MB synchronously)
-        for (const e of this.jSlice(at, SYNC_CHUNK)) this.net.send(this.id, from, { t: 'entry', term: this.term, e }); break; }
+        for (const e of this.jSlice(at, SYNC_CHUNK)) this.net.send(this.id, from, { t: 'entry', ...this.stageField(), term: this.term, e }); break; }
       case 'fault': if (!this.faulty.has(m.who)) { this.faulty.add(m.who); if (this.leaderId === m.who) { this.leaderId = null; this.world.paused = true; } } break;
       case 'stepdown': if (from === this.leaderId && from !== this.id && !this.faulty.has(from)) { this.leaderId = null; this.world.paused = true; this.rt.lastLostAt = Date.now(); this.log('leader stepped down', from); this.watchdog(); } break;   // t2656
       case 'vote?': this.onVoteReq(from, m); break;

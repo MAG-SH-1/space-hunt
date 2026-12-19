@@ -151,9 +151,14 @@ export class SessionManager {
   eligible(i) { return !this.L().publicOnly || this.LV().ok(i); }
   leadOrder() { return leadOrder(this.ids || [this.id, ...this.net.connected()], i => this.eligible(i)); }
   presentCount(sid) { const m = (this.pres ||= new Map()).get(sid); if (!m) return 0; const t = Date.now(); let n = 0; for (const r of m.values()) if (t - r.at <= presFresh(this.L())) n++; return n; }   // t2758: fresh > 2 gossip cycles (was == gossipMs)
-  gossip() {   // t2656: publicOk + live player sockets per sid, every gossipMs (cheap: a few bytes per node)
+  ledgerHealthy(maxAgeMs = 60_000) {
+    if (!this.tickets) return true;
+    return !!(this.view && Number.isInteger(this.view.ledger) && Number.isFinite(this.viewAt) && (Date.now() - this.viewAt) <= maxAgeMs);
+  }
+  gossip() {   // t2656: publicOk (+ ledgerHealthy in persistentMode) + live player sockets per sid, every gossipMs
     const t = Date.now(); if (this.gossipAt && t - this.gossipAt < this.L().gossipMs) return; this.gossipAt = t;
-    const ok = typeof this.pubOk === 'function' ? this.pubOk() === true : false;
+    const pub = typeof this.pubOk === 'function' ? this.pubOk() === true : false;
+    const ok = this.persistentMode ? (pub && this.ledgerHealthy()) : pub;
     let p = {}; try { const m = typeof this.presence === 'function' ? this.presence() : null; if (m) for (const [sid, set] of m) p[sid] = [...set].slice(0, 32); } catch {}
     this.mergePres(this.id, p); this.LS().gossipOut++;
     let to = null; try { to = typeof this.tlsTo === 'function' ? this.tlsTo() : null; } catch {}
@@ -294,7 +299,7 @@ export class SessionManager {
     const at = v && Number.isFinite(v.ledgerAt) ? v.ledgerAt : this.viewAt; if (!v || !Number.isInteger(v.ledger) || !Number.isFinite(at)) return v;
     const d = Math.max(0, Math.floor((Date.now() - at) / this.ledgerMsOps())); return d ? { ...v, ledger: v.ledger + d } : v; }
   async kTick() {
-    if (this.persistentMode) return;
+    if (this.persistentMode) { try { this.gossip(); } catch {} return; }
     if (this.stopped || this.kTicking) return; this.kTicking = true;
     try {
       try { this.gossip(); } catch {}   // presence: own timer (gossip() self-limits to gossipMs)
