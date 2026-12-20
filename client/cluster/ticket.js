@@ -8,7 +8,7 @@ export function ticketTxjson({ sid, pubHex, pool = 'rshuntDAo3451etRiKw18juAknir
   if (!Number.isInteger(sid) || sid <= 0 || sid >= (1 << 29)) throw new Error('bad sid');
   if (!/^ED[0-9A-F]{64}$/.test(pubHex)) throw new Error('bad game key');
   const tx = { TransactionType: 'Payment', Destination: pool, Amount: String(priceDrops), DestinationTag: ((1 << 29) | sid) >>> 0,
-    Memos: [{ Memo: { MemoType: hexUtf8(SESSION_MEMO), MemoData: hexUtf8(sessionMemoData(sid, pubHex)) } }, { Memo: { MemoType: hexUtf8('spacehunt/ticket'), MemoData: hexUtf8(`Space Hunt: ticket, round ${sid}`) } }] };   // t2805: human-readable memo SECOND; the session memo stays first
+    Memos: [{ Memo: { MemoType: hexUtf8(SESSION_MEMO), MemoData: hexUtf8(sessionMemoData(sid, pubHex)) } }, { Memo: { MemoType: hexUtf8('spacehunt/ticket'), MemoData: hexUtf8('Space Hunt: sector ticket') } }] };   // t2805: human-readable memo SECOND; the session memo stays first
   if (networkId) tx.NetworkID = networkId;   // t2129: Xahau mainnet 21337 (as the old server's ticket payloads; Xaman 630 without it)
   if (account) tx.Account = account;   // Xaman fills Account/Fee/Sequence itself when absent
   return tx;

@@ -292,7 +292,7 @@ function ticketTx({ sid, pub, account }) {
     Amount: TICKET_DROPS,
     DestinationTag: (1 << 29 | sid) >>> 0,
     NetworkID: 21337,
-    Memos: [{ Memo: { MemoType: hex("sh-evr/session"), MemoData: hex(`SHEVR-SESS1|${sid}|${pub}`) } }, humanMemo("spacehunt/ticket", `Space Hunt: ticket, round ${sid}`)]
+    Memos: [{ Memo: { MemoType: hex("sh-evr/session"), MemoData: hex(`SHEVR-SESS1|${sid}|${pub}`) } }, humanMemo("spacehunt/ticket", "Space Hunt: sector ticket")]
   };
 }
 __name(ticketTx, "ticketTx");
@@ -336,7 +336,7 @@ async function onRequestTicket({ request, env }) {
       const body = {
         txjson: login ? loginTx({ account }) : ticketTx({ sid, pub, account }),
         options: { submit: true, expire: 5, force_network: "XAHAU" },
-        custom_meta: { instruction: login ? (/^ru\b/i.test(request.headers.get("accept-language") || "") ? "Space Hunt: регистрация, один раз" : "Space Hunt: one-time registration") : "Space Hunt ticket, session " + sid, blob: { k: login ? "login" : "ticket", a: await sha256hex(account) } }
+        custom_meta: { instruction: login ? (/^ru\b/i.test(request.headers.get("accept-language") || "") ? "Space Hunt: регистрация, один раз" : "Space Hunt: one-time registration") : (/^ru\b/i.test(request.headers.get("accept-language") || "") ? "Space Hunt: билет в сектор" : "Space Hunt: sector ticket"), blob: { k: login ? "login" : "ticket", a: await sha256hex(account) } }
       };
       const ut = request.headers.get("x-xaman-user-token") || "";
       if (/^[0-9a-f-]{36}$/i.test(ut)) body.user_token = ut;

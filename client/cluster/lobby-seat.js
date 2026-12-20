@@ -6,7 +6,7 @@
 //   'auth'   - a lobby message on a socket that this tab authenticated with its own game key for this sid: the node accepts that signature only
 //              for a key it read from a validated ticket memo of this wallet (gateway.mjs keysFor/onMsg 'auth'). Sanity: lobby.seats is not 0.
 // seatConfirmed / paid.joined (refund labels) stay on you.address / seat.joined and never read these.
-import { sessionMemoData, SESSION_MEMO } from './ticket.js?v=t2129-t2805v1';
+import { sessionMemoData, SESSION_MEMO } from './ticket.js?v=t2129-t2805v1-t3050v1';
 const hexUtf8 = s => [...new TextEncoder().encode(s)].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
 export const POOL = 'rshuntDAo3451etRiKw18juAknirjTtsnL';
 // lobby message -> { ok, src } | { ok:false }. Never ok for the 'waiting for session' pseudo-lobby (no sid), another sid, or seats === 0.

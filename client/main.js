@@ -3186,8 +3186,11 @@ function feedBankBadge(st) {
   const t = performance.now(); if (!bankHoldAt) bankHoldAt = t;
   if (t - bankHoldAt > BANK_HOLD_MS) setBankBadge(null);
 }
+async function fetchPsInfo() {   // t3050: what the node itself says about the persistent sector and my seat (same value the cluster bridge keeps while a socket is open); the hub has no bridge, so a refreshed tab learned nothing
+  try { const r = await fetch('/api/persistent', { cache: 'no-store' }); const j = r.ok ? await r.json() : null; globalThis.__shPersistent = j && j.enabled === true ? j : null; } catch (_) {}   // network error: stays as it was (unknown)
+}
 async function fetchRoomClock() {
-  const info = await fetchRoomInfo();
+  const [info] = await Promise.all([fetchRoomInfo(), fetchPsInfo()]);
   if (info) feedBankBadge(info.stats);
   ticketClk = info ? { phase: info.phase || null, hunt: fSid(info.session) || null, session: info.session || null, stats: info.stats || null, resumable: !!info.resumable, paidHunter: !!info.paidHunter, paidSeat: !!info.paidSeat, lobbyOpen: !!info.lobbyOpen, at: performance.now() } : null;   // t2714u: room facts only; the clock lives in FLOW
   return ticketClk;
@@ -3218,8 +3221,15 @@ function psSeatListed() {
     return !!(ps && ps.enabled === true && me && Array.isArray(ps.players) && ps.players.some(p => p && p.address === me && (p.state === 'play' || p.state === 'extract')));
   } catch (_) { return false; }
 }
+var psResumeSince = 0;   // t3050: stamp of a persistent entry that still waits for its ps-welcome
+function psLatchOk() { return !isPsMode() && !(globalThis.SH_CLUSTER && globalThis.__shPersistent === undefined); }   // t3050: the local paid-seat latch (flow seat / hunt-room) counts only when the node says there is NO persistent sector; unknown yet = wait
+function psDropLatch() {   // t3050: ps-exit / reset / leave: no stale resume flag or dead flow seat survives in this tab
+  psResumeSince = 0;
+  try { sessionStorage.removeItem('hunt.resuming'); sessionStorage.removeItem('sh.flowSeat.v1'); } catch (_) {}
+  try { FLOW.seat.left = true; } catch (_) {}
+}
 function paidSeatFromRoom() {   // t2714u: the flow decides (paid pending seat or joined seat of THIS sid, never a finished sid); t3047: or the persistent sector lists my seat
-  return psSeatListed() || FLOW.paidHere() && (FLOW.phase === FPH.LOBBY || FLOW.phase === FPH.VERIFY || FLOW.phase === FPH.HUNT || FLOW.phase === FPH.SALE) && !FLOW.isFinished(FLOW.sid);
+  return psSeatListed() || psLatchOk() && FLOW.paidHere() && (FLOW.phase === FPH.LOBBY || FLOW.phase === FPH.VERIFY || FLOW.phase === FPH.HUNT || FLOW.phase === FPH.SALE) && !FLOW.isFinished(FLOW.sid);
 }
 const paidUiBusy = () => ['authBox', 'takeOverBox', 'summary', 'mintBox', 'mintReveal'].some(id => { const e = $(id); return !!e && e.style.display !== 'none' && e.style.display !== ''; });
 // true — вошли охотником. ck — ответ fetchRoomClock (или null → спросим сами).
@@ -3244,7 +3254,7 @@ async function autoEnterPaidSeat(why, ck, opts = {}) {   // t2714u: a paid seat 
 async function precheckHunt() {
   const ck = await fetchRoomClock();
   if (ROLE !== 'hunter' || (S.started && !S.ended)) return;   // пока ждали ответ — передумал / уже вошёл
-  if (ck && (psSeatListed() || ((ck.phase === 'hunt' || ck.phase === 'extract') && (ck.resumable || ck.paidHunter || paidLatch(ck.session))) || ((ck.phase === 'lobby' || ck.phase === 'verify') && (ck.paidSeat || paidLatch(ck.session))))) {   // t1378u: оплаченное место лобби — тоже вход охотником без окна оплаты   // t833u: обрыв / закрыл вкладку — билет этой сессии твой, возврат охотником; t1331u H1: оплатил, но не входил (перезагрузка после Xaman) — тоже охотник
+  if (ck && (psSeatListed() || psLatchOk() && ((ck.phase === 'hunt' || ck.phase === 'extract') && (ck.resumable || ck.paidHunter || paidLatch(ck.session))) || ((ck.phase === 'lobby' || ck.phase === 'verify') && (ck.paidSeat || paidLatch(ck.session))))) {   // t1378u: оплаченное место лобби — тоже вход охотником без окна оплаты   // t833u: обрыв / закрыл вкладку — билет этой сессии твой, возврат охотником; t1331u H1: оплатил, но не входил (перезагрузка после Xaman) — тоже охотник
     try { sessionStorage.setItem('hunt.resuming', '1'); } catch (_) {}
     hideTicket();   // t973u: возврат охотником — окно оплаты не нужно
     log(globalThis.SpaceHuntI18n.t("m0112"), 'grn'); startSession(); return;
@@ -4144,6 +4154,7 @@ function startSession() {
   try { clearDeathSpectateUI({ fullHp: true, forceBannerHide: true }); } catch (_) { S.dead = false; } // t1057u
   // t973u: окно билета ДО S.started — иначе кадр(ы) с миром/звуком охоты под пустым экраном
   let resuming = false; try { resuming = sessionStorage.getItem('hunt.resuming') === '1'; } catch (_) {}
+  if (resuming && isPsMode() && !PS_MODE.isActive()) { if (psSeatListed()) psResumeSince = performance.now(); else resuming = false; }   // t3050: in the persistent sector the resume flag is valid only with a node-listed seat (a stale flag skipped the ticket cover and left a bare scene)
   const entryPreview = C.sessionEntry({ intent: ROLE, solo: qs.get('solo') === '1', skipLobby: qs.get('skipLobby') === '1', noServer: sectorDown });
   const payNow = !entryPreview.local && ROLE === 'hunter' && !resuming;   // t1869u: unpaid hunter always covers the sector (do not wait for async ticketsLive); t833u resume still skips the ticket
   if (payNow) {
@@ -8803,6 +8814,8 @@ function seatGateHide() {
 }
 function seatGateTick(force) {
   try {
+    if (psResumeSince && (!S.started || S.ended)) psResumeSince = 0;
+    else if (psResumeSince && !PS_MODE.isActive() && !psSeatListed() && performance.now() - psResumeSince >= PS_RESUME_GRACE_MS) { try { console.warn('[ps] entered without a node-confirmed seat: back to the menu'); } catch (_) {} exitToMainMenu(); return; }   // t3050: no welcome and no listed seat after the grace -> menu (psDropLatch via PS_MODE.reset)
     const now = Date.now();
     if (!seatGateExpected()) { if (SEATGATE.on) seatGateHide(); SEATGATE.armAt = 0; return; }
     if (seatConfirmed()) { if (SEATGATE.on) { seatGateHide(); try { log(globalThis.SpaceHuntI18n.t('seat.gate.ok'), 'grn'); } catch (_) {} } SEATGATE.armAt = now; SEATGATE.joinAt = 0; SEATGATE.joinBackoff = 2000; try { releaseTicketCover(true); window.__hubBg && window.__hubBg.set(false); } catch (_) {} return; }
@@ -9060,6 +9073,7 @@ PS_MODE = createPersistentModeController({
       }
       try { sessionStorage.setItem('hunt.resuming', '1'); } catch (_) {}
       try { if (!S.started && typeof startSession === 'function') startSession(); } catch (_) {}
+      psResumeSince = 0; try { sessionStorage.removeItem('hunt.resuming'); } catch (_) {}   // t3050: welcome arrived, the flag is spent
       // t3049: the server's own position/hp/cargo AFTER startSession (its spawnAt(HOME) would overwrite them): a re-attached seat continues where the node has the ship
       if (you && [you.x, you.y, you.z].every(Number.isFinite)) { S.x = you.x; S.y = you.y; S.z = you.z || 0; S.vx = S.vy = S.vz = 0; S.pin = { x: S.x, y: S.y, z: S.z }; camInit = false; }
       if (you && Number.isFinite(you.hp)) S.hp = you.hp;
@@ -9087,6 +9101,7 @@ PS_MODE = createPersistentModeController({
       try { syncScreen(); } catch (_) {}
     },
     applyLeave(m) {
+      psDropLatch();
       PS_HUD('', false);
       S.cleared = false;
       if (!m) return;
@@ -9128,6 +9143,7 @@ PS_MODE = createPersistentModeController({
       }
     },
     applyReset() {
+      psDropLatch();
       PS_HUD('', false);
       psHooks._mapKey = '';
       S.cleared = false;
