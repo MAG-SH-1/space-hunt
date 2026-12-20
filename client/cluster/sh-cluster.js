@@ -8,7 +8,7 @@
 // Enabled by <html data-sh-cluster="on"> (t2320: set in index.html) or a live QR sign-in session. No secrets.
 // t2320: the temporary crew flag of the old maintenance-page login is gone; who may play is decided by the Pages Function allowlist
 //        (QR sign-in and ticket payloads). Tickets: same-origin Function /api/xaman-pay/ticket (was DO sh-ticketpay).
-import { ClusterSocket, loadFinished, leaderUnreachable, markLeaderOk, leaderRecentlyOk, LEADER_HEALTH } from './cluster-socket.js?v=t2283-fire-guard-smooth-v1-t2350-finish-smooth-v1-t2360c-standby-v1-t2619-qexit-v1-t2655-gate-v1-t2721u-s121-v3-t2800-v4-t2801v3-t2802v5-t2803v1';
+import { ClusterSocket, loadFinished, leaderUnreachable, markLeaderOk, leaderRecentlyOk, LEADER_HEALTH } from './cluster-socket.js?v=t2283-fire-guard-smooth-v1-t2350-finish-smooth-v1-t2360c-standby-v1-t2619-qexit-v1-t2655-gate-v1-t2721u-s121-v3-t2800-v4-t2801v3-t2802v5-t2803v1-t3020v7-t3032v8';
 import { gameKey } from './game-key.js';
 import { fetchHuntSettlement, xahauRpc } from '../hunt-settle.mjs?v=t2640-audit-v1-t2800-v4-t2801v3';   // t2655 B: same module instance as main.js
 import { ageOf, leftAfterAge, roomPhaseLeft, clockPoint, clockMoved } from '../hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-v7';
@@ -33,6 +33,7 @@ const T = {
     tls: 'The leading game server is not reachable from a browser. Ticket sales are paused.',
     cert: "The leading game server's certificate is about to expire. Ticket sales are paused.",
     unreach: 'The leading game server is not responding. Ticket sales are paused.',
+    'no-quorum': 'Too few game servers are online. Ticket sales are paused and reopen automatically.',
     playable: 'This hunt can no longer start in the time left. Ticket sales are closed.',
     regTitle: 'Register your wallet', regText: 'This wallet is not registered with the bank yet. Sign the registration payment in Xaman: 1 drop, sent straight back by the bank. Your ticket comes next.',
     regUnknown: 'Cannot check your wallet registration on Xahau right now. No payment was requested. Try again in a moment.',
@@ -47,6 +48,7 @@ const T = {
     tls: 'Ведущий сервер недоступен для браузера. Продажа приостановлена.',
     cert: 'У ведущего сервера истекает сертификат. Продажа приостановлена.',
     unreach: 'Ведущий сервер не отвечает. Продажа приостановлена.',
+    'no-quorum': 'Слишком мало игровых серверов в сети. Продажа билетов приостановлена и откроется сама.',
     playable: 'В оставшемся окне охота уже не успеет начаться. Продажа билетов закрыта.',
     regTitle: 'Регистрация кошелька', regText: 'Этот кошелёк ещё не зарегистрирован в банке. Подпишите в Xaman платёж регистрации: 1 drop, банк сразу вернёт его. Затем будет билет.',
     regUnknown: 'Сейчас не удаётся проверить регистрацию кошелька в Xahau. Оплата не запрошена. Повторите через минуту.',
@@ -110,7 +112,7 @@ export function saleGate(h, { now = Date.now(), bad } = {}) {
   if (b) return no('leader-unreachable', 'local', { url: b.url, leader: b.leader });
   return { ok: true, viaGate: hasGate };
 }
-saleGate.CODES = new Set(['no-entry', 'leader', 'tls', 'cert', 'unreach', 'playable']);
+saleGate.CODES = new Set(['no-entry', 'leader', 'tls', 'cert', 'unreach', 'playable', 'no-quorum']);
 // t2655: open a socket to a leader URL and wait for 'open' (TLS + upgrade done) - no auth, closed at once. true / false (timeout).
 export function probeWs(url, WebSocketImpl = globalThis.WebSocket, ms = 5000) {
   return new Promise(res => { let ws, done = false; const end = v => { if (done) return; done = true; clearTimeout(t); try { ws && ws.close(); } catch {} res(v); };
@@ -209,7 +211,7 @@ export class HuntBridge {
     if (this.readyState !== 1) return; let m; try { m = JSON.parse(str); } catch { return; }
     if (m.t !== 'state') this.tr('>', m.t);
     if (m.t === 'join') { this.join = m; this.scopeTo(m.authAddress || m.address); this.loop(); return; }
-    if (m.t === 'leave') { if (this.cs) this.cs.send(str); return void setTimeout(() => this.close(), 300); }
+    if (m.t === 'leave') { if (this.cs) this.cs.send(str); if (this.ps && this.ps.enabled && m.final) return; return void setTimeout(() => this.close(), 300); }
     if (m.t === 'ticket-request' || m.t === 'pay-next') { this.ticket(m).catch(e => this.deliver({ t: 'ticket-denied', reason: String(e && e.message || e) })); return; }
     if (this.live && this.cs) this.cs.send(str);
   }
@@ -217,21 +219,33 @@ export class HuntBridge {
   nudge() { if (this.closed) return; this.tr('#', 'nudge'); this.retryAt = 0; if (this._inLoop) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.loop(), 50); }
   close() { if (this.closed) return; this.closed = true; clearTimeout(this.timer); try { this.cs && this.cs.close(); } catch {} this.readyState = 3; this.emit('close', { code: 1000, reason: '' }); }
   async room() { const r = await this.fetchImpl('/api/hunt-room', { cache: 'no-store' }); if (!r.ok) throw new Error('hunt-room ' + r.status); return fixRoom(await r.json()); }
+  async persistentInfo() {
+    try {
+      const r = await this.fetchImpl('/api/persistent', { cache: 'no-store' });
+      if (!r.ok) return null;
+      const j = await r.json();
+      return j && j.enabled === true ? j : null;
+    } catch { return null; }
+  }
   async loop() {
     if (this.closed) return;
     this._inLoop = true;
     try {
-      const prev = this.hr, t0 = Date.now(); this.hr = await this.room(); this.pollFails = 0; this.syncHints(); const ph = PHASE[this.hr.phase] || 'idle';
+      const prev = this.hr, t0 = Date.now();
+      const [hr, ps] = await Promise.all([this.room(), this.persistentInfo()]);
+      this.hr = hr; this.ps = ps;
+      try { globalThis.__shPersistent = ps; globalThis.dispatchEvent && globalThis.dispatchEvent(new CustomEvent('spacehunt-persistent', { detail: ps })); } catch {}
+      this.pollFails = 0; this.syncHints(); const ph = PHASE[this.hr.phase] || 'idle';
       const age = ageOf(t0, Date.now()), lm = leftAfterAge(this.hr.leftMs, age), pt = clockPoint(ph, this.hr.session, this.hr.leftMs, age, Date.now());   // t2370: server leftMs minus the age of the answer
       // t2283 auto-open: the cluster opens the next sid by itself. A bridge seated/live in an older sid would answer the next ticket
       // with ticket-ok (no payment) and keep a socket bound to the old sid -> drop the seat + socket, show the new phase (HUD not stuck).
       // t2497 v7: the seat's session is gone while main.js still runs it (no session-end came: deadline expired, desk F refunded the seats,
       // the gateway now answers 'auth' errors for that sid). v6 kept retrying auth every 15 s in a dead hunt. -> one session-end 'expired'.
-      if (this.seatSid && this.live && this.endSeen !== this.seatSid && ((this.sid && this.sid !== this.seatSid) || (this.authFailLive && this.hr.phase !== 'hunt'))) {
+      if (!(this.ps && this.ps.enabled) && this.seatSid && this.live && this.endSeen !== this.seatSid && ((this.sid && this.sid !== this.seatSid) || (this.authFailLive && this.hr.phase !== 'hunt'))) {
         const old = this.seatSid; this.endSeen = old; this.tr('#', 'session ' + old + ' expired');
         this.deliver({ t: 'session-end', session: 'S' + old, reason: 'expired', refunded: true, cluster: true, payouts: [] });
         this.live = false; this.seated = false; this.lobbyPaid = null; this.authFailLive = false; if (this.sid === old) { this.seatSid = null; const o = this.cs; this.csTok = null; this.cs = null; try { o && o.close(); } catch {} this.retryAt = Date.now() + 60000; } }
-      if (this.seatSid && this.sid && this.sid !== this.seatSid) { this.tr('#', 'new sid ' + this.sid + ' (seat was ' + this.seatSid + ')');
+      if (!(this.ps && this.ps.enabled) && this.seatSid && this.sid && this.sid !== this.seatSid) { this.tr('#', 'new sid ' + this.sid + ' (seat was ' + this.seatSid + ')');
         this.seated = false; this.live = false; this.lobbyPaid = null; this.seatSid = null; this.retryAt = 0; const old = this.cs; this.csTok = null; this.cs = null; try { old && old.close(); } catch {}
         this.deliver({ t: 'phase', phase: ph, session: this.hr.session, leftMs: lm, serverTime: Date.now(), bridge: true });
         if (ph === 'lobby') this.deliver({ t: 'seat-capacity', current: this.hr.capacity, next: null }); }
@@ -241,7 +255,16 @@ export class HuntBridge {
       this.clk = pt;
       if (!this.live && this.hr.capacity) this.deliver({ t: 'seat-capacity', current: this.hr.capacity, next: null });
       if (this.live) { const st = clusterStats(this.hr).stats; if (st && this.hr.cluster) this.deliver({ ...st, t: 'stats' }); }   // t2283: in-hunt bank row
-      if (this.sid && this.address && !this.cs && !(this.retryAt && Date.now() < this.retryAt) && !finishedSid(this.sid) && (this.hr.phase === 'lobby' || this.hr.phase === 'closed' || this.hr.phase === 'verify' || this.hr.phase === 'hunt')) await this.connectCluster();   // t2497 v7: verify
+      if (this.ps && this.ps.enabled) {
+        const isSpec = !!(this.join && this.join.role === 'spectator');
+        // t3047: a refreshed tab: this tab's stored paid seat, else the sid the node itself lists my seat under (/api/persistent: my row in players, sales sid)
+        const mine = !!(this.address && Array.isArray(this.ps.players) && this.ps.players.some(p => p && p.address === this.address && (p.state === 'play' || p.state === 'extract')));
+        const psSid = this.seatSid || (this.paid || (this.paid = this.loadPaid()) || {}).sid || (mine ? (this.ps.salesSid || this.ps.lastSid || null) : null);
+        if (!this.cs && !(this.retryAt && Date.now() < this.retryAt)) {
+          if (isSpec) await this.connectCluster({ spectator: true });
+          else if (psSid && this.address && !finishedSid(psSid)) await this.connectCluster({ sid: psSid });
+        }
+      } else if (this.sid && this.address && !this.cs && !(this.retryAt && Date.now() < this.retryAt) && !finishedSid(this.sid) && (this.hr.phase === 'lobby' || this.hr.phase === 'closed' || this.hr.phase === 'verify' || this.hr.phase === 'hunt')) await this.connectCluster();   // t2497 v7: verify
     } catch (e) { this.pollFails++; this.tr('!', String(e && e.message || e).slice(0, 80)); /* node blip: keep the view, retry */ }
     this._inLoop = false;
     if (!this.closed) { clearTimeout(this.timer); this.timer = setTimeout(() => this.loop(), this.pollDelay(this.live ? Math.max(this.pollMs, 5000) : this.pollMs)); }   // t2283: keep a slow poll in the hunt for stats
@@ -299,11 +322,16 @@ export class HuntBridge {
     for (const u of raw) if (!out.includes(u)) out.push(u);
     return out;
   }
-  async connectCluster() {
-    let key; try { key = await this.key(); } catch { this.note('noKey', 'red'); return; }
-    const urls = this.nodeUrls(); if (!urls.length) return;
+  async connectCluster(opts = {}) {
+    const spectator = !!opts.spectator;
+    let key = null;
+    if (!spectator) { try { key = await this.key(); } catch { this.note('noKey', 'red'); return; } }
+    const urls = this.nodeUrls();
+    if (this.ps && this.ps.leaderUrl && /^wss:\/\//.test(this.ps.leaderUrl) && !urls.includes(this.ps.leaderUrl)) urls.unshift(this.ps.leaderUrl);
+    if (!urls.length) return;
+    const sid = spectator ? 0 : (opts.sid || this.seatSid || this.sid);
     const tok = this.csTok = {};   // statuses fire inside the constructor too (before 'cs' exists) -> match by token
-    const cs = this.cs = new ClusterSocket({ nodes: urls, address: this.address, key, sid: this.sid, WebSocketImpl: this.WebSocketImpl,
+    const cs = this.cs = new ClusterSocket({ nodes: urls, address: this.address || 'spectator', key, sid, spectator, WebSocketImpl: this.WebSocketImpl,
       onStatus: (s, info) => { if (tok === this.csTok) this.onStatus(s, info); }, onControl: () => {}, seatsHint: this.seatsHint, rnd: this.rand });
     cs.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (typeof m.session === 'string' && this.sid && !/^S\d+$/.test(m.session)) m = { ...m, session: 'S' + this.sid };   // t2631: the node core names the hunt <seed>#N, the hub S<sid>: one name (hunt #114 dropped the v7 revoke hold on this mismatch)
@@ -333,12 +361,30 @@ export class HuntBridge {
   async ticket(m) {
     if (m && m.address && m.address !== this.address) this.scopeTo(m.address);   // t2804: the request names the signed-in wallet; a different one starts clean
     if (!this.hr) this.hr = await this.room();
+    const ps = await this.persistentInfo();
+    if (ps) { this.ps = ps; try { globalThis.__shPersistent = ps; } catch {} }
+    const psOn = !!(this.ps && this.ps.enabled);
     // already seated (page reloaded into the room seed after paying, or the hunt started while the seat was being confirmed) -> admitted
-    if (this.seatOk()) { this.deliver({ t: 'ticket-ok', kind: 'ticket', session: 'S' + this.sid, address: this.address, role: 'pending' }); return; }   // t2704u: paid pending seat counts
-    if (this.sid && this.address && (this.hr.phase === 'closed' || this.hr.phase === 'verify' || this.hr.phase === 'hunt')) { const ok = await this.waitSeat(12000);   /* t2497 v7: verify */ if (ok) { this.deliver({ t: 'ticket-ok', kind: 'ticket', session: 'S' + this.sid, address: this.address, role: 'pending' }); return; } }
-    if (this.hr.phase !== 'lobby' || !this.sid || (this.hr.capacity && this.hr.capacity.full)) { this.deliver({ t: 'ticket-denied', code: 'sales-closed', kind: 'ticket' }); return; }
-    { const gate = await this.saleGateNow(); if (!gate.ok) { const gk = saleGate.CODES.has(gate.code) ? gate.code : 'leaderDown'; this.note(gk, 'red'); this.tr('#', 'gate ' + gate.code + ' ' + (gate.reason || '')); this.deliver({ t: 'ticket-denied', code: gate.code || 'leader-unreachable', kind: 'ticket', reason: (gate.code === 'playable' && gate.reason) ? gate.reason : tr(gk), retryMs: this.gateRetry(gate), gateCode: gate.gateCode || gate.code, ...(gate.retryAfterMs ? { retryAfterMs: gate.retryAfterMs } : {}) }); return; } this.gateDenies = 0; }   // t2655: no QR while the leader is unreachable (B: jittered exponential re-check)
-    if (this.hr.cluster && this.hr.cluster.sellable === false) { this.deliver({ t: 'ticket-denied', code: 'sales-closed', kind: 'ticket', reason: String(this.hr.cluster.windowReason || '') }); return; }   // t2497 v7 [window]: node says not sellable -> no Xaman payload
+    if (!psOn && this.seatOk()) { this.deliver({ t: 'ticket-ok', kind: 'ticket', session: 'S' + this.sid, address: this.address, role: 'pending' }); return; }   // t2704u: paid pending seat counts
+    if (psOn) {
+      if (this.ps.quorumOk === false) {
+        const g = this.ps.gate || { ok: false, code: 'no-quorum' };
+        const gk = saleGate.CODES.has(g.code) ? g.code : 'no-quorum';
+        this.note(gk, 'red'); this.tr('#', 'ps-gate ' + gk);
+        this.deliver({ t: 'ticket-denied', code: gk, kind: 'ticket', reason: tr(gk), retryMs: this.gateRetry(g), gateCode: gk });
+        return;
+      }
+      if (!this.ps.salesSid) {
+        this.deliver({ t: 'ticket-denied', code: 'sales-closed', kind: 'ticket', reason: 'Preparing ticket session, retrying…', retryMs: 5000 });
+        return;
+      }
+      this.gateDenies = 0;
+    } else {
+      if (this.sid && this.address && (this.hr.phase === 'closed' || this.hr.phase === 'verify' || this.hr.phase === 'hunt')) { const ok = await this.waitSeat(12000);   /* t2497 v7: verify */ if (ok) { this.deliver({ t: 'ticket-ok', kind: 'ticket', session: 'S' + this.sid, address: this.address, role: 'pending' }); return; } }
+      if (this.hr.phase !== 'lobby' || !this.sid || (this.hr.capacity && this.hr.capacity.full)) { this.deliver({ t: 'ticket-denied', code: 'sales-closed', kind: 'ticket' }); return; }
+      { const gate = await this.saleGateNow(); if (!gate.ok) { const gk = saleGate.CODES.has(gate.code) ? gate.code : 'leaderDown'; this.note(gk, 'red'); this.tr('#', 'gate ' + gate.code + ' ' + (gate.reason || '')); this.deliver({ t: 'ticket-denied', code: gate.code || 'leader-unreachable', kind: 'ticket', reason: (gate.code === 'playable' && gate.reason) ? gate.reason : tr(gk), retryMs: this.gateRetry(gate), gateCode: gate.gateCode || gate.code, ...(gate.retryAfterMs ? { retryAfterMs: gate.retryAfterMs } : {}) }); return; } this.gateDenies = 0; }   // t2655: no QR while the leader is unreachable (B: jittered exponential re-check)
+      if (this.hr.cluster && this.hr.cluster.sellable === false) { this.deliver({ t: 'ticket-denied', code: 'sales-closed', kind: 'ticket', reason: String(this.hr.cluster.windowReason || '') }); return; }   // t2497 v7 [window]: node says not sellable -> no Xaman payload
+    }
     if (!this.address) { this.deliver({ t: 'ticket-denied', reason: tr('noXaman'), kind: 'ticket' }); return; }
     if (!(crewFlag() || {}).address || crewFlag().address !== this.address) { this.deliver({ t: 'ticket-denied', code: 'crew-only', reason: tr('crewOnly'), kind: 'ticket' }); return; }   // t2283: sh-ticketpay would answer 400 'bad request'
     {   // t2804: the bank hook accepts a ticket only from a registered wallet (player row P+account). Missing row -> the LOGIN payment first, never a ticket that the ledger would reject
@@ -347,7 +393,7 @@ export class HuntBridge {
       if (rg === false) { if (await this.login(m)) return this.ticket({ ...m, refresh: true, step2: true }); return; }
     }
     let key; try { key = await this.key(); } catch { this.deliver({ t: 'ticket-denied', reason: tr('noKey'), kind: 'ticket' }); return; }
-    const sid = this.sid, drops = String(this.cfg.ticketDrops || '10000000'), session = 'S' + sid;
+    const sid = psOn ? this.ps.salesSid : this.sid, drops = String(this.cfg.ticketDrops || '10000000'), session = 'S' + sid;
     if (this.tkPend && this.tkPend.sid === sid && Date.now() - this.tkPend.at < 300000 && !m.refresh) { if (this.tkPend.offer) this.deliver(this.tkPend.offer); return; }   // t2714u: one payload per sid
     const tk = this.tkPend = { sid, at: Date.now(), offer: null };
     const txjson = ticketTxjson({ sid, pubHex: key.pubHex, pool: POOL, priceDrops: drops, account: this.address });
@@ -370,7 +416,7 @@ export class HuntBridge {
     this.note('paid', 'grn'); this.tr('~', 'paid');
     this.paid = { address: this.address, sid, txid: r.txid || null, xah: Number(drops) / 1e6, at: Date.now(), joined: !!(this.seated || this.live) }; this.savePaid();   // t2655 B
     const ok = await this.waitSeat(0, { txid, sid, drops });   // t2704u: lobby auth OR own validated tx (backoff)
-    if (ok) this.deliver({ t: 'ticket-ok', kind: 'ticket', txid, session, address: this.address, role: 'pending' });
+    if (ok) { if (psOn) { this.seatSid = sid; if (!this.cs) void this.connectCluster({ sid }); } this.deliver({ t: 'ticket-ok', kind: 'ticket', txid, session, address: this.address, role: 'pending' }); }
     else this.deliver({ t: 'ticket-denied', kind: 'ticket', reason: tr('seatTimeout'), uuid: c.uuid });
   }
   // t2804: the LOGIN payment (1 drop, DestinationTag kind 5; the bank hook returns the drop) registers this wallet. Resolves true only when the bank row exists on the validated ledger.
