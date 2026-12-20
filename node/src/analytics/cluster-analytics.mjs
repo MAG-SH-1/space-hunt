@@ -14,14 +14,21 @@ import { createWalletEvents, isAddr, rotatedPaths } from './wallet-events.mjs';
 const num = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
 // summary() = session manager summary (phase idle|lobby|hunt|closed), room() = the running core room or null
 // t2856 zz: presence() = mesh-wide online count (comms presence of every node, same number as /health api.comms.online); without it the old per-node room peer count.
-export function clusterProbe(summary, room, presence = null) {
+export function clusterProbe(summary, room, presence = null, ps = null) {
   return () => {
+    let mesh = null; try { mesh = presence ? num(presence()) : null; } catch {}
+    let pv = null; try { pv = ps ? ps() : null; } catch {}
+    if (pv && typeof pv === 'object') {
+      const active = num(pv.active) || 0;
+      return { phase: active > 0 ? 'hunt' : 'lobby', session: 'PS', online: mesh != null ? mesh : active, hunters: active, spectators: 0,
+        paid: active, seatLimit: null, bank: pv.bankXah != null ? { value: num(pv.bankXah), unit: 'XAH', source: 'hook' } : null,
+        guards: null, bullets: null, risks: [] };
+    }
     let s = null, rm = null; try { s = summary ? summary() : null; } catch {} try { rm = room ? room() : null; } catch {}
     if (!s && !rm) return null;
     let hunters = 0, spectators = 0;
     if (rm && rm.peers) for (const p of rm.peers.values()) { if (p && !p.sessionDead && p.role !== 'spectator') hunters++; else spectators++; }
     const ph = rm && (rm.phase === 'hunt' || rm.phase === 'extract' || rm.phase === 'end') ? rm.phase : s ? (s.phase === 'closed' ? 'end' : s.phase) : null;
-    let mesh = null; try { mesh = presence ? num(presence()) : null; } catch {}
     return { phase: ph, session: s && s.sid ? 'S' + s.sid : null, online: mesh != null ? mesh : rm && rm.peers ? rm.peers.size : 0, hunters, spectators,
       paid: s ? num(s.seats) : null, seatLimit: s ? num(s.cap) : null, bank: s ? { value: num(s.bankXah), unit: 'XAH', source: 'hook' } : null,
       guards: null, bullets: null, risks: [] };
@@ -145,11 +152,11 @@ export function sessionLiveFrom(sessions) {
 export const SERVICE_WALLETS = [AMM_DEFAULT, 'rG9iDYFzD6exJU8VsL9McjQmcDke11UGMS', 'rHAEf1KENtwee28yuUaAfGxduzrjoPSVXy'];
 export const REVIEW_LOOKBACK_MS = 30 * 86400_000;   // fallback horizon when settings have no autonomousSince
 export const AUTH_EVENT_MAX_AGE_MS = 15 * 60_000;   // t2856 zz: a sign-in older than this arriving in a peer dump (after a restart) is not logged as news
-export function createClusterAnalytics({ dir, sessions = null, summary = null, room = null, presence = null, nameOf = null, log = () => {}, now = () => Date.now(), nodeWallets = () => [], reviewSince = () => null, serviceWallets = SERVICE_WALLETS } = {}) {
+export function createClusterAnalytics({ dir, sessions = null, summary = null, room = null, presence = null, ps = null, nameOf = null, log = () => {}, now = () => Date.now(), nodeWallets = () => [], reviewSince = () => null, serviceWallets = SERVICE_WALLETS } = {}) {
   // t2856 zz (captain 14.12 11:17 Kyiv: "Сбор с 10:13", Events empty, 1 online): analytics.json lives in <plDir>/analytics (outside the code dir the update replaces)
   //   but was never LOADED on the cluster, and the first save 60 s after start overwrote it with the fresh state -> history reset on every install/restart.
   //   Now start() loads it first (ledgerPart persisted too, so the ledger economy is not counted twice), then samples/saves.
-  const analytics = createServerAnalytics({ file: join(dir, 'analytics.json'), probe: clusterProbe(summary, room, presence), log, label: 'cluster', now });
+  const analytics = createServerAnalytics({ file: join(dir, 'analytics.json'), probe: clusterProbe(summary, room, presence, ps), log, label: 'cluster', now });
   // t2856 zz: sign-in / sign-out events from the mesh-replicated AuthSessions (every node applies every sign-in) -> Events is cluster-wide, not only this node's sockets
   const authSeen = new Set();
   if (sessions && typeof sessions.on === 'function') sessions.on((a, keepSid, endedSid) => { try {
@@ -203,7 +210,44 @@ export function createClusterAnalytics({ dir, sessions = null, summary = null, r
   const huntEnd = (sid, world, id = null) => { try { st.huntEnds++; for (const l of huntEndLines(sid, world && world.h ? world.h : world, { id })) tapLog(l); } catch (e) { log('[analytics] huntEnd', e.message); } };
   const ledger = (recs, id = null) => { try { st.ledgerAt = now(); st.ledgerRecs = (recs || []).length; lastRecs = recs || []; for (const l of ledgerLines(recs, { id })) tapLog(l); try { analytics.ledgerEconomy(lastRecs); } catch (e) { log('[analytics] ledgerEconomy', e.message); } } catch (e) { log('[analytics] ledger', e.message); } };
   const maps = (recs, id = null) => { try { st.mapsAt = now(); for (const l of mapLines(recs, { id, now: now() })) tapLog(l); } catch (e) { log('[analytics] maps', e.message); } };
-  return { analytics, routes, reviewAcks, review: reviewView, walletEvents, walletQuery, tapLog, huntEnd, ledger, maps, flush, handle: (q, s, u) => routes.handle(q, s, u),
+  // t3043 Item 5: persistent-sector gameplay events -> S.events + S.rounds/S.econ + walletEvents (idempotent by ev.key so journal replays never double-count)
+  const psEvent = ev => { try { if (!ev || typeof ev.kind !== 'string') return; seed();
+    const k = typeof ev.key === 'string' && ev.key ? ev.key : null;
+    if (k) { if (seen.has(k)) { st.dup++; return; } remember(k); }
+    const sid = ev.sid != null ? 'S' + ev.sid : null, addr = isAddr(ev.address) ? ev.address : null, q0 = queue.length;
+    if (ev.kind === 'ps-join' && addr) {
+      queue.push(['join', { address: addr, session: sid, kind: 'persistent', k }]);
+      audit(['session', 'join', { session: sid, address: addr, role: 'hunter', resumed: false }], true);
+      analytics.event('ps-join', { session: sid, address: addr, msg: 'persistent sector entry' + (sid ? ' · ' + sid : '') });
+    } else if (ev.kind === 'ps-loot' && addr) {
+      const c = Math.max(0, Math.floor(Number(ev.coins) || 0));
+      if (c > 0) audit(['ops', 'loot', { session: sid, kind: 'collected', coins: c }], true);
+    } else if (ev.kind === 'ps-unload' && addr) {
+      const c = Math.max(0, Math.floor(Number(ev.coins) || 0)), bal = Math.max(0, Math.floor(Number(ev.bal) || 0));
+      queue.push(['unload', { address: addr, session: sid, coins: c, bal, k }]);
+      if (c > 0) audit(['ops', 'loot', { session: sid, kind: 'unloaded', coins: c }], true);
+      analytics.event('ps-unload', { session: sid, address: addr, msg: 'unloaded ' + c + ' XAH' + (sid ? ' · ' + sid : '') });
+    } else if (ev.kind === 'ps-death' && addr) {
+      const cargo = Math.max(0, Math.floor(Number(ev.cargo) || 0));
+      queue.push(['death', { address: addr, session: sid, killer: null, killerType: 'guard', cargo, k }]);
+      audit(['game', 'death', { session: sid, kind: 'pve' }], true);
+      if (cargo > 0) audit(['ops', 'loot', { session: sid, kind: 'lost', coins: cargo }], true);
+      analytics.event('ps-death', { level: 'warn', session: sid, address: addr, msg: 'pilot lost' + (cargo ? ' · lost ' + cargo + ' XAH' : '') });
+    } else if (ev.kind === 'ps-exit' && addr) {
+      const un = Math.max(0, Math.floor(Number(ev.unloaded) || 0)), col = Math.max(0, Math.floor(Number(ev.collected) || 0)), lost = Math.max(0, Math.floor(Number(ev.lost) || 0));
+      queue.push(['session', { address: addr, session: sid, survived: !!ev.survived, joined: true, unloaded: un, collected: col, lost, src: 'live', k }]);
+      audit(['session', 'session-end', { session: sid, reason: String(ev.reason || 'exit') }], true);
+      analytics.event('ps-exit', { session: sid, address: addr, msg: String(ev.reason || 'exit') + ' · unloaded ' + un + ' XAH' });
+    } else if (ev.kind === 'ps-expire') {
+      if (k) { ended.push(k); saveEnded(); }
+      analytics.event('ps-expire', { level: 'warn', session: sid, address: addr, msg: 'overdue ticket refund plan' + (sid ? ' · ' + sid : '') });
+    }
+    const added = queue.length - q0;
+    if (added) { const t = now(); if (t - winAt > 1000) { winAt = t; winN = 0; } winN += added;
+      if (winN < BATCH_AT) { if (flushT) { clearTimeout(flushT); flushT = null; } flush(); }
+      else if (!flushT) { flushT = setTimeout(flush, 300); if (flushT.unref) flushT.unref(); } }
+  } catch (e) { log('[analytics] psEvent', e && e.message); } };
+  return { analytics, routes, reviewAcks, review: reviewView, walletEvents, walletQuery, tapLog, psEvent, huntEnd, ledger, maps, flush, handle: (q, s, u) => routes.handle(q, s, u),
     start: () => { try { seed(); } catch {}
       // t2856 zz: load the saved history BEFORE the sampler/save timers start (a save before load would overwrite the file with the fresh state)
       let p; try { p = Promise.resolve(analytics.load()); } catch (e) { p = Promise.resolve('error'); }

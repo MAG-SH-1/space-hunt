@@ -187,9 +187,11 @@ export class CommsApi {
       s.end(M === 'HEAD' ? undefined : data); return true;
     }
     if (p.startsWith('/av/')) return J(404, { error: 'No image', code: 404 });
-    if (p === '/img' && (M === 'GET' || M === 'HEAD')) {   // t2835 item 4: chat / ticket picture (Bearer; owner / crew / channel rules as DO canSeeAtt)
+    if (p === '/img' && (M === 'GET' || M === 'HEAD')) {   // t2835 item 4 + t3043: chat / ticket picture (503 when authorized blob is still syncing so client fails over to another node)
       const a = this.extras ? await this.authOf(q) : null; if (!a) return J(this.extras ? 401 : 404, this.extras ? { error: 'Sign in with Xaman', code: 401 } : { error: 'No image', code: 404 });
-      const data = this.extras.img(a.address, String(u.searchParams.get('id') || ''), u.searchParams.get('thumb') === '1'); if (!data) return J(404, { error: 'No image', code: 404 });
+      const st = typeof this.extras.imgStatus === 'function' ? this.extras.imgStatus(a.address, String(u.searchParams.get('id') || ''), u.searchParams.get('thumb') === '1') : { status: 'ok', data: this.extras.img(a.address, String(u.searchParams.get('id') || ''), u.searchParams.get('thumb') === '1') };
+      if (st.status === 'missing-blob') { if (!s.headersSent) s.writeHead(503, { 'content-type': 'application/json', 'retry-after': '2' }); s.end(JSON.stringify({ error: 'Image syncing', code: 503, retry: true })); return true; }
+      const data = st.data; if (!data) return J(404, { error: 'No image', code: 404 });
       s.writeHead(200, { 'content-type': 'image/webp', 'content-length': data.length, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'inline', 'cross-origin-resource-policy': 'cross-origin' });
       s.end(M === 'HEAD' ? undefined : data); return true; }
     if (p === '/upload' && M === 'POST') return this.imgUpload(q, s, J, u);   // t2835 item 4: raw body, before the JSON parse

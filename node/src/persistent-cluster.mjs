@@ -21,7 +21,7 @@ export const PS_PROTOCOL_STAGE = 'shevr-persistent-v8';
 export class PersistentCluster {
   constructor({ id, ids, key, keyIndex = null, roster = [], quorum = 3, mesh, starmap, cfg = {}, leaders = null, payouts = null,
     tickets = null, relayer = null, pool = null, poolAddress = null, networkId = 21337, slotOf = null, observe = false,
-    onPayout = null, fromSid = null, lookback = undefined, windowLedgers = PS_WINDOW_LEDGERS, resendMs = 15_000, settleMs = 500, rMaxTries = 6, confirmMaxTries = 12,
+    onPayout = null, onEvent = null, fromSid = null, lookback = undefined, windowLedgers = PS_WINDOW_LEDGERS, resendMs = 15_000, settleMs = 500, rMaxTries = 6, confirmMaxTries = 12,
     isEligiblePeer = null, isSelfEligible = null, ledgerMaxAgeMs = 60_000, protocolStage = PS_PROTOCOL_STAGE,
     timing = {}, dir = null, log = () => {} }) {
     Object.assign(this, { id, ids, key, keyIndex, roster, quorum, mesh, tickets, relayer, pool, poolAddress, networkId, observe,
@@ -32,7 +32,7 @@ export class PersistentCluster {
     this.scanCache = newScanCache(); this.syncInFlight = false; this.syncSkipped = 0;
     this.slotOf = slotOf || (peerId => { const r = (this.roster || []).find(x => x.keyIndex === peerId); return r ? r.keyIndex : peerId; });
     this.confirmedTickets = new Map();   // sid -> { a, drops } confirmed on this node's own ledger view
-    this.engine = makePersistentEngine({ starmap, cfg, leaders, payouts, confirmed: m => { const c = this.confirmedTickets.get(m.sid); return !!c && c.a === m.a; },
+    this.engine = makePersistentEngine({ starmap, cfg, leaders, payouts, onEvent, confirmed: m => { const c = this.confirmedTickets.get(m.sid); return !!c && c.a === m.a; },
       overdue: m => this.expireOk(m) });
     this.file = dir ? dir + '/persistent-journal.jsonl' : null;
     this.maxJournalEntries = Math.max(64, Number(cfg.maxJournalEntries) || 500);

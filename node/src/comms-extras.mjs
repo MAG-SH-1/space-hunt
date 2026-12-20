@@ -122,10 +122,14 @@ export class CommsExtras {
       if (!this.have.has(r.h)) return { error: 'Picture not found, attach it again', code: 400 }; rows.push(r); }
     return { rows };
   }
-  bind(rows, used) { for (const r of rows) this.put('atts', r.id, { ...r, used }); }
+  bind(rows, used, tid = null) { for (const r of rows) this.put('atts', r.id, { ...r, used, ...(tid != null ? { tid: Number(tid) } : {}) }); }
   canSeeAtt(a, r) { if (!r || r.del) return false; if (!r.used) return r.a === a || this.isStaff(a);
     if (r.ctx === 'ticket') { const m = /^tm(\d+)$/.exec(String(r.used)), tm = m ? this.get('tmsgs', m[1]) : null, t = this.get('tickets', tm ? tm.tid : r.tid); return this.canSee(a, t); } return true; }   // t2808: the ticket comes from the message that owns the picture (a picture attached while OPENING a ticket has tid=null)
-  img(a, id, thumb) { const r = H_RE.test(String(id)) ? this.get('atts', id) : null; if (!this.canSeeAtt(a, r)) return null; const b = this.readBlob(r.h, thumb); if (!b && !this.want.has(r.h)) this.want.set(r.h, 0); return b; }
+  imgStatus(a, id, thumb) { const r = H_RE.test(String(id)) ? this.get('atts', id) : null; if (!this.canSeeAtt(a, r)) return { status: 'denied', data: null };
+    const b = this.readBlob(r.h, thumb); if (b) return { status: 'ok', data: b };
+    if (r.h && H_RE.test(r.h)) { this.want.set(r.h, 0); this.askBlobs(); }
+    return { status: 'missing-blob', data: null }; }
+  img(a, id, thumb) { return this.imgStatus(a, id, thumb).data; }
   // ---- ideas ----
   votesOf(id) { let n = 0; for (const [k, r] of this.m.votes) if (r.on && k.startsWith(id + '|')) n++; return n; }
   ideaOut(r, viewer = '') { return { id: Number(r.id), at: r.at, body: r.body, status: r.st || 'new', votes: this.votesOf(r.id), mine: !!(viewer && (this.get('votes', r.id + '|' + viewer) || {}).on), from: this.pub(r.a) }; }
@@ -157,7 +161,7 @@ export class CommsExtras {
     tx = clean(tx); if (tx && !/^[0-9A-Fa-f]{64}$/.test(tx)) return { error: 'tx hash: 64 hex', code: 400 };
     const n = this.now(), id = this.nextId(), mid = this.nextId();
     const t = this.put('tickets', id, { id, a, cat: category, subj: subject, tx: tx ? tx.toUpperCase() : null, st: 'waiting_staff', at: n, up: n, closedAt: null });
-    this.put('tmsgs', mid, { id: mid, tid: id, a, body: v.b, staff: this.isStaff(a), at: n, atts: ta.rows.map(r => r.id) }); this.bind(ta.rows, 'tm' + mid);
+    this.put('tmsgs', mid, { id: mid, tid: id, a, body: v.b, staff: this.isStaff(a), at: n, atts: ta.rows.map(r => r.id) }); this.bind(ta.rows, 'tm' + mid, id);
     if (!this.isStaff(a)) this.notify('ticket_new', { no: tNo(id), from: this.pub(a).name, cat: TICKET_CATS[category], subject, text: v.b, atts: ta.rows.length });
     this.emit({ t: 'ticketEv', id, extra: { new: true } }); return { ok: true, ticket: this.tOut(t) };
   }
@@ -167,7 +171,7 @@ export class CommsExtras {
     const ta = this.takeAtts(a, atts, { ctx: 'ticket', ticketId: id }); if (ta.error) return ta;
     const g = await this.gate(a, { need: 'any' }); if (g) return g; const v = this.body(text, a, MAX_LEN, { allowEmpty: ta.rows.length > 0 }); if (v.error) return { ...v, code: 400 };
     const n = this.now(), mid = this.nextId(), status = st && t.a !== a ? 'answered' : 'waiting_staff';
-    this.put('tmsgs', mid, { id: mid, tid: Number(id), a, body: v.b, staff: st, at: n, atts: ta.rows.map(r => r.id) }); this.bind(ta.rows, 'tm' + mid);
+    this.put('tmsgs', mid, { id: mid, tid: Number(id), a, body: v.b, staff: st, at: n, atts: ta.rows.map(r => r.id) }); this.bind(ta.rows, 'tm' + mid, Number(id));
     this.put('tickets', id, { ...t, st: status, up: n, closedAt: null }); this.emit({ t: 'ticketEv', id, extra: { reply: true, staff: st } });
     if (!st) this.notify('ticket_reply', { no: tNo(id), from: this.pub(a).name, text: v.b, atts: ta.rows.length });
     return this.ticket(a, id);

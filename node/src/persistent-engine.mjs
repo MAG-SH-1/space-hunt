@@ -22,10 +22,10 @@ const canon = v => v instanceof Map ? '{' + [...v.entries()].sort((a, b) => Stri
   : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
   : JSON.stringify(v === undefined ? null : v);
 
-export function makePersistentEngine({ starmap, cfg = {}, leaders = null, payouts = null, confirmed = null, overdue = null }) {
+export function makePersistentEngine({ starmap, cfg = {}, leaders = null, payouts = null, confirmed = null, overdue = null, onEvent = null }) {
   const players = new Map();   // shared with hunt.playerKeys: address -> session pub hex (latest ticket)
   const create = () => {
-    const rt = new PersistentRuntime({ starmap, cfg, leaders, payouts });
+    const rt = new PersistentRuntime({ starmap, cfg, leaders, payouts, onEvent });
     players.clear();
     return { rt, tick: 0, paused: false, endTick: Infinity, players };
   };
