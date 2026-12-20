@@ -137,8 +137,14 @@ function avatarChanged(address, url) {
 const imgCache = new Map();
 function imgUrl(id, thumb) {
   const k = id + (thumb ? ':t' : '');
-  if (!imgCache.has(k)) imgCache.set(k, fetch('/api/comms/img?id=' + encodeURIComponent(id) + (thumb ? '&thumb=1' : ''), { cache: 'no-store', headers: { authorization: 'Bearer ' + TOKEN } })
-    .then(r => { if (!r.ok) throw new Error('img ' + r.status); return r.blob(); }).then(b => URL.createObjectURL(b)).catch(e => { imgCache.delete(k); throw e; }));
+  const u = '/api/comms/img?id=' + encodeURIComponent(id) + (thumb ? '&thumb=1' : '');
+  const load = attempt => fetch(u, { cache: 'no-store', headers: { authorization: 'Bearer ' + TOKEN } })
+    .then(r => {
+      if ((r.status === 503 || r.status === 404) && attempt < 1) return new Promise(res => setTimeout(res, 1200)).then(() => load(attempt + 1));
+      if (!r.ok) throw new Error('img ' + r.status);
+      return r.blob();
+    }).then(b => URL.createObjectURL(b));
+  if (!imgCache.has(k)) imgCache.set(k, load(0).catch(e => { imgCache.delete(k); throw e; }));
   return imgCache.get(k);
 }
 function attGrid(atts) {

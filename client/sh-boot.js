@@ -145,10 +145,12 @@
       var hd0 = new Headers(opts.headers || {}), own = hd0.get('authorization');
       if (own && /^\/api\/comms\//.test(path)) { var ct = own.replace(/^Bearer\s+/i, ''); if (ct.split('.').length === 2) S.commsTok = ct; }   // t2124: chat token, reused as the /ws/comms auth frame
       if (tok && !own) hd0.set('authorization', 'Bearer ' + tok); opts.headers = hd0;
+      var isCommsImg = /^\/api\/comms\/img(\?|$)/.test(path);
       function next() {
         var n = list[i++];
         return NativeFetch(n.base + path, opts).then(function (r) {
-          if ((r.status === 502 || r.status === 503 || r.status === 504) && retry && i < list.length) { markBad(n); return next(); }
+          if (isCommsImg && r.status === 404 && retry && i < list.length) return next();
+          if ((r.status === 502 || r.status === 503 || r.status === 504) && retry && i < list.length) { if (!isCommsImg || r.status !== 503) markBad(n); return next(); }
           return r;
         }, function (e) { markBad(n); if (retry && i < list.length) return next(); throw e; });
       }
