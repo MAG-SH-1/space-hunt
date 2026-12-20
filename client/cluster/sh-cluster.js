@@ -8,7 +8,7 @@
 // Enabled by <html data-sh-cluster="on"> (t2320: set in index.html) or a live QR sign-in session. No secrets.
 // t2320: the temporary crew flag of the old maintenance-page login is gone; who may play is decided by the Pages Function allowlist
 //        (QR sign-in and ticket payloads). Tickets: same-origin Function /api/xaman-pay/ticket (was DO sh-ticketpay).
-import { ClusterSocket, loadFinished, leaderUnreachable, markLeaderOk, leaderRecentlyOk, LEADER_HEALTH } from './cluster-socket.js?v=t2283-fire-guard-smooth-v1-t2350-finish-smooth-v1-t2360c-standby-v1-t2619-qexit-v1-t2655-gate-v1-t2721u-s121-v3-t2800-v4-t2801v3-t2802v5-t2803v1-t3020v7-t3032v8';
+import { ClusterSocket, loadFinished, leaderUnreachable, markLeaderOk, leaderRecentlyOk, LEADER_HEALTH } from './cluster-socket.js?v=t2283-fire-guard-smooth-v1-t2350-finish-smooth-v1-t2360c-standby-v1-t2619-qexit-v1-t2655-gate-v1-t2721u-s121-v3-t2800-v4-t2801v3-t2802v5-t2803v1-t3020v7-t3032v8-t3048v1';
 import { gameKey } from './game-key.js';
 import { fetchHuntSettlement, xahauRpc } from '../hunt-settle.mjs?v=t2640-audit-v1-t2800-v4-t2801v3';   // t2655 B: same module instance as main.js
 import { ageOf, leftAfterAge, roomPhaseLeft, clockPoint, clockMoved } from '../hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-v7';
@@ -253,7 +253,7 @@ export class HuntBridge {
       else if (!this.live && (prev.phase !== this.hr.phase || prev.session !== this.hr.session)) this.deliver({ t: 'phase', phase: ph, session: this.hr.session, leftMs: lm, serverTime: Date.now(), bridge: true });
       else if (!this.live && clockMoved(this.clk, pt)) this.deliver({ t: 'phase', phase: ph, session: this.hr.session, leftMs: lm, serverTime: Date.now(), bridge: true });   // t2370: lobby/verify clock appeared or moved (first ticket seen after the phase msg) -> client chip counts from the real time
       this.clk = pt;
-      if (!this.live && this.hr.capacity) this.deliver({ t: 'seat-capacity', current: this.hr.capacity, next: null });
+      if (!this.live && this.hr.capacity && !(this.ps && this.ps.enabled)) this.deliver({ t: 'seat-capacity', current: this.hr.capacity, next: null });   // t3049: the persistent sector has no classic seat cap (hunt-room 1/1 raised the «Sector full» modal on refresh)
       if (this.live) { const st = clusterStats(this.hr).stats; if (st && this.hr.cluster) this.deliver({ ...st, t: 'stats' }); }   // t2283: in-hunt bank row
       if (this.ps && this.ps.enabled) {
         const isSpec = !!(this.join && this.join.role === 'spectator');

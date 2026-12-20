@@ -11,7 +11,7 @@ import { initAutonomyPanel } from './autonomy-panel.mjs?v=t2800-v4-t2801v3';   /
 // Космическая охота · 3D-космос воронов. Мир = starmap Odin's Eye (через прокси serve.mjs) → звёзды-аккаунты на плоском торе.
 // Оси: логика (x, y — плоскость тора, z — высота) → Three.js (X = x, Z = y, Y = z). Рендер 3×3 копии сектора, шва нет.
 import * as THREE from 'three';
-import { pmSample, pmStep } from './peer-motion.mjs?v=t1781-peermotion-v1-t2283-smooth-v1-t2350-finish-smooth-v1';   // t1781u: плавное движение чужих кораблей при рваном приходе пакетов
+import { pmSample, pmStep } from './peer-motion.mjs?v=t1781-peermotion-v1-t2283-smooth-v1-t2350-finish-smooth-v1-t3048v1';   // t1781u: плавное движение чужих кораблей при рваном приходе пакетов
 import { ckLeft, huntShownMs } from './hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-v7';   // t2370: one clock helper for HUD / hub bar / modal
 import { createSky } from './sky-bg.js?v=t1399-sky-b-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1';   // t1399u: бесшовное небо
 import {createVolleyPlan,predictedVolley,createPlasmaView,createHitBudget} from './plasma-authority-ui.mjs?v=t1229-own-origin-v1-t1381-range1200-v1-t1546-holonozzle-v1-t1552-seethru-v1-t1554-domerelief-v1-t1550-rodpulse-v1-t1551-glowfade-v1-t1555-noscale-v1-t1558-lancewave-v1-t1556-portdots-v1-t1557-scarabgaps-v1-t1560-lancepingpong-v1-t1562-boostplasma-v1-t1565-lancearcs-v1-t1567-lancearcs-v2-t1585-mantaB-v1-t1598-catamaranB-v1-t1599-domeC-v1-t1600-mantaC-v1-t1601-beetleC-v1-t1626-sessionmapA-v1-t1645-hitflashB-v1-t2721u-s121-v3';   // t1381u: life cap 2→3 s (R_HIT 1200 / 540 = 2.22 s)
@@ -46,7 +46,7 @@ import { CAM_ZOOM_DEFAULT, CAM_ZOOM_MIN, CAM_ZOOM_MAX, wheelZoom, smoothZoom, pu
 import { lootCapsuleMesh, updateLootCapsule, pulseLootCapsules } from './loot-capsule.js';
 import { attachAppearance } from './appearance-v2.mjs?v=t2995-persistent-v1';
 import { attachGuardAppearance, appearing as psGuardAppearing } from './appearance-guards.mjs?v=t3006-guards-v1';   // captain 18.12 18:43
-import { createPersistentClient, createPersistentModeController } from './persistent-protocol.mjs?v=t2995-persistent-v1-t3032v8';   // persistent sector client protocol (inert until the node sends ps-* messages)   // persistent sector: variant 2 appearance for new treasures and temporary docks   // t819u: клад = 3D-капсула B «Кристалл» (процедурно)
+import { createPersistentClient, createPersistentModeController } from './persistent-protocol.mjs?v=t2995-persistent-v1-t3032v8-t3048v1';   // persistent sector client protocol (inert until the node sends ps-* messages)   // persistent sector: variant 2 appearance for new treasures and temporary docks   // t819u: клад = 3D-капсула B «Кристалл» (процедурно)
 import { eyeSurfaceTextures, eyeAtmosphereMaterial } from './eye-planet.js?v=t1697-eyeglow-v1';   // t803u: детальная вращающаяся поверхность Eye (процедурно)   // стражи клада: процедурный 3D-корпус Wardspike (эскиз A)
 const C = window.Cosmos, L = C.L;
 // t760u: значки UI — SVG из спрайта #icoSprite (index.html) вместо эмодзи; icons(html) меняет глыфы в готовом HTML, setIco(el, text) — для простого текста (экранирует)
@@ -5999,7 +5999,7 @@ function finishDockExit(why, dk0) {
   if (net.ws && net.ws.readyState === 1) {
     if (why === 'timeout' && S.cargo > 0) log(globalThis.SpaceHuntI18n.t("m0328",{p0:(S.cargo)}), 'red');
     const psActive = !!(PS_CLIENT && PS_CLIENT.state.active);
-    try { if (psActive) netSend({ t: 'leave', final: true, why: dk.none ? 'exit' : 'dock' });   // persistent sector: final leave -> ps exit (same signed socket)
+    try { if (psActive) netSend({ t: 'leave', final: true, why: dk.none ? 'exit' : 'dock' }, true);   // persistent sector: final leave -> ps exit (same signed socket)
       else net.ws.send(JSON.stringify({ t: 'leave', final: true, why: dk.none ? 'exit' : 'dock' })); } catch (_) {}   // t2714u: the ONE final leave (cluster-socket.js:181 signs _leave {final:true})
     try { console.info('[t2714u] leave final', why); } catch (_) {}
     net.left = true;
@@ -6053,8 +6053,8 @@ const peers = new Map();                  // address → { address, name, x, y, 
 const peerLayer = new THREE.Group(); scene.add(peerLayer);
 const pshots = [];                        // чужие заряды — только картинка, урон считает стрелявший + сервер
 const PEER_COLORS = [0x46e8ff, 0xffc84a, 0x9dff6a, 0xff8ad8, 0xb39dff];
-function netSend(m) { if (PS_CLIENT && PS_CLIENT.state.active) { m = PS_CLIENT.translate(m); if (!m) return; }   // persistent sector: game messages -> ps inputs (signed by the same socket)
-  if (net.ok && net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(net.rules?.authority>=2 ? {...m,epoch:net.epoch,seq:++net.seq} : m)); }
+function netSend(m, force) { if (PS_CLIENT && PS_CLIENT.state.active) { m = PS_CLIENT.translate(m); if (!m) return; }   // persistent sector: game messages -> ps inputs (signed by the same socket). t3048: force = the final exit goes out even when net.ok dropped (the node seat is only freed by this frame)
+  if ((force || net.ok) && net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(net.rules?.authority>=2 ? {...m,epoch:net.epoch,seq:++net.seq} : m)); }
 
 // t2721u safety net: the node's own-ship row. > OWN_POS_TOL (+ 0.5 s of travel) on 2 consecutive rows -> adopt the node position (as on a big correction / resume)
 const OWN_POS_TOL = 600; let ownPosMiss = 0;
@@ -6103,7 +6103,7 @@ function sendExplicitLeave(opts) {   // t2714u: non-final by default (seat parke
     try { resumeKeySet(null); } catch (_) {}
     try {
       const psActive = !!(typeof PS_CLIENT !== 'undefined' && PS_CLIENT && PS_CLIENT.state && PS_CLIENT.state.active);
-      if (psActive) netSend({ t: 'leave', final: true, why: opts.why || 'exit' });
+      if (psActive) netSend({ t: 'leave', final: true, why: opts.why || 'exit' }, true);
       else net.ws.send(JSON.stringify({ t: 'leave', final: true, why: opts.why || 'exit' }));
     } catch (_) {}
     net.left = true;
@@ -7025,7 +7025,10 @@ function updatePeers(dt) {
     if (p.seen && Number.isFinite(p.tx)) {   // t1781u: dead reckoning по скорости + мягкая коррекция (раньше — exp к последней точке: стоп при паузе пакетов, рывок на следующем)
       if (p.pm) pmStep(p, dt, performance.now() / 1000, C);
       else { p.x = C.wrap(p.x + C.wdelta(p.x, p.tx) * k); p.y = C.wrap(p.y + C.wdelta(p.y, p.ty) * k); p.z += (p.tz - p.z) * k; }
-      p.yaw += angWrap(p.tyaw - p.yaw) * k; p.pitch += (p.tpitch - p.pitch) * k;
+      // t3048 (was t2808) bug 2: heading from the same delayed sample as the position (peer-motion pmPredict, shortest arc); was the newest packet's
+      // heading on a 110 ms-old position -> nose ahead of the path in turns ("slides sideways / backwards").
+      const ty = p.pm && Number.isFinite(p.pmYaw) ? p.pmYaw : p.tyaw, tp = p.pm && Number.isFinite(p.pmPitch) ? p.pmPitch : p.tpitch;
+      p.yaw += angWrap(ty - p.yaw) * k; p.pitch += (tp - p.pitch) * k;
     }
     const show = !!(p.seen && p.alive) && peerRel(p).d <= R_GUARD_DRAW; p.g.visible = show; if (!show) continue;
     const r = peerRel(p), G = p.g, u = G.userData;
@@ -7255,6 +7258,10 @@ function huntOnlineNow() { try { if (!flowOn() || !net.ok || !S.started || S.end
 setInterval(() => { globalThis.__shHuntOnline = huntOnlineNow(); }, 1000);
 function ticketAdmissionMatches(kind, session) {
   const proof = ticketAdmissionProofs[kind];
+  // t3048 (was t2808 bug 3): a seat in a hunt this tab finished / left (Q exit, dock exit, session-finished) is no admission any more:
+  // after the results «Buy ticket» -> «hunt in progress» -> «Close» treated the old seat as paid (hide only) and left an empty hub.
+  // Not in the persistent sector: one sid lives on after an exit there, so a re-bought seat of the sid this tab left is a valid admission.
+  if (kind === 'ticket' && session && !isPsMode() && (isFinishedSid(session) || (exitedSid && finSidNum(session) === finSidNum(exitedSid)))) return false;
   return !!(proof && session && sessSame(proof.session, session) && proof.address === MY());   // t2631
 }
 function rememberTicketAdmission(kind, session, accepted) {
@@ -7344,26 +7351,32 @@ function renderTicketTimer() {
   if (!box || box.style.display === 'none') { clearInterval(renderTicketTimer._t); renderTicketTimer._t = null; return; }
   if (isPsMode()) { el.className = 'ticketTimer gold'; el.textContent = globalThis.SpaceHuntI18n.t('ps.ticketHeader'); const tt = $('ticketTitle'); if (tt) tt.textContent = globalThis.SpaceHuntI18n.t('ps.ticketTitle'); return; }
   const t = sessTiming();
-  if (!t) { el.className = 'ticketTimer dim'; el.textContent = globalThis.SpaceHuntI18n.t("m0455"); return; }
-  el.className = 'ticketTimer ' + (t.kind === 'end' || t.kind === 'closed' || t.kind === 'held' ? 'red' : 'gold');
-  if (t.kind === 'held') el.textContent = globalThis.SpaceHuntI18n.t(t.stalled ? 'hunt.wait.heldLbStalled' : 'hunt.wait.heldLb');
-  else if (t.kind === 'closed') el.innerHTML = t.ms <= 0
-    ? globalThis.SpaceHuntI18n.t("ticket.paymentsClosed")
-    : (globalThis.SpaceHuntI18n.t("ticket.paymentsClosed")+" ")+"<b>"+(fmtDur(t.ms))+"</b>";
-  else if (t.kind === 'start') el.innerHTML = t.ms <= 0
-    ? globalThis.SpaceHuntI18n.t("m0456")
-    : (globalThis.SpaceHuntI18n.ht("m0457",{p0:(fmtDur(t.ms))})+" ")+"<b>"+(fmtDur(t.ms))+"</b>";
-  else if (t.kind === 'end') el.innerHTML = icons((globalThis.SpaceHuntI18n.ht("m0458",{p0:(fmtDur(t.ms))})+" ")+"<b>"+(fmtDur(t.ms))+"</b>");
-  else el.innerHTML = t.ms > 0
-    ? (globalThis.SpaceHuntI18n.ht("m0459",{p0:(fmtDur(t.ms))})+" ")+"<b>"+(fmtDur(t.ms))+"</b>"+(" "+globalThis.SpaceHuntI18n.ht("m0460",{p0:(fmtDur(t.ms))}))
-    : globalThis.SpaceHuntI18n.t("m0461");
+  // t3048 (was t2808 bug 3): the «hunt in progress» box opens from the room's hunt/extract answer; a sale/lobby clock line («waiting for hunters»)
+  // under that title contradicts it. Until the clock says the hunt is running, show «synchronizing» and re-read the room (below).
+  const sync = !t || (box.dataset.state === 'live' && t.kind !== 'end');
+  if (sync) { el.className = 'ticketTimer dim'; el.textContent = globalThis.SpaceHuntI18n.t("m0455"); }
+  else {
+    el.className = 'ticketTimer ' + (t.kind === 'end' || t.kind === 'closed' || t.kind === 'held' ? 'red' : 'gold');
+    if (t.kind === 'held') el.textContent = globalThis.SpaceHuntI18n.t(t.stalled ? 'hunt.wait.heldLbStalled' : 'hunt.wait.heldLb');
+    else if (t.kind === 'closed') el.innerHTML = t.ms <= 0
+      ? globalThis.SpaceHuntI18n.t("ticket.paymentsClosed")
+      : (globalThis.SpaceHuntI18n.t("ticket.paymentsClosed")+" ")+"<b>"+(fmtDur(t.ms))+"</b>";
+    else if (t.kind === 'start') el.innerHTML = t.ms <= 0
+      ? globalThis.SpaceHuntI18n.t("m0456")
+      : (globalThis.SpaceHuntI18n.ht("m0457",{p0:(fmtDur(t.ms))})+" ")+"<b>"+(fmtDur(t.ms))+"</b>";
+    else if (t.kind === 'end') el.innerHTML = icons((globalThis.SpaceHuntI18n.ht("m0458",{p0:(fmtDur(t.ms))})+" ")+"<b>"+(fmtDur(t.ms))+"</b>");
+    else el.innerHTML = t.ms > 0
+      ? (globalThis.SpaceHuntI18n.ht("m0459",{p0:(fmtDur(t.ms))})+" ")+"<b>"+(fmtDur(t.ms))+"</b>"+(" "+globalThis.SpaceHuntI18n.ht("m0460",{p0:(fmtDur(t.ms))}))
+      : globalThis.SpaceHuntI18n.t("m0461");
+  }
+  if (!t) return;
   // t1897: at verify the ticket window shows sales closed, no Preparing payment spinner
   if ((box.dataset.state === 'offer' || box.dataset.state === 'cancelled' || box.dataset.state === 'pending' || box.dataset.state === 'denied') && t.kind === 'closed' && box.dataset.kind !== 'next') {
     showTicketSalesClosed();
   }
   // окно «охота идёт» до входа: сессия кончилась — перечитать сектор и предложить купить билет
-  if (box.dataset.state === 'live' && t.kind === 'end' && t.ms <= 0 && !(S.started && !S.ended) && !renderTicketTimer._busy) {
-    renderTicketTimer._busy = true;
+  if (box.dataset.state === 'live' && (sync || (t.kind === 'end' && t.ms <= 0)) && !(S.started && !S.ended) && !renderTicketTimer._busy && !(performance.now() - (renderTicketTimer._at || -1e9) < 3000)) {
+    renderTicketTimer._busy = true; renderTicketTimer._at = performance.now();
     fetchRoomClock().then(ck => { renderTicketTimer._busy = false; if (box.dataset.state !== 'live' || box.style.display === 'none') return;
       if (!ck || (ck.phase !== 'hunt' && ck.phase !== 'extract')) { $('ticketText').textContent = globalThis.SpaceHuntI18n.t("m0463"); $('ticketBuy').style.display = ''; } });
   }
@@ -8124,7 +8137,7 @@ function autoTarget() {
 const fmtClk = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 function clockModel() {
   if (typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isEnabled()) {
-    if (PS_MODE.isActive() && PS_CLIENT && PS_CLIENT.state.you) {
+    if (PS_MODE.isActive() && !S.ended && PS_CLIENT && PS_CLIENT.state.you) {   // t3048: after the local exit the seat timer is not shown over the results menu (ps-state may still arrive until ps-exit)
       const you = PS_CLIENT.state.you, text = PS_CLIENT.timerText(you), ex = you.state === 'extract';
       const playMs = (PS_CLIENT.state.timers && PS_CLIENT.state.timers.playMs) || C.HUNT_MS;
       const extMs = (PS_CLIENT.state.timers && PS_CLIENT.state.timers.extractMs) || C.EXTRACT_MS;
@@ -8826,7 +8839,7 @@ function seatGateTick(force) {
 }
 setInterval(seatGateTick, 500);
 // t2631: a node socket that is open while nobody plays (menu / results, player chose the hub or exited) must not hold a seat: close it (the leave went out already)
-setInterval(() => { try { if ((!S.started || S.ended) && net.ws && net.ok && net.nodeWs === net.ws && !(net.exitAt && Date.now() - net.exitAt < 8000) && FLOW.isFinished(net.session)) { const w = net.ws; net.ws = null; net.ok = false; try { w.close(); } catch (_) {} try { console.warn('[seat] closed idle node socket (menu)'); } catch (_) {} } } catch (_) {} }, 2000);
+setInterval(() => { try { if ((!S.started || S.ended) && net.ws && net.ok && net.nodeWs === net.ws && !(net.exitAt && Date.now() - net.exitAt < 8000) && !(typeof PS_CLIENT !== 'undefined' && PS_CLIENT && PS_CLIENT.state.active) && FLOW.isFinished(net.session)) { const w = net.ws; net.ws = null; net.ok = false; try { w.close(); } catch (_) {} try { console.warn('[seat] closed idle node socket (menu)'); } catch (_) {} } } catch (_) {} }, 2000);
 // ---- t2631: sign-in loss: reason + timestamps for diagnosis (no tokens), a message instead of a bare QR, hold while a paid seat is live
 function authLossInfo() {
   let kind = 'ended', qrExp = 0, qrExpired = false, haveLocal = false;
@@ -8919,7 +8932,7 @@ function waitTroubleNote() {   // t2800 v3: FLOW.startTrouble() is the one owner
 function huntWaitReleased() { try { flash.innerHTML = ''; flash.style.opacity = 0; flashT = 0; } catch (_) {} }   // t2515: no stale «waiting for hunters» chip after entry
 createHuntWaitBlock({ getInfo: huntWaitInfo, onRelease: huntWaitReleased, t: (k, a) => globalThis.SpaceHuntI18n.t(k, a) });
 
-window.__hunt = { psSeatListed, psResumeWaiting, autoEnterPaidSeat, PS_RESUME_GRACE_MS, idleCd: () => idleCd, idleUi: () => idleUi, authRevoked, liveHuntHold, seatGateTick, seatConfirmed, SEATGATE, sessSame, authLossInfo, huntWaitInfo, paidLatch, readWaitSeat, lastLiveHunterKnown, sendExplicitLeave, noteHuntSnap, exitToMainMenu, lifeNoteLost, HW, setWaitSeat, clearWaitSeat, waitFmtAmounts, mintSupplyFetch, mintSupplyWatch, mintSupplyStop, get mintSupply() { return mintSupplyLast; },  lootCaps, guardSeen, LOOT_FOG_U, get AUTH() { return AUTH; }, openMint, closeMint, ticketGated, applyTicketGate, openProfile, get profile() { return profile; }, get ownedShips() { return owned; }, myNick, NFT_SHIP_OWNERSHIP_STUB, ravenPaintTex, camera, scene, renderer, segHitsShip, shipBox, hullBox, shipHull, get hull() { return hull(); }, ship, HB_PAD, BIO_SCALE, HIT_ZONE, get camZoom() { return camZoom; }, get camZoomTarget() { return camZoomT; }, setCamZoom: z => { camZoomT = wheelZoom(z, 0); return camZoomT; }, CAM_ZOOM_DEFAULT, CAM_ZOOM_MIN, CAM_ZOOM_MAX, get myHitBox() { return shipBox(ship); }, peerBox: a => { const p = peers.get(a); return p && p.g ? shipBox(p.g.userData.body) : null; }, get shipSkin() { return { bio: !!(localBio && localBio.visible), def: shipDefault.visible, nft: shipNft.visible && nftDef ? nftDef.id : 0, base: !!(baseMesh && baseMesh.visible && shipNft.visible), captain: CAPTAIN_SHIP_ADDR }; }, get baseShip() { return Object.assign({ active: baseOn(), shot: BASE_SHOT, dmg: dmgOut() }, BASE_STATS); }, get nftShip() { return nftDef ? Object.assign({ active: nftActive(), shot: nftShot, dmg: dmgOut() }, nftStats) : null; }, applyNftShipSkin, buildNftShip: NFT.buildNftShip, nftCatalog: NFT.listShips(), NFT, dmgOut, boltSpeed, makePeerShip, upsertPeer, fireComet, fireTxComet, arcMat, get arcGeo() { return arcGeo; }, get arcEdgeCount() { return arcEdgeCount; }, updateEdgeFx, get txFeedOk() { return txFeedOk; }, get txCometCount() { return txCometCount; },  planetR, solids, collidePlanets,  net, peers, onNet, sendState, get netT() { return netT; }, get bank() { return bank; }, R_SAFE, eyeAmbLevel, eyeProx, EYE_MIX, EYE_MUSIC_DUCK, roamRadarLevel, roamRadar, ROAM_RR, BANK_BOOKS, unloadCargo, releaseDue, get safe() { return safeNow; }, S, C, get world() { return world; }, R_SHOP, R_AGGRO, ROAM_SPOT, ROAM_LOSE, R_HIT, PLAYER_HP, GUARD_HP, DMG_OUT, DMG_IN, GUARD_FIRE, chase, roamers, get roamNet() { return roamNet(); }, applyRoamSnap, roamFireQ, onRoamFire, netGuardT, applyGhp, spawnVisBolt, shots, gshots, booms, farBooms, spawnGuardExplode, spawnFarBoomDots, boomAhead, pickGuard, damagePlayer, restartSession, showDeathPanel, hideDeathPanel, dieOnline, lootNearest, get volley() { return volley; }, get HOME() { return HOME; }, attack, startSession, endSession, showMainMenu, openStats, renderMine, lifeGet, get dock() { return curDock; }, sim(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) frame(0, dt); }, clickDock(a) { const b = document.querySelector(`#dock [data-a="${a}"]`); if (b && !b.disabled) { b.click(); return true; } return false; } };
+window.__hunt = { huntExitFinal, psSeatListed, psResumeWaiting, autoEnterPaidSeat, PS_RESUME_GRACE_MS, idleCd: () => idleCd, idleUi: () => idleUi, authRevoked, liveHuntHold, seatGateTick, seatConfirmed, SEATGATE, sessSame, authLossInfo, huntWaitInfo, paidLatch, readWaitSeat, lastLiveHunterKnown, sendExplicitLeave, noteHuntSnap, exitToMainMenu, lifeNoteLost, HW, setWaitSeat, clearWaitSeat, waitFmtAmounts, mintSupplyFetch, mintSupplyWatch, mintSupplyStop, get mintSupply() { return mintSupplyLast; },  lootCaps, guardSeen, LOOT_FOG_U, get AUTH() { return AUTH; }, openMint, closeMint, ticketGated, applyTicketGate, openProfile, get profile() { return profile; }, get ownedShips() { return owned; }, myNick, NFT_SHIP_OWNERSHIP_STUB, ravenPaintTex, camera, scene, renderer, segHitsShip, shipBox, hullBox, shipHull, get hull() { return hull(); }, ship, HB_PAD, BIO_SCALE, HIT_ZONE, get camZoom() { return camZoom; }, get camZoomTarget() { return camZoomT; }, setCamZoom: z => { camZoomT = wheelZoom(z, 0); return camZoomT; }, CAM_ZOOM_DEFAULT, CAM_ZOOM_MIN, CAM_ZOOM_MAX, get myHitBox() { return shipBox(ship); }, peerBox: a => { const p = peers.get(a); return p && p.g ? shipBox(p.g.userData.body) : null; }, get shipSkin() { return { bio: !!(localBio && localBio.visible), def: shipDefault.visible, nft: shipNft.visible && nftDef ? nftDef.id : 0, base: !!(baseMesh && baseMesh.visible && shipNft.visible), captain: CAPTAIN_SHIP_ADDR }; }, get baseShip() { return Object.assign({ active: baseOn(), shot: BASE_SHOT, dmg: dmgOut() }, BASE_STATS); }, get nftShip() { return nftDef ? Object.assign({ active: nftActive(), shot: nftShot, dmg: dmgOut() }, nftStats) : null; }, applyNftShipSkin, buildNftShip: NFT.buildNftShip, nftCatalog: NFT.listShips(), NFT, dmgOut, boltSpeed, makePeerShip, upsertPeer, fireComet, fireTxComet, arcMat, get arcGeo() { return arcGeo; }, get arcEdgeCount() { return arcEdgeCount; }, updateEdgeFx, get txFeedOk() { return txFeedOk; }, get txCometCount() { return txCometCount; },  planetR, solids, collidePlanets,  net, peers, onNet, sendState, get netT() { return netT; }, get bank() { return bank; }, R_SAFE, eyeAmbLevel, eyeProx, EYE_MIX, EYE_MUSIC_DUCK, roamRadarLevel, roamRadar, ROAM_RR, BANK_BOOKS, unloadCargo, releaseDue, get safe() { return safeNow; }, S, C, get world() { return world; }, R_SHOP, R_AGGRO, ROAM_SPOT, ROAM_LOSE, R_HIT, PLAYER_HP, GUARD_HP, DMG_OUT, DMG_IN, GUARD_FIRE, chase, roamers, get roamNet() { return roamNet(); }, applyRoamSnap, roamFireQ, onRoamFire, netGuardT, applyGhp, spawnVisBolt, shots, gshots, booms, farBooms, spawnGuardExplode, spawnFarBoomDots, boomAhead, pickGuard, damagePlayer, restartSession, showDeathPanel, hideDeathPanel, dieOnline, lootNearest, get volley() { return volley; }, get HOME() { return HOME; }, attack, startSession, endSession, showMainMenu, openStats, renderMine, lifeGet, get dock() { return curDock; }, sim(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) frame(0, dt); }, clickDock(a) { const b = document.querySelector(`#dock [data-a="${a}"]`); if (b && !b.disabled) { b.click(); return true; } return false; } };
 
 // t1061: телефон — fullscreen в landscape во время охоты + подсказка «поверни»
 (function phoneLandscapeFS() {
@@ -9017,6 +9030,13 @@ try {
 var PS_CLIENT = null;
 var PS_MODE = null;
 // persistent sector hooks: draw ps-state with the game's own objects; inert until a ps-welcome arrives
+function psExitRetry() {   // t3048: ONE owner of the exit re-send: after the final exit (net.left) a ps-state that still arrives means the node kept the seat; <= 6 sends, 1.5 s apart, ends with ps-exit (state.active false)
+  if (!net.left || psExitRetry._n >= 6) return;
+  const now = performance.now(); if (now - (psExitRetry._at || -1e9) < 1500) return;
+  psExitRetry._at = now; psExitRetry._n = (psExitRetry._n || 0) + 1;
+  try { netSend({ t: 'leave', final: true, why: 'exit' }, true); } catch (_) {}
+}
+psExitRetry._n = 0;
 const PS_HUD = (() => { let prev = null; return (text, warn, extract) => { const el = $('sessionClockTime'), box = $('sessionClock'), lb = $('sessionClockLabel');
     if (!el) return;
     if (text) { if (prev == null) prev = el.textContent; el.textContent = text; el.style.color = warn ? '#ff3344' : ''; if (box) box.classList.toggle('ps-warn', !!warn); if (lb && extract != null) lb.textContent = extract ? 'EXTRACT' : (lb.dataset.psKeep ||= lb.textContent); }
@@ -9025,6 +9045,7 @@ PS_MODE = createPersistentModeController({
   getClient: () => PS_CLIENT,
   getClusterPs: () => globalThis.__shPersistent || null,
   hooks: {
+    me: () => MY(),
     applyEnter({ m, spectator, you, role, phase }) {
       net.ok = true;
       S.ended = false; S.dead = false; S.cleared = false;
@@ -9037,12 +9058,14 @@ PS_MODE = createPersistentModeController({
         net.volleyPlan.clear(); net.volleyPlan.merge(m.volleyPlan, true); net.guardSnap = new Map();
         try { plasmaUI.reset(net.session, m.connectionRef); } catch (_) {}
       }
-      if (you && [you.x, you.y, you.z].every(Number.isFinite)) { S.x = you.x; S.y = you.y; S.z = you.z || 0; }
+      try { sessionStorage.setItem('hunt.resuming', '1'); } catch (_) {}
+      try { if (!S.started && typeof startSession === 'function') startSession(); } catch (_) {}
+      // t3049: the server's own position/hp/cargo AFTER startSession (its spawnAt(HOME) would overwrite them): a re-attached seat continues where the node has the ship
+      if (you && [you.x, you.y, you.z].every(Number.isFinite)) { S.x = you.x; S.y = you.y; S.z = you.z || 0; S.vx = S.vy = S.vz = 0; S.pin = { x: S.x, y: S.y, z: S.z }; camInit = false; }
       if (you && Number.isFinite(you.hp)) S.hp = you.hp;
       if (you && Number.isFinite(you.cargo)) S.cargo = you.cargo;
       if (you && Number.isFinite(you.balance)) S.balance = you.balance;
-      try { sessionStorage.setItem('hunt.resuming', '1'); } catch (_) {}
-      try { if (!S.started && typeof startSession === 'function') startSession(); } catch (_) {}
+      psExitRetry._n = 0;
       S.role = role; S.phase = phase; S.ended = false; S.dead = false; S.cleared = false;
       try { hideTicket(); } catch (_) {}
       try { cloakHuntView(false); } catch (_) {}
@@ -9054,6 +9077,7 @@ PS_MODE = createPersistentModeController({
       try { syncScreen(); } catch (_) {}
     },
     applySync({ you, text, phase }) {
+      if (S.ended) { psExitRetry(); PS_HUD('', false); return; }   // t3048: the local exit is done but the node still sends ps-state = the seat is alive (exit frame lost): no live timer over the results menu, send the exit again until ps-exit comes
       S.cleared = false;   // persistent sector: collecting all treasure never starts a legacy 1-min extract timer
       if (S.role === 'hunter' && !S.ended) S.phase = phase;
       if (Number.isFinite(you.cargo)) S.cargo = you.cargo;

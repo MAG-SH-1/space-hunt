@@ -18,7 +18,8 @@ function sessionToken() { try { const p = globalThis.SHBoot && globalThis.SHBoot
 export function loadFinished(st = globalThis.sessionStorage) { try { return new Set((JSON.parse(st.getItem(FIN_KEY) || '[]') || []).map(Number).filter(Boolean)); } catch { return new Set(); } }
 export function markFinished(sid, st = globalThis.sessionStorage) { const n = Number(sid); if (!n) return; const s = loadFinished(st); s.add(n); try { st.setItem(FIN_KEY, JSON.stringify([...s].slice(-8))); } catch {} }
 const CONTROL = new Set(['join', 'leave', 'ticket-request', 'pay-next', 'spectate']);
-const KEEP = new Set(['unload', 'repair', 'loot']);   // t2803: actions that must reach the node: queued until the next welcome (no 3 s age, no 16 cap), one per kind/target
+const KEEP = new Set(['unload', 'repair', 'loot']);
+const PS_PASS = new Set(['ps-state', 'ps-appear', 'ps-appear-list', 'ps-exit', 'ps-wait', 'ps-refused', 'payout', 'guard-snap', 'plasma', 'npc-fire', 'hurt', 'kill']);   // t2803: actions that must reach the node: queued until the next welcome (no 3 s age, no 16 cap), one per kind/target
 export const STATUS = ['connecting', 'lobby', 'live', 'leader-changed', 'reconnecting', 'node-unavailable', 'closed', 'auth-failed', 'leader-unreachable'];
 // t2655 (hunt #115/#116, 06.12): a follower redirects to the leader's wss URL; if that socket never says hello (TLS refused: self-signed
 //   leader cert, host down) the old client went follower -> redirect -> dead leader -> another follower ... for the whole hunt.
@@ -138,6 +139,7 @@ export class ClusterSocket {
   }
   async onNode(m) {
     if (m.t === 'hello') {
+      if (this.spectator) { this.raw({ t: 'spectate', address: this.address || 'spectator' }); return; }
       this.finished = loadFinished();
       const sid = this.sid || (m.sessions || []).filter(s => !this.finished.has(Number(s.sid))).reduce((a, s) => Math.max(a, s.sid), 0);
       if (!sid) { this.status('lobby', { waiting: 'session' }); setTimeout(() => this.ws && this.ws.close(), 3000); return; }
@@ -175,6 +177,15 @@ export class ClusterSocket {
     if (m.t === 'input-dropped') return this.deliver(m);   // t2721u v2 (node cwqehrze+): label/proto drop reply (<= 1/s)
     if (m.t === 'standby') { this.standby = m.standby || null; if (this.standby) this.openHold(this.standby); else this.dropHold(); return; }   // t2360c
     if (m.t === 'roamers' || m.t === 'pstate') return this.deliver(m);   // t2283 smooth: node ship snapshot with server velocity
+    if (m.t === 'ps-welcome') {
+      this.fails = 0; this.live = true; this.psMode = true; this.leader = m.node || this.leader;
+      this.open(); this.status('live', { node: m.node || null, sid: m.sid ?? this.sid, you: m.you || m.me || null, ps: true, spectator: !!m.spectator });
+      this.deliver(m);
+      if (this.lostAt) { this.stats.lastSwitchMs = Date.now() - this.lostAt; this.lostAt = 0; }
+      this.fastMs = 60; this.flushQueue();
+      return;
+    }
+    if (PS_PASS.has(m.t)) { if (m.t === 'ps-exit') this.psEnded = true; return this.deliver(m); }
   }
   open() { if (this.readyState === 1) return; this.readyState = 1; this.onopen && this.onopen({}); }
   deliver(m) {
@@ -201,7 +212,8 @@ export class ClusterSocket {
   // main.js -> cluster
   send(str) {
     let m; try { m = JSON.parse(str); } catch { return; }
-    if (CONTROL.has(m.t)) { if (m.t === 'leave') { if (m.final) markFinished(this.sid); if (this.live) { this.signed({ t: '_leave', final: !!m.final, c: this.label.conn }); this.leaving = this.chain; return void this.chain.then(() => setTimeout(() => this.close(), 300)); } return this.close(); } if (m.t !== 'join') try { this.onControl(m); } catch {} return; }
+    if (this.spectator) { if (m.t === 'leave') return this.close(); return; }
+    if (CONTROL.has(m.t)) { if (m.t === 'leave') { if (this.psMode) { if (m.final && this.live) { this.signed({ t: 'ps', k: 'exit' }); this.leaving = this.chain; /* t3049: close() waits (max 1.5 s) for the signed exit; Q-exit closed the socket at once and the node kept the seat in play */ } return; } if (m.final) markFinished(this.sid); if (this.live) { this.signed({ t: '_leave', final: !!m.final, c: this.label.conn }); this.leaving = this.chain; return void this.chain.then(() => setTimeout(() => this.close(), 300)); } return this.close(); } if (m.t !== 'join') try { this.onControl(m); } catch {} return; }
     if (!this.live) {   // like the live server: no input before welcome. t2360c: during a leader switch keep the last 'state' and up to 16 inputs (max 3 s old); t2803: KEEP actions wait for the next welcome
       if (this.queueing && m.t) { const now = Date.now(), k = KEEP.has(m.t) ? m.t + '|' + (m.address || '') : null; this.queue = this.queue.filter(q => (q.k ? q.k !== k : now - q.at < 3000) && !(m.t === 'state' && q.t === 'state')); if (k || this.queue.filter(q => !q.k).length < 17) this.queue.push({ t: m.t, k, str, at: now }); }
       return; }
