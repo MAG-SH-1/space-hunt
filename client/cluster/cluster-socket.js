@@ -19,7 +19,7 @@ export function loadFinished(st = globalThis.sessionStorage) { try { return new 
 export function markFinished(sid, st = globalThis.sessionStorage) { const n = Number(sid); if (!n) return; const s = loadFinished(st); s.add(n); try { st.setItem(FIN_KEY, JSON.stringify([...s].slice(-8))); } catch {} }
 const CONTROL = new Set(['join', 'leave', 'ticket-request', 'pay-next', 'spectate']);
 const KEEP = new Set(['unload', 'repair', 'loot']);
-const PS_PASS = new Set(['ps-state', 'ps-appear', 'ps-appear-list', 'ps-exit', 'ps-wait', 'ps-refused', 'payout', 'guard-snap', 'plasma', 'npc-fire', 'hurt', 'kill']);   // t2803: actions that must reach the node: queued until the next welcome (no 3 s age, no 16 cap), one per kind/target
+const PS_PASS = new Set(['ps-state', 'ps-appear', 'ps-appear-list', 'ps-exit', 'ps-wait', 'ps-refused', 'payout', 'guard-snap', 'plasma', 'npc-fire', 'hurt', 'kill', 'hull']);   // t3052: node v16 hull reply {t:'hull', nft, max, hp, denied, why} reaches main.js case 'hull'   // t2803: actions that must reach the node: queued until the next welcome (no 3 s age, no 16 cap), one per kind/target
 export const STATUS = ['connecting', 'lobby', 'live', 'leader-changed', 'reconnecting', 'node-unavailable', 'closed', 'auth-failed', 'leader-unreachable'];
 // t2655 (hunt #115/#116, 06.12): a follower redirects to the leader's wss URL; if that socket never says hello (TLS refused: self-signed
 //   leader cert, host down) the old client went follower -> redirect -> dead leader -> another follower ... for the whole hunt.
@@ -183,6 +183,7 @@ export class ClusterSocket {
       this.deliver(m);
       if (this.lostAt) { this.stats.lastSwitchMs = Date.now() - this.lostAt; this.lostAt = 0; }
       this.fastMs = 60; this.flushQueue();
+      try { const n = typeof globalThis.SH_NFT_ID === 'function' ? globalThis.SH_NFT_ID() : 0; if (n && !m.spectator) this.signed({ t: 'ps', k: 'hull', nft: n }); } catch {}   // t3052: tell the node v16 the selected NFT hull (v15 ignores it)
       return;
     }
     if (PS_PASS.has(m.t)) { if (m.t === 'ps-exit') this.psEnded = true; return this.deliver(m); }

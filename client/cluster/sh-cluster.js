@@ -8,7 +8,7 @@
 // Enabled by <html data-sh-cluster="on"> (t2320: set in index.html) or a live QR sign-in session. No secrets.
 // t2320: the temporary crew flag of the old maintenance-page login is gone; who may play is decided by the Pages Function allowlist
 //        (QR sign-in and ticket payloads). Tickets: same-origin Function /api/xaman-pay/ticket (was DO sh-ticketpay).
-import { ClusterSocket, loadFinished, leaderUnreachable, markLeaderOk, leaderRecentlyOk, LEADER_HEALTH } from './cluster-socket.js?v=t2283-fire-guard-smooth-v1-t2350-finish-smooth-v1-t2360c-standby-v1-t2619-qexit-v1-t2655-gate-v1-t2721u-s121-v3-t2800-v4-t2801v3-t2802v5-t2803v1-t3020v7-t3032v8-t3048v1';
+import { ClusterSocket, loadFinished, leaderUnreachable, markLeaderOk, leaderRecentlyOk, LEADER_HEALTH } from './cluster-socket.js?v=t2283-fire-guard-smooth-v1-t2350-finish-smooth-v1-t2360c-standby-v1-t2619-qexit-v1-t2655-gate-v1-t2721u-s121-v3-t2800-v4-t2801v3-t2802v5-t2803v1-t3020v7-t3032v8-t3048v1-t3052v1';
 import { gameKey } from './game-key.js';
 import { fetchHuntSettlement, xahauRpc } from '../hunt-settle.mjs?v=t2640-audit-v1-t2800-v4-t2801v3';   // t2655 B: same module instance as main.js
 import { ageOf, leftAfterAge, roomPhaseLeft, clockPoint, clockMoved } from '../hunt-clock.mjs?v=t2370-s71-v1-t2497-wait-v7';

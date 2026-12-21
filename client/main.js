@@ -2472,6 +2472,7 @@ let orbitYaw = 0, orbitPitch = 0;
 // NFT-корпус: HP = «Броня» карточки NFT (Scarab 118 → 118/118), как на витрине и в кошельке (капитан, 2026-10-30)
 const shipHull = h => nftActive() ? Object.assign({}, h, { hp: nftStats.hp, name: nftDef.name })
   : Object.assign({}, h, { hp: BASE_STATS.hp, name: NFT.BASE_SHIP.name });   // база Needlefly: HP = броня 86 (био ×HP капитана больше не действует)
+const hpCap = v => Math.min(+v, hull().hp);   // t3052: the ONE cap for every hp the node sends (HUD / dock / results never show hp > max)
 const hull = () => { const h = shipHull(C.HULLS[S.hull]); return S.psMax > 0 && typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isActive() ? { ...h, hp: S.psMax } : h; };   // t3051: persistent sector: the node's max hp is the hull (HUD never shows hp > max)
 const freshS = () => ({ tgtManual: false, tgtHome: false, cleared: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, wraps: 0, hull: 0, hp: shipHull(C.HULLS[0]).hp, balance: 0, earned: 0, spent: 0, cargo: 0, unloaded: 0, lost: 0, lootCoins: 0,
   wins: 0, losses: 0, looted: 0, aggroCount: 0, hits: 0, kills: 0, dealt: 0, taken: 0, lowWarned: false, lowWarns: 0, dead: false, deaths: 0,
@@ -3127,7 +3128,6 @@ function applyTicketGate() {
   const rh = $('roleHunter'); if (rh) { rh.disabled = g; rh.classList.toggle('gated', g); rh.title = g ? gm : ''; }
   const sb = $('startBtn'); if (sb) { const off = g && ROLE !== 'spectator'; sb.disabled = off; sb.classList.toggle('gated', off); sb.title = off ? gm : ''; }
   const pn = $('payNext'); if (pn && g) pn.style.display = 'none';
-  const bt = $('buyTicketBtn'); if (bt) { if (sp) bt.style.display = 'none'; }   // t2026
   for (const e of document.querySelectorAll('.gateNote')) {
     e.textContent = sp ? gm : g ? globalThis.SpaceHuntI18n.t("m1399",{p0:(GATE_RU),p1:(AUTH ? ' (' + C.short(AUTH.address) + ')' : '')}) : '';   // t2026
     e.style.display = g ? '' : 'none';
@@ -5917,20 +5917,6 @@ async function enterAfterHuntMap(wantId) {
     startSession();
   } finally { enterAfterHuntMap._busy = false; }
 }
-function buyTicketFromResults() {
-  // t1926: fetch /api/hunt-map and rejoin in place. A full page reload left the pending window hung
-  // before main.js could start the wait clock.
-  markBuyTicket();
-  try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}
-  softResetAfterSession();
-  if (ticketGated()) { applyTicketGate(); try { ravenGateUI.open(); } catch (_) {} return; }
-  ROLE = 'hunter';
-  try { $('roleBox').style.display = 'none'; hideMenus(); } catch (_) {}
-  if (flowOn()) { void precheckHunt(); return; }   // t2714u: cluster nodes serve no /api/hunt-map (the map comes with the node welcome): same entry as Play, no 25 s map wait
-  showTicketPending(globalThis.SpaceHuntI18n.t("ticket.pendingMap"));
-  try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}
-  void enterAfterHuntMap();
-}
 function forceSpectatorAtHome(why) {
   clearBuyTicket();
   softResetAfterSession();
@@ -5944,7 +5930,6 @@ function forceSpectatorAtHome(why) {
   log('👁 ' + tip + (why ? ' [' + why + ']' : ''), 'gold');
 }
 function bindSessionResultsBtns() {
-  const buy = $('buyTicketBtn'); if (buy) buy.onclick = buyTicketFromResults;
   const b = $('exitSessionBtn'); if (b) b.onclick = () => { if (net.session && (S.started || S.ended)) exitToSplash(); else exitToMainMenu(); };   // t2370: the modal 'В лобби' uses the same final-leave + hub-chosen + clean reload path as the menu 'Выйти в лобби'
 }
 function cleanStartUrl() {
@@ -5976,6 +5961,11 @@ function exitToMainMenu() {
   try { syncScreen(); } catch (_) {}
 }
 function exitToSplash() {
+  if (net.left && typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isActive() && !exitToSplash._waitAt) {   // t3052: after the final exit (Q) the seat closes only on ps-exit: keep the socket and the exit re-send up to 4 s, then leave
+    exitToSplash._waitAt = performance.now();
+    const tick = () => { if (!(typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isActive()) || performance.now() - exitToSplash._waitAt > 4000) { exitToSplash(); return; } psExitRetry(); setTimeout(tick, 250); };
+    tick(); return;
+  }
   try { if (typeof PS_MODE !== 'undefined' && PS_MODE) PS_MODE.reset(); } catch (_) {}
   try { clearWaitSeat(); } catch (_) {}   // t2497
   clearBuyTicket();
@@ -5983,7 +5973,7 @@ function exitToSplash() {
   hideMenus();
   try { $('summary').style.display = 'none'; } catch (_) {}
   try { document.exitPointerLock && (_selfUnlock = performance.now(), document.exitPointerLock()); } catch (_) {}
-  try { sendExplicitLeave(); } catch (_) {}   // t2714u: never final here
+  if (!net.left) { try { sendExplicitLeave(); } catch (_) {} }   // t2714u: never final here; t3052: no non-final leave after the final one
   try { net.ws && net.ws.close(); } catch (_) {}
   // t761u: экран загрузки (фон хаба + логотип) и сразу в хаб; t1322u: старая CRT-заставка удалена из кода
   if (window.__loadReplay) window.__loadReplay(globalThis.SpaceHuntI18n.t("m0326"), () => pageNav(cleanStartUrl(), 'user'));
@@ -6567,7 +6557,8 @@ function onNet(m) {
       }
       if (hr.grant) { hullGrant = { ...hr.grant, sid: Number(FLOW.sid) || 0 }; const gt = grantText(grantName(hr.grant), hr.grant); if (gt) log('🛡 ' + globalThis.SpaceHuntI18n.t('hull.granted', { p0: grantName(hr.grant), p1: Math.round(hr.grant.hp), p2: Math.round(hr.grant.max) }), 'dim'); }   // t2801: always say which hull the node actually runs
       if (Array.isArray(m.owned)) owned = m.owned.slice();
-      if (hr.hp != null) S.hp = hr.hp; else if (hr.clampToHull) S.hp = Math.min(S.hp, hull().hp);
+      if (hr.grant && hr.grant.max > 0 && typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isActive()) S.psMax = hr.grant.max;   // t3052: node v16 real armor (86 base / NFT hull) is the max in the sector
+      if (hr.hp != null) S.hp = hpCap(hr.hp); else if (hr.clampToHull) S.hp = Math.min(S.hp, hull().hp);
       return;
     }
     case 'welcome': {
@@ -6664,9 +6655,9 @@ function onNet(m) {
         const err=Math.hypot(C.wdelta(S.x,m.x),C.wdelta(S.y,m.y),m.z-S.z); logCorrection(m,err);
         if(err<CORR_SMALL){S.corr={x:m.x,y:m.y,z:m.z,left:CORR_BLEND_S};if(S.pin)S.pin={x:m.x,y:m.y,z:m.z};}   // t2350: small own-ship error: blend 200 ms, keep velocity and camera (no camInit reset)
         else{S.x=m.x;S.y=m.y;S.z=m.z;S.vx=S.vy=S.vz=0;S.auto=null;if(S.pin)S.pin={x:m.x,y:m.y,z:m.z};camInit=false;S.corr=null;}}
-      if(m.hp!=null)S.hp=m.hp; if(m.cargo!=null)S.cargo=m.cargo;return;
+      if(m.hp!=null)S.hp=hpCap(m.hp); if(m.cargo!=null)S.cargo=m.cargo;return;
     }
-    case 'authority-state': if(net.rules?.authority>=2){if(m.hp!=null)S.hp=m.hp;if(m.cargo!=null)S.cargo=m.cargo;if(m.balance!=null)S.balance=m.balance;}return;
+    case 'authority-state': if(net.rules?.authority>=2){if(m.hp!=null)S.hp=hpCap(m.hp);if(m.cargo!=null)S.cargo=m.cargo;if(m.balance!=null)S.balance=m.balance;}return;
     case 'guard-snap': {
       const at=performance.now(),next=new Map();
       for(const e of m.list||[]){const old=net.guardSnap?.get(e.address);next.set(e.address,(e.guards||[]).map((g,i)=>{
@@ -6710,7 +6701,7 @@ function onNet(m) {
       if(net.rules?.authority>=2 && m.by===MY())S.dealt+=m.dmg||0;
       if (m.target === MY()) {
         if (!S.started || S.dead) return;
-        const h = hull(); S.hp = Math.max(0, net.rules?.authority>=2 ? m.hp : Math.min(S.hp,m.hp)); S.hits++; S.taken += m.dmg || 0; dockKey = '';
+        const h = hull(); S.hp = Math.max(0, net.rules?.authority>=2 ? hpCap(m.hp) : Math.min(S.hp,m.hp)); S.hits++; S.taken += m.dmg || 0; dockKey = '';
         { const by = m.kind === 'pve' ? null : peers.get(m.by); flashHull(localHullRoot(), by ? peerPlasmaColor(by) : 0xff5533, 0.2); } sfx('hit', 1, 0.85);
         logMerge('pvpIn', c => globalThis.SpaceHuntI18n.t("m0388",{p0:(m.kind==='pve'?globalThis.SpaceHuntI18n.t("m1063"):globalThis.SpaceHuntI18n.t("m1466",{p0:(pnm(m.by))})),p1:(c),p2:(S.hp),p3:(h.hp)}), 'red');
         if (C.isLowHp(h, S.hp) && !S.lowWarned) { sfx('lowHp'); S.lowWarned = true; S.lowWarns++; }
@@ -6805,7 +6796,7 @@ function onNet(m) {
     case 'phase':
     case 'clock': adoptNetSession(m); applyNetClock(m); return;
     case 'repaired':
-      S.hp = m.hp; S.balance = m.balance; S.repairUsed = true; S.spent += m.cost || 0; S.lowWarned = false; dockKey = '';
+      S.hp = hpCap(m.hp); S.balance = m.balance; S.repairUsed = true; S.spent += m.cost || 0; S.lowWarned = false; dockKey = '';
       log(globalThis.SpaceHuntI18n.t("m0406",{p0:(m.cost),p1:(S.hp),p2:(m.max || hull().hp)}), 'grn'); showFlash(globalThis.SpaceHuntI18n.t("m0407")); return;
     case 'repairDenied': {
       const why = m.why === 'used' ? globalThis.SpaceHuntI18n.t("m0408") : m.why === 'balance' ? globalThis.SpaceHuntI18n.t("m0409",{p0:(m.cost),p1:(m.cargo || 0)}) : m.why === 'dock' ? globalThis.SpaceHuntI18n.t("m0410") : m.why === 'full' ? globalThis.SpaceHuntI18n.t("m0411") : m.why === 'phase' ? globalThis.SpaceHuntI18n.t("m0412") : globalThis.SpaceHuntI18n.t("m0413");
@@ -7969,6 +7960,7 @@ function drawSonar(cx, cyy, RR, X, Y, inCone) {
   let best = null;
   for (const n of world.treasures) { const tr = n.treasure; if (!tr || tr.coins <= 0) continue; const r = rel(navPt(n)); if (!best || r.d < best.d) best = { n, d: r.d, r }; }
   if (!best) return;
+  if (best.d > RADAR_TREASURE_RANGE_U && typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isActive()) return;   // t3052: beyond the fog in the persistent sector the hot/cold sonar (drawRadar) owns the hint
   const L = shipLocal(best.r.dx, best.r.dy, best.r.dz);
   let ang; if (inCone(L)) ang = Math.atan2(Y(L.v) - cyy, X(L.h) - cx); else ang = Math.atan2(-L.c, L.b);
   if (!isFinite(ang)) return;
@@ -8065,6 +8057,10 @@ function initRadarLegend() {
   }
   el.dataset.ready = '1';
 }
+// t3052: hot/cold sonar for persistent treasure beyond LOOT_FOG_U (captain 21.12): >25k 7.0 s / 3.0 s, 15-25k 4.5 s / 3.0 s, 10-15k 2.5 s / 1.8 s (period / visible)
+function psSonarCadence(d) { return d > 25000 ? { period: 7, vis: 3 } : d > 15000 ? { period: 4.5, vis: 3 } : { period: 2.5, vis: 1.8 }; }
+let psSonarBand = null, psSonarStart = 0;
+function psSonarT0(sc) { if (psSonarBand !== sc.period) { psSonarBand = sc.period; psSonarStart = performance.now() / 1000; } return psSonarStart; }   // a new band starts with a pulse
 function drawRadar() {
   if (!rctx) return;
   const W = radC.width, cx = W / 2, cyy = W / 2, RR = W / 2 - 2, RI = RR - 4, t = performance.now() / 1000;
@@ -8111,7 +8107,8 @@ function drawRadar() {
   rctx.shadowBlur = 0; rctx.globalAlpha = 1;
   // клады: в конусе — золотая точка + пульс; вне конуса (но в дальности) — шеврон у края круга
   let best = null;
-  for (const n of world.treasures) { const tr = n.treasure; if (!tr || tr.coins <= 0) continue; const r = rel(navPt(n)); if (r.d > Rt) continue;
+  let far = null; const psFar = typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isActive();   // t3052: the persistent node spawns treasure 30-35k from every ship (beyond the 10k radar fog): hot/cold sonar to the nearest one
+  for (const n of world.treasures) { const tr = n.treasure; if (!tr || tr.coins <= 0) continue; const r = rel(navPt(n)); if (r.d > Rt) { if (psFar && (!far || r.d < far.r.d)) far = { n, r }; continue; }
     const L = shipLocal(r.dx, r.dy, r.dz), on = inCone(L);
     if (!best || r.d < best.r.d) best = { n, r, L, on };
     if (on) { const x = X(L.h), y = Y(L.v), s = sz(r.d) + 0.8, ph = ((t + (C.fnv1a(n.address) % 97) / 97 * 0.3) % RADAR_PULSE) / RADAR_PULSE, a = alphaAt(x, y);
@@ -8119,9 +8116,15 @@ function drawRadar() {
       rctx.fillStyle = '#ffd34d'; rctx.beginPath(); rctx.arc(x, y, s, 0, 7); rctx.fill();
       if (n === S.target) { rctx.strokeStyle = '#ffd75a'; rctx.lineWidth = 1; rctx.strokeRect(x - s - 3, y - s - 3, 2 * s + 6, 2 * s + 6); } rctx.globalAlpha = 1; }
   }
+  if (!best && far) {   // t3052: hot/cold sonar beyond the fog (no dot, no permanent chevron): ring wave + chevron, faster when closer
+    const sc = psSonarCadence(far.r.d), ph = (t - psSonarT0(sc)) % sc.period;
+    if (ph <= sc.vis) { const q = ph / sc.vis;
+      for (const lag of [0, 0.25]) { const k = q - lag; if (k <= 0 || k >= 1) continue; rctx.strokeStyle = 'rgba(255,215,90,' + ((1 - k) * 0.9) + ')'; rctx.lineWidth = 2.5 - k; rctx.beginPath(); rctx.arc(cx, cyy, k * RR, 0, 7); rctx.stroke(); }
+      best = { n: far.n, r: far.r, L: shipLocal(far.r.dx, far.r.dy, far.r.dz), on: false, sonar: true }; }
+  }
   if (best && !best.on) {   // ближайший клад вне конуса — мигающий шеврон по направлению
     const L = best.L, ang = Math.atan2(-L.c, L.b), m = RR - 9;
-    const x = cx + Math.cos(ang) * m, y = cyy + Math.sin(ang) * m, aPulse = 0.45 + 0.55 * Math.abs(Math.sin(t * Math.PI * 2 / RADAR_PULSE)), a = aPulse * (sweepAng == null ? 1 : 0.65 + 0.35 * alphaAt(x, y));
+    const x = cx + Math.cos(ang) * m, y = cyy + Math.sin(ang) * m, aPulse = best.sonar ? 1 : 0.45 + 0.55 * Math.abs(Math.sin(t * Math.PI * 2 / RADAR_PULSE)), a = best.sonar ? 1 : aPulse * (sweepAng == null ? 1 : 0.65 + 0.35 * alphaAt(x, y));
     rctx.save(); rctx.translate(x, y); rctx.rotate(ang); rctx.fillStyle = `rgba(255,215,90,${a})`;
     rctx.beginPath(); rctx.moveTo(6, 0); rctx.lineTo(-4, -5); rctx.lineTo(-1, 0); rctx.lineTo(-4, 5); rctx.closePath(); rctx.fill(); rctx.restore();
   }
@@ -8187,7 +8190,7 @@ function clockModel() {
 }
 function renderSessionClock() {
   const el = $('sessionClock'); if (!el) return;
-  const m = ($('authBox') && $('authBox').style.display === 'flex') ? null : clockModel(), disp = m ? 'flex' : 'none';
+  const mm = $('mainMenu'), m = (($('authBox') && $('authBox').style.display === 'flex') || (mm && mm.style.display === 'flex')) ? null : clockModel(), disp = m ? 'flex' : 'none';   // t3052: no timer chip over the main menu (it covered the «game lives on its own» panel)
   if (el.style.display !== disp) el.style.display = disp;
   if (!m) return;
   const cls = m.cls.trim();
@@ -9055,7 +9058,7 @@ function psExitRetry() {   // t3048: ONE owner of the exit re-send: after the fi
 psExitRetry._n = 0;
 function psHp(you) {   // t3051: hp + max from the node (ps-welcome / ps-state), hp never above max
   if (!you) return; if (Number.isFinite(you.max) && you.max > 0) S.psMax = you.max;
-  if (Number.isFinite(you.hp)) S.hp = Math.min(you.hp, hull().hp);
+  if (Number.isFinite(you.hp)) S.hp = hpCap(you.hp);
 }
 const PS_HUD = (() => { let prev = null; return (text, warn, extract) => { const el = $('sessionClockTime'), box = $('sessionClock'), lb = $('sessionClockLabel');
     if (!el) return;
