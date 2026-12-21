@@ -19,8 +19,8 @@ export function createPersistentClient({ onAppear, onExit, onRefused, onWait, hu
       for (const t of m.treasures || []) {
         seen.add(t.address);
         const prev = st.drawn.treasures.get(t.address);
-        if (!prev || prev.coins !== t.coins || prev.guards !== t.guards || !!prev.jackpot !== !!t.jackpot) H.setTreasure(t);
-        st.drawn.treasures.set(t.address, { coins: t.coins, guards: t.guards, jackpot: !!t.jackpot });
+        if (prev && prev.coins === t.coins && prev.guards === t.guards && !!prev.jackpot === !!t.jackpot) continue;
+        if (H.setTreasure(t) !== false) st.drawn.treasures.set(t.address, { coins: t.coins, guards: t.guards, jackpot: !!t.jackpot });   // t3051: a treasure the map could not place yet is retried on the next ps-state (never marked drawn)
       }
       for (const a of [...st.drawn.treasures.keys()]) if (!seen.has(a)) { H.clearTreasure(a); st.drawn.treasures.delete(a); }
       const dk = JSON.stringify([m.seed || null, (m.tempDocks || []).map(d => [d.address, d.x, d.y]).sort()]);

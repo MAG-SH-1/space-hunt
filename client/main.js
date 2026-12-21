@@ -46,7 +46,7 @@ import { CAM_ZOOM_DEFAULT, CAM_ZOOM_MIN, CAM_ZOOM_MAX, wheelZoom, smoothZoom, pu
 import { lootCapsuleMesh, updateLootCapsule, pulseLootCapsules } from './loot-capsule.js';
 import { attachAppearance } from './appearance-v2.mjs?v=t2995-persistent-v1';
 import { attachGuardAppearance, appearing as psGuardAppearing } from './appearance-guards.mjs?v=t3006-guards-v1';   // captain 18.12 18:43
-import { createPersistentClient, createPersistentModeController } from './persistent-protocol.mjs?v=t2995-persistent-v1-t3032v8-t3048v1';   // persistent sector client protocol (inert until the node sends ps-* messages)   // persistent sector: variant 2 appearance for new treasures and temporary docks   // t819u: клад = 3D-капсула B «Кристалл» (процедурно)
+import { createPersistentClient, createPersistentModeController } from './persistent-protocol.mjs?v=t2995-persistent-v1-t3032v8-t3048v1-t3051v1';   // persistent sector client protocol (inert until the node sends ps-* messages)   // persistent sector: variant 2 appearance for new treasures and temporary docks   // t819u: клад = 3D-капсула B «Кристалл» (процедурно)
 import { eyeSurfaceTextures, eyeAtmosphereMaterial } from './eye-planet.js?v=t1697-eyeglow-v1';   // t803u: детальная вращающаяся поверхность Eye (процедурно)   // стражи клада: процедурный 3D-корпус Wardspike (эскиз A)
 const C = window.Cosmos, L = C.L;
 // t760u: значки UI — SVG из спрайта #icoSprite (index.html) вместо эмодзи; icons(html) меняет глыфы в готовом HTML, setIco(el, text) — для простого текста (экранирует)
@@ -2472,7 +2472,7 @@ let orbitYaw = 0, orbitPitch = 0;
 // NFT-корпус: HP = «Броня» карточки NFT (Scarab 118 → 118/118), как на витрине и в кошельке (капитан, 2026-10-30)
 const shipHull = h => nftActive() ? Object.assign({}, h, { hp: nftStats.hp, name: nftDef.name })
   : Object.assign({}, h, { hp: BASE_STATS.hp, name: NFT.BASE_SHIP.name });   // база Needlefly: HP = броня 86 (био ×HP капитана больше не действует)
-const hull = () => shipHull(C.HULLS[S.hull]);
+const hull = () => { const h = shipHull(C.HULLS[S.hull]); return S.psMax > 0 && typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isActive() ? { ...h, hp: S.psMax } : h; };   // t3051: persistent sector: the node's max hp is the hull (HUD never shows hp > max)
 const freshS = () => ({ tgtManual: false, tgtHome: false, cleared: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, wraps: 0, hull: 0, hp: shipHull(C.HULLS[0]).hp, balance: 0, earned: 0, spent: 0, cargo: 0, unloaded: 0, lost: 0, lootCoins: 0,
   wins: 0, losses: 0, looted: 0, aggroCount: 0, hits: 0, kills: 0, dealt: 0, taken: 0, lowWarned: false, lowWarns: 0, dead: false, deaths: 0,
   started: false, ended: false, target: null, auto: null, log: [], startedAt: 0, repairUsed: false, role: 'hunter', phase: null, clock: null });
@@ -3215,16 +3215,17 @@ function paidLiveSocket(ck) {
 }
 // t3047: persistent sector: the node itself lists the seat (/api/persistent players, kept fresh by the cluster bridge). A refreshed tab has no flow seat (the hunt-room
 //   of a persistent sector shows no paid seats), so this is the resume proof for «my ship is in the sector».
-function psSeatListed() {
+function psMyRow() {   // t3051: my own row in the node's /api/persistent players (play / extract), else null
   try {
     const ps = globalThis.__shPersistent, me = typeof MY === 'function' ? MY() : '';
-    return !!(ps && ps.enabled === true && me && Array.isArray(ps.players) && ps.players.some(p => p && p.address === me && (p.state === 'play' || p.state === 'extract')));
-  } catch (_) { return false; }
+    return (ps && ps.enabled === true && me && Array.isArray(ps.players) && ps.players.find(p => p && p.address === me && (p.state === 'play' || p.state === 'extract'))) || null;
+  } catch (_) { return null; }
 }
+function psSeatListed() { return !!psMyRow(); }
 var psResumeSince = 0;   // t3050: stamp of a persistent entry that still waits for its ps-welcome
 function psLatchOk() { return !isPsMode() && !(globalThis.SH_CLUSTER && globalThis.__shPersistent === undefined); }   // t3050: the local paid-seat latch (flow seat / hunt-room) counts only when the node says there is NO persistent sector; unknown yet = wait
 function psDropLatch() {   // t3050: ps-exit / reset / leave: no stale resume flag or dead flow seat survives in this tab
-  psResumeSince = 0;
+  psResumeSince = 0; S.psMax = 0;   // t3051: the node's max hp ends with the seat
   try { sessionStorage.removeItem('hunt.resuming'); sessionStorage.removeItem('sh.flowSeat.v1'); } catch (_) {}
   try { FLOW.seat.left = true; } catch (_) {}
 }
@@ -8155,6 +8156,8 @@ function clockModel() {
       const ms = Math.max(0, you.leftMs || 0);
       return { lb: ex ? 'EXTRACT' : globalThis.SpaceHuntI18n.t("m0504"), ms, cls: 'live ' + (ex || you.warn ? 'red' : ''), frac: ms / (ex ? extMs : playMs), psText: (you.warn ? '⚠ ' : '') + text.replace('EXTRACT ', '') };
     }
+    const row = S.started && !S.ended ? psMyRow() : null;   // t3051: seated (node lists my row) but no ps-welcome yet: honest «Connecting…» with the node's own time left
+    if (row) { const ms = Math.max(0, Number(row.leftMs) || 0); return { lb: globalThis.SpaceHuntI18n.t('ps.connecting'), ms, cls: 'live', frac: ms / C.HUNT_MS, psText: fmtClk(ms) }; }
     return null;   // persistent mode in lobby/hub: no legacy LOBBY/VERIFY countdown chip
   }
   const R = net.rules || {}, huntMs = R.huntMs || C.HUNT_MS, ext = R.extractMs != null ? R.extractMs : C.EXTRACT_MS, lob = R.lobbyMs != null ? R.lobbyMs : C.LOBBY_MS, ver = R.verifyMs != null ? R.verifyMs : C.VERIFY_MS;
@@ -9050,6 +9053,10 @@ function psExitRetry() {   // t3048: ONE owner of the exit re-send: after the fi
   try { netSend({ t: 'leave', final: true, why: 'exit' }, true); } catch (_) {}
 }
 psExitRetry._n = 0;
+function psHp(you) {   // t3051: hp + max from the node (ps-welcome / ps-state), hp never above max
+  if (!you) return; if (Number.isFinite(you.max) && you.max > 0) S.psMax = you.max;
+  if (Number.isFinite(you.hp)) S.hp = Math.min(you.hp, hull().hp);
+}
 const PS_HUD = (() => { let prev = null; return (text, warn, extract) => { const el = $('sessionClockTime'), box = $('sessionClock'), lb = $('sessionClockLabel');
     if (!el) return;
     if (text) { if (prev == null) prev = el.textContent; el.textContent = text; el.style.color = warn ? '#ff3344' : ''; if (box) box.classList.toggle('ps-warn', !!warn); if (lb && extract != null) lb.textContent = extract ? 'EXTRACT' : (lb.dataset.psKeep ||= lb.textContent); }
@@ -9076,7 +9083,7 @@ PS_MODE = createPersistentModeController({
       psResumeSince = 0; try { sessionStorage.removeItem('hunt.resuming'); } catch (_) {}   // t3050: welcome arrived, the flag is spent
       // t3049: the server's own position/hp/cargo AFTER startSession (its spawnAt(HOME) would overwrite them): a re-attached seat continues where the node has the ship
       if (you && [you.x, you.y, you.z].every(Number.isFinite)) { S.x = you.x; S.y = you.y; S.z = you.z || 0; S.vx = S.vy = S.vz = 0; S.pin = { x: S.x, y: S.y, z: S.z }; camInit = false; }
-      if (you && Number.isFinite(you.hp)) S.hp = you.hp;
+      psHp(you);
       if (you && Number.isFinite(you.cargo)) S.cargo = you.cargo;
       if (you && Number.isFinite(you.balance)) S.balance = you.balance;
       psExitRetry._n = 0;
@@ -9096,7 +9103,7 @@ PS_MODE = createPersistentModeController({
       if (S.role === 'hunter' && !S.ended) S.phase = phase;
       if (Number.isFinite(you.cargo)) S.cargo = you.cargo;
       if (Number.isFinite(you.balance)) S.balance = you.balance;
-      if (Number.isFinite(you.hp)) S.hp = you.hp;
+      psHp(you);
       PS_HUD((you.warn ? '⚠ ' : '') + text.replace('EXTRACT ', ''), !!you.warn || you.state === 'extract', you.state === 'extract');
       try { syncScreen(); } catch (_) {}
     },
@@ -9156,7 +9163,8 @@ const psHooks = {
   me: () => MY(),
   welcome(m) { PS_MODE.enter(m); },
   setTreasure(t) {
-    const n = world.byAddr[t.address]; if (!n) return;
+    const n = world.byAddr[t.address]; if (!n) { psHooks._missT = psHooks._missT || new Set(); if (!psHooks._missT.has(t.address)) { psHooks._missT.add(t.address); try { console.warn('[ps] treasure ' + t.address + ': no such star on this map (seed ' + world.seed + '); shown once the map has it'); } catch (_) {} } return false; }
+    if (psHooks._missT) psHooks._missT.delete(t.address);
     const per = n.type === 'blacklist' ? 5 : n.type === 'softflag' ? 4 : 3;
     n.treasure = { coins: t.coins, coins0: t.coins0 ?? t.coins, guards: t.guards, guards0: t.guards, perGuard: per + Math.floor((t.coins0 ?? t.coins) / 60), attempts: 0,
       ...(t.jackpot ? { jackpot: true, guardHp: GUARD_HP * (t.guardHpX || 2) } : {}) };

@@ -83,7 +83,8 @@ export const TICKET_XAH = 10;
 export function clusterStats(h, price = TICKET_XAH) {
   const c = h && h.cluster; if (!c || typeof c !== 'object' || !Number.isFinite(Number(c.bankXah))) return h;
   const bank = Number(c.bankXah), st = { ...(h.stats || {}), placed: bank, bank, bankUnit: 'xah', bankSource: 'ledger', hookV05: false };
-  { const pm = potModel({ seats: c.seats, bankXah: c.bankXah, gameXah: c.gameXah }, Number(price) || TICKET_XAH);   // t2714u: ONE pot = tickets + floor(G) before B, bank after B
+  const psOn = !!(globalThis.__shPersistent && globalThis.__shPersistent.enabled === true);   // t3051: the persistent sector has no per-slot ticket seats: the pot is the sector pool on the ledger (gameXah), never seats x 10 of the slot that opens next
+  { const pm = potModel({ seats: psOn ? 0 : c.seats, bankXah: c.bankXah, gameXah: c.gameXah }, Number(price) || TICKET_XAH);   // t2714u: ONE pot = tickets + floor(G) before B, bank after B
     st.potXah = pm.potXah; st.ticketsXah = pm.ticketsXah; st.treasuryXah = pm.carriedXah; }   // t2655 C: before B, B = floor(gameXah) (hook moves whole XAH only)
   if (PHASE[h.phase]) st.phase = PHASE[h.phase];   // snapshot says 'idle' -> main.js would treat the lobby as an empty map and zero both lines
   if (Number.isFinite(Number(c.seats))) st.paid = Number(c.seats);
