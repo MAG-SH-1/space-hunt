@@ -6858,7 +6858,7 @@ function onNet(m) {
       sfx('ticketOk');
       // t1057u: билет в лобби после гибели — снимаем spectator/death UI, полный корпус, роль pending
       const lobby = S.phase === 'lobby' || S.phase === 'verify';
-      const nodeHunter = !lobby && FLOW.seatHunter(m.session || m.sid);   // t2721u v3: the phase machine owns 'node-confirmed hunter' (welcome you/seat incl. ev-feed resumed/handover; 'locked' revokes). The S.*/net.you mirror is gone: after exitToMainMenu it was stale and a late ticket-ok downgraded the rejoined hunter to pendingority; the bridge's ticket-ok says 'pending' for any paid seat
+      const nodeHunter = !lobby && (FLOW.seatHunter(m.session || m.sid) || (typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isPaidHunter(S.ended)));   // t2721u v3: the phase machine owns 'node-confirmed hunter' (welcome you/seat incl. ev-feed resumed/handover; 'locked' revokes). The S.*/net.you mirror is gone: after exitToMainMenu it was stale and a late ticket-ok downgraded the rejoined hunter to pendingority; the bridge's ticket-ok says 'pending' for any paid seat
       if (!nodeHunter && (lobby || m.role === 'pending' || m.role === 'hunter')) {
         clearDeathSpectateUI({ fullHp: true, forceBannerHide: true, role: m.role || (lobby ? 'pending' : S.role) });
         if (m.you && m.you.max) { try { S.hp = Math.min(hull().hp, m.you.hp != null && m.you.hp > 0 ? m.you.hp : hull().hp); } catch (_) {} }
@@ -9097,6 +9097,8 @@ PS_MODE = createPersistentModeController({
       S.role = role; S.phase = phase; S.ended = false; S.dead = false; S.cleared = false;
       net.lastSent = ''; try { sendState(true); } catch (_) {}   // t3053: push current position to the new leader at once
       try { hideTicket(); } catch (_) {}
+      try { clearBuyTicket(); } catch (_) {}
+      try { hideMenus(); } catch (_) {}
       try { cloakHuntView(false); } catch (_) {}
       try { window.__hubBg && window.__hubBg.set(false); } catch (_) {}
       try { document.body.classList.remove('huntwait', 'huntwait-boot'); } catch (_) {}

@@ -257,7 +257,7 @@ export class HuntBridge {
       if (!this.live && this.hr.capacity && !(this.ps && this.ps.enabled)) this.deliver({ t: 'seat-capacity', current: this.hr.capacity, next: null });   // t3049: the persistent sector has no classic seat cap (hunt-room 1/1 raised the «Sector full» modal on refresh)
       if (this.live) { const st = clusterStats(this.hr).stats; if (st && this.hr.cluster) this.deliver({ ...st, t: 'stats' }); }   // t2283: in-hunt bank row
       if (this.ps && this.ps.enabled) {
-        const isSpec = !!(this.join && this.join.role === 'spectator');
+        const isSpec = !!(this.join && (this.join.spectate === true || this.join.role === 'spectator'));
         // t3047: a refreshed tab: this tab's stored paid seat, else the sid the node itself lists my seat under (/api/persistent: my row in players, sales sid)
         const mine = !!(this.address && Array.isArray(this.ps.players) && this.ps.players.some(p => p && p.address === this.address && (p.state === 'play' || p.state === 'extract')));
         const psSid = this.seatSid || (this.paid || (this.paid = this.loadPaid()) || {}).sid || (mine ? (this.ps.salesSid || this.ps.lastSid || null) : null);
