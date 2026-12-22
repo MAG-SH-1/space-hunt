@@ -46,7 +46,7 @@ import { CAM_ZOOM_DEFAULT, CAM_ZOOM_MIN, CAM_ZOOM_MAX, wheelZoom, smoothZoom, pu
 import { lootCapsuleMesh, updateLootCapsule, pulseLootCapsules } from './loot-capsule.js';
 import { attachAppearance } from './appearance-v2.mjs?v=t2995-persistent-v1';
 import { attachGuardAppearance, appearing as psGuardAppearing } from './appearance-guards.mjs?v=t3006-guards-v1';   // captain 18.12 18:43
-import { createPersistentClient, createPersistentModeController } from './persistent-protocol.mjs?v=t2995-persistent-v1-t3032v8-t3048v1-t3051v1';   // persistent sector client protocol (inert until the node sends ps-* messages)   // persistent sector: variant 2 appearance for new treasures and temporary docks   // t819u: клад = 3D-капсула B «Кристалл» (процедурно)
+import { createPersistentClient, createPersistentModeController } from './persistent-protocol.mjs?v=t2995-persistent-v1-t3032v8-t3048v1-t3051v1-t3053v1';   // persistent sector client protocol (inert until the node sends ps-* messages)   // persistent sector: variant 2 appearance for new treasures and temporary docks   // t819u: клад = 3D-капсула B «Кристалл» (процедурно)
 import { eyeSurfaceTextures, eyeAtmosphereMaterial } from './eye-planet.js?v=t1697-eyeglow-v1';   // t803u: детальная вращающаяся поверхность Eye (процедурно)   // стражи клада: процедурный 3D-корпус Wardspike (эскиз A)
 const C = window.Cosmos, L = C.L;
 // t760u: значки UI — SVG из спрайта #icoSprite (index.html) вместо эмодзи; icons(html) меняет глыфы в готовом HTML, setIco(el, text) — для простого текста (экранирует)
@@ -2457,7 +2457,7 @@ function applyNftShipSkin(id) {
   nftDef = def; nftShot = def ? NFT.shotProfile(def.id) : null; nftStats = def ? NFT.statsOf(def.id) : null;
   if (def) { nftMesh = NFT.buildNftShip(def.id); shipNft.add(nftMesh); }
   shipOwner = def ? (AUTH && AUTH.address) || null : null;
-  applyLocalShipSkin(); dockKey = ''; if (net.ok) sendState(true);
+  applyLocalShipSkin(); dockKey = ''; if ($('mmShipName')) $('mmShipName').textContent = def ? def.name : NFT.BASE_SHIP.name; mmHullCard(); if (net.ok) sendState(true);
   return def ? def.id : 0;
 }
 
@@ -3200,13 +3200,16 @@ async function fetchRoomClock() {
 const HUB_CHOSEN_KEY = 'hunt.hubChosen', HUB_CHOSEN_TTL = 45 * 60 * 1000;
 let paidEnterBusy = false, paidEnterAt = 0;
 function markHubChosen() {
-  const v = { session: (net && net.session) || (ticketClk && ticketClk.session) || null, at: Date.now() };
+  const ps = typeof isPsMode === 'function' ? isPsMode() : !!(globalThis.__shPersistent && globalThis.__shPersistent.enabled);
+  const v = { session: (net && net.session) || (ticketClk && ticketClk.session) || null, ps, at: Date.now() };
   try { sessionStorage.setItem(HUB_CHOSEN_KEY, JSON.stringify(v)); } catch (_) {}
 }
 function clearHubChosen() { try { sessionStorage.removeItem(HUB_CHOSEN_KEY); } catch (_) {} }
 function hubChosenFor(session) {
   let v = null; try { v = JSON.parse(sessionStorage.getItem(HUB_CHOSEN_KEY) || 'null'); } catch (_) {}
   if (!v || !(Date.now() - (+v.at || 0) < HUB_CHOSEN_TTL)) return false;
+  const ps = typeof isPsMode === 'function' ? isPsMode() : !!(globalThis.__shPersistent && globalThis.__shPersistent.enabled);
+  if (v.ps && ps) return true;   // t3053: persistent-mode hub choice survives FLOW.sid advancing
   return !v.session || !session || sessSame(v.session, session);   // t2631
 }
 // сокет сектора ещё жив (сервер держит нас охотником), а клиент вне сессии — по нашему билету этой сессии
@@ -3334,6 +3337,7 @@ for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', '
   e.stopPropagation(); if (e.cancelable && ev !== 'touchstart') e.preventDefault();
 }, { capture: true, passive: false });
 function showMainMenu() {
+  try { const sum = $('summary'); if (sum) sum.style.display = 'none'; } catch (_) {}
   try { refreshVersionBadge(); } catch (_) {}
 
   refreshMintReadiness();
@@ -4299,6 +4303,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) attack(); }
   if (e.code === 'KeyM') toggleMode();
   if (e.code === 'Escape') {
+    const sum = $('summary'); if (sum && sum.style.display === 'flex') return;
     const auth = $('authBox');
     if (!(auth && auth.style.display === 'flex')) {
       e.preventDefault();
@@ -5530,15 +5535,10 @@ function onSessionEnd(m) {
     (m.cargoBanked ? globalThis.SpaceHuntI18n.t("m0292",{p0:(m.cargoBanked)})+" " : '');
   const payAmt = minePay && (minePay.drops != null || minePay.balance != null) ? payoutCoinsOf(minePay, S.balance) : S.balance;
   // t1541u: variant A — coin + payout on the face, extra lines under Details
-  $('sumtxt').innerHTML = icons(sessionResultsPanelHtml(
+  openSummaryModal(sessionResultsPanelHtml(
     (why ? "<p class=\"dim\">"+escT(why)+"</p>" : "") + bankLine + payLine +
     "<p class=\"dim\">"+(globalThis.SpaceHuntI18n.ht("m0294",{p0:(DEBUG ? (" "+globalThis.SpaceHuntI18n.ht("m1444")+" ")+"<b>?skipLobby=1</b>." : '')}))+"</p>",
     payAmt));
-  try { const d = $('dock'); if (d) d.style.display = 'none'; } catch (_) {}
-  dockKey = '';
-  $('summary').style.display = 'flex'; bindSessionResultsBtns(); releaseLookForMenu(); startResultsHuntWatch();
-  try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}   // t1650u: lobby bg at once, do not wait for the 150 ms poll
-  try { syncScreen(); } catch (_) {}   // t1869u: drop inhunt/touch immediately — hubbg would skip the 3D frame that used to do it
   const nodePay = nodePayoutState(minePay);   // t2800: the node's payout status (pending/paid/failed + tx/rTx) is the source when present — no ledger scan
   const endTx = nodePay ? nodePay.link : payoutTxidOf(minePay);
   const needLedger = !nodePay && !endTx;   // t2640 hole 8: synthetic expired end and pending payouts — read the public ledger (old node: no status)
@@ -5929,6 +5929,16 @@ function forceSpectatorAtHome(why) {
   showFlash('<span class="gold">👁 ' + tip + '</span>'); flashT = 5;
   log('👁 ' + tip + (why ? ' [' + why + ']' : ''), 'gold');
 }
+function openSummaryModal(html) {   // t3053: single owner for opening #summary (always hides menus & death panel first)
+  $('sumtxt').innerHTML = icons(html);
+  try { const d = $('dock'); if (d) d.style.display = 'none'; } catch (_) {}
+  dockKey = '';
+  hideMenus();
+  hideDeathPanel();
+  $('summary').style.display = 'flex'; bindSessionResultsBtns(); releaseLookForMenu(); startResultsHuntWatch();
+  try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}   // t1650u: lobby bg at once, do not wait for the 150 ms poll
+  try { syncScreen(); } catch (_) {}   // t1869u: drop inhunt/touch immediately — hubbg would skip the 3D frame that used to do it
+}
 function bindSessionResultsBtns() {
   const b = $('exitSessionBtn'); if (b) b.onclick = () => { if (net.session && (S.started || S.ended)) exitToSplash(); else exitToMainMenu(); };   // t2370: the modal 'В лобби' uses the same final-leave + hub-chosen + clean reload path as the menu 'Выйти в лобби'
 }
@@ -5966,12 +5976,15 @@ function exitToSplash() {
     const tick = () => { if (!(typeof PS_MODE !== 'undefined' && PS_MODE && PS_MODE.isActive()) || performance.now() - exitToSplash._waitAt > 4000) { exitToSplash(); return; } psExitRetry(); setTimeout(tick, 250); };
     tick(); return;
   }
+  exitToSplash._waitAt = 0;
   try { if (typeof PS_MODE !== 'undefined' && PS_MODE) PS_MODE.reset(); } catch (_) {}
   try { clearWaitSeat(); } catch (_) {}   // t2497
   clearBuyTicket();
   markHubChosen();   // t1378u
   hideMenus();
+  try { hideTicket(); } catch (_) {}
   try { $('summary').style.display = 'none'; } catch (_) {}
+  try { const clk = $('sessionClock'); if (clk) clk.style.display = 'none'; } catch (_) {}
   try { document.exitPointerLock && (_selfUnlock = performance.now(), document.exitPointerLock()); } catch (_) {}
   if (!net.left) { try { sendExplicitLeave(); } catch (_) {} }   // t2714u: never final here; t3052: no non-final leave after the final one
   try { net.ws && net.ws.close(); } catch (_) {}
@@ -6015,12 +6028,7 @@ function finishDockExit(why, dk0) {
     ? "<p class=\"dim\">"+(globalThis.SpaceHuntI18n.ht("m0329"))+"</p>"
     : "<p class=\"dim\">"+(globalThis.SpaceHuntI18n.ht("m0330",{p0:(S.balance),p1:(S.cargo > 0 ? globalThis.SpaceHuntI18n.t("m1450",{p0:(S.cargo)}) : '')}))+"</p>";
   // t1541u: variant A
-  $('sumtxt').innerHTML = icons(sessionResultsPanelHtml((where ? "<p class=\"dim\">"+where+"</p>" : '') + note, S.balance, { sub: globalThis.SpaceHuntI18n.t("hud.results.subExit") }));
-  try { const d = $('dock'); if (d) d.style.display = 'none'; } catch (_) {}
-  dockKey = '';
-  $('summary').style.display = 'flex'; bindSessionResultsBtns(); releaseLookForMenu(); startResultsHuntWatch();
-  try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}   // t1650u: lobby bg at once, do not wait for the 150 ms poll
-  try { syncScreen(); } catch (_) {}
+  openSummaryModal(sessionResultsPanelHtml((where ? "<p class=\"dim\">"+where+"</p>" : '') + note, S.balance, { sub: globalThis.SpaceHuntI18n.t("hud.results.subExit") }));
 }
 
 // ---------- онлайн-охота воронов (PvP) ----------
@@ -6507,12 +6515,7 @@ function localTimeoutEnd() {
   log(globalThis.SpaceHuntI18n.t("m0366",{p0:(S.cleared ? globalThis.SpaceHuntI18n.t("m1458") : globalThis.SpaceHuntI18n.t("m1459")),p1:(left),p2:(cargo),p3:(S.balance)}), 'gold');
   // t1106u: соло/офлайн конец — те же итоги и кнопки
   // t1541u: variant A
-  $('sumtxt').innerHTML = icons(sessionResultsPanelHtml("<p class=\"dim\">"+whyEnd+"</p>" + globalThis.SpaceHuntI18n.t("m0367",{p0:(left),p1:(stars),p2:(cargo)}), S.balance));
-  try { const d = $('dock'); if (d) d.style.display = 'none'; } catch (_) {}
-  dockKey = '';
-  $('summary').style.display = 'flex'; bindSessionResultsBtns(); releaseLookForMenu(); startResultsHuntWatch();
-  try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}   // t1650u: lobby bg at once, do not wait for the 150 ms poll
-  try { syncScreen(); } catch (_) {}
+  openSummaryModal(sessionResultsPanelHtml("<p class=\"dim\">"+whyEnd+"</p>" + globalThis.SpaceHuntI18n.t("m0367",{p0:(left),p1:(stars),p2:(cargo)}), S.balance));
 }
 // t1227u: reload into the room map (bounded: RMx.RELOAD_MAX per RELOAD_WINDOW_MS, then a manual button — never a loop).
 function roomMapReload(why, m) {
@@ -6674,7 +6677,7 @@ function onNet(m) {
     case 'plasma-rel': {const age=net.clockOffset==null?0:Math.max(0,Math.min(.25,(performance.now()-net.clockOffset-m.serverAt)/1000));plasmaUI.release(m,age);return;}   // t1181 v3
     case 'plasma-end': plasmaUI.end(m);return;
     case 'plasma-plan': net.volleyPlan.append(m);return;
-    case 'fire-rejected': if(m.connectionRef===net.connectionRef&&m.round===net.session){if(net.volleyPlan.recover(m.plan,m.requestSeq,net.seq))plasmaUI.clearPredictions();}return;
+    case 'fire-rejected': if(m.connectionRef===net.connectionRef&&(m.round===net.session||(typeof PS_MODE!=='undefined'&&PS_MODE&&PS_MODE.isActive()&&m.round==='ps'))){if(net.volleyPlan.recover(m.plan,m.requestSeq,net.seq))plasmaUI.clearPredictions();}return;
     case 'clock-sync': {const now=performance.now(),rtt=now-m.clientAt;if(rtt>=0&&rtt<10000&&rtt<=net.clockRtt){net.clockRtt=rtt;net.clockOffset=(m.clientAt+now)/2-m.serverTime;}return;}
     case 'stats': net.stats = m; renderStats(); return;
     case 'maintenance': try{dispatchEvent(new CustomEvent('spacehunt-maintenance',{detail:{mode:m.mode,newHunts:m.newHunts,gameOpen:true}}));}catch{} return;   // t1193u: drain banner on/off (closing arrives as reject code maintenance)
@@ -7149,6 +7152,7 @@ function releaseTicketCover(uncloak) {
 function offerTicketForPlayer(m) {
   if (ROLE !== 'hunter' || !net.ok || ticketGated()) return;
   if (flowOn() && FLOW.paidHere() && FLOW.phase !== FPH.END) return;   // t2714u: a paid player never gets a ticket card (no «ticket for next hunt»)
+  if (m && m.hub && (psSeatListed() || hubChosenFor(m.session || (FLOW && FLOW.sid ? 'S' + FLOW.sid : null)))) return;   // t3053: never auto-request ticket from hub welcome when seat is listed or lobby was chosen
   const live = !!(m.rules && m.rules.liveTickets);
   const box = $('ticketBox');
   const pending = payPending || (box && box.style.display === 'flex' && (box.dataset.state === 'pending' || box.dataset.state === 'denied' || box.dataset.state === 'closed-sales'));
@@ -9091,6 +9095,7 @@ PS_MODE = createPersistentModeController({
       if (you && Number.isFinite(you.balance)) S.balance = you.balance;
       psExitRetry._n = 0;
       S.role = role; S.phase = phase; S.ended = false; S.dead = false; S.cleared = false;
+      net.lastSent = ''; try { sendState(true); } catch (_) {}   // t3053: push current position to the new leader at once
       try { hideTicket(); } catch (_) {}
       try { cloakHuntView(false); } catch (_) {}
       try { window.__hubBg && window.__hubBg.set(false); } catch (_) {}
@@ -9121,12 +9126,7 @@ PS_MODE = createPersistentModeController({
         S.ended = true; S.phase = 'end'; S.vx = S.vy = S.vz = 0;
         const amt = Number.isFinite(m.paid) ? m.paid : S.balance;
         const note = '<p class="dim">' + globalThis.SpaceHuntI18n.ht("m0330", { p0: amt, p1: (m.lost > 0 ? globalThis.SpaceHuntI18n.t("m1450", { p0: m.lost }) : '') }) + '</p>';
-        $('sumtxt').innerHTML = icons(sessionResultsPanelHtml(note, amt, { sub: globalThis.SpaceHuntI18n.t("hud.results.subExit") }));
-        try { const d = $('dock'); if (d) d.style.display = 'none'; } catch (_) {}
-        dockKey = '';
-        box.style.display = 'flex'; bindSessionResultsBtns(); releaseLookForMenu(); startResultsHuntWatch();
-        try { window.__hubBg && window.__hubBg.set(true); } catch (_) {}
-        try { syncScreen(); } catch (_) {}
+        openSummaryModal(sessionResultsPanelHtml(note, amt, { sub: globalThis.SpaceHuntI18n.t("hud.results.subExit") }));
       }
       const pay = m.payout;
       if (pay && typeof pay === 'object') {
@@ -9181,7 +9181,7 @@ const psHooks = {
     const docks = (list || []).map(d => d.address);
     const want = seed || world.seed;
     const key = JSON.stringify([want, docks.slice().sort()]);
-    if (psHooks._mapKey === key) return;
+    if (psHooks._mapKey === key) { for (const d of list || []) { const n = world.byAddr[d.address]; if (n && Number.isFinite(d.x)) { n.x = d.x; n.y = d.y; n.z = d.z || 0; } } return; }
     psHooks._mapKey = key;
     const keep = { x: S.x, y: S.y, z: S.z };
     try { await applyRoomMapInPlace({ ok: true, map: applyTempDocks(sm, docks), seed: want, mapId: WORLD_ID.mapId, docks }); } catch (e) { try { console.error('[ps] map', e); } catch (_) {} }

@@ -36,7 +36,7 @@ export function createPersistentClient({ onAppear, onExit, onRefused, onWait, hu
   }
   function handle(m) {
     if (!m || typeof m.t !== 'string' || !m.t.startsWith('ps-')) return false;
-    if (m.t === 'ps-welcome') { st.active = true; st.spectator = !!m.spectator; st.waiting = null; st.sid = m.sid ?? null; st.timers = m.timers || null; st.state = m; st.you = m.you || m.me || null; st.exit = null; if (H) H.welcome(m); draw({ ...m, you: st.you }); }
+    if (m.t === 'ps-welcome') { st.active = true; st.spectator = !!m.spectator; st.waiting = null; st.sid = m.sid ?? null; st.timers = m.timers || null; st.you = m.you || m.me || null; st.state = { ...m, you: st.you }; st.exit = null; st.drawn.treasures.clear(); st.drawn.docks = ''; if (H) H.welcome(m); draw(st.state); }
     else if (m.t === 'ps-state') { if (!st.active) return true; st.state = m; st.you = m.you || null; draw(m); if (hud && st.you) try { hud(st.you, st.timers); } catch (_) {} }
     else if (m.t === 'ps-appear') { try { onAppear && onAppear(m); } catch (_) {} if (H) try { H.appear(m); } catch (_) {} }
     else if (m.t === 'ps-appear-list') { for (const e of m.list || []) { try { onAppear && onAppear(e); } catch (_) {} if (H) try { H.appear(e); } catch (_) {} } }
