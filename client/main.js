@@ -6671,13 +6671,14 @@ function onNet(m) {
     case 'npc-fire': spawnVisBolt(m.x,m.y,m.z,m.vx,m.vy,m.vz,m.target,m.kind,Math.max(0,(m.in||0)/1000));return;
     case 'plasma': {
       const own=m.from===MY();if(own&&m.connectionRef!==net.connectionRef)return;
+      const round=(typeof PS_MODE!=='undefined'&&PS_MODE&&PS_MODE.isActive()&&m.round==='ps')?net.session:m.round;
       const age=net.clockOffset==null?0:Math.max(0,Math.min(.25,(performance.now()-net.clockOffset-m.serverAt)/1000));
-      plasmaUI.accept({...m,own},age);return;
+      plasmaUI.accept({...m,round,own},age);return;
     }
-    case 'plasma-rel': {const age=net.clockOffset==null?0:Math.max(0,Math.min(.25,(performance.now()-net.clockOffset-m.serverAt)/1000));plasmaUI.release(m,age);return;}   // t1181 v3
-    case 'plasma-end': plasmaUI.end(m);return;
+    case 'plasma-rel': {const round=(typeof PS_MODE!=='undefined'&&PS_MODE&&PS_MODE.isActive()&&m.round==='ps')?net.session:m.round;const age=net.clockOffset==null?0:Math.max(0,Math.min(.25,(performance.now()-net.clockOffset-m.serverAt)/1000));plasmaUI.release({...m,round},age);return;}   // t1181 v3 + t3055 ps round
+    case 'plasma-end': {const round=(typeof PS_MODE!=='undefined'&&PS_MODE&&PS_MODE.isActive()&&m.round==='ps')?net.session:m.round;plasmaUI.end({...m,round});return;}
     case 'plasma-plan': net.volleyPlan.append(m);return;
-    case 'fire-rejected': if(m.connectionRef===net.connectionRef&&(m.round===net.session||(typeof PS_MODE!=='undefined'&&PS_MODE&&PS_MODE.isActive()&&m.round==='ps'))){if(net.volleyPlan.recover(m.plan,m.requestSeq,net.seq))plasmaUI.clearPredictions();}return;
+    case 'fire-rejected': if(m.connectionRef===net.connectionRef&&(m.round===net.session||(typeof PS_MODE!=='undefined'&&PS_MODE&&PS_MODE.isActive()&&m.round==='ps'))){const rec=net.volleyPlan.recover(m.plan,m.requestSeq,net.seq);if(!rec&&m.plan&&Number.isSafeInteger(m.plan.start)&&m.plan.start!==net.volleyPlan.next){net.volleyPlan.merge(m.plan,true);}if(rec||m.plan)plasmaUI.clearPredictions();net.fireRejects=(net.fireRejects||0)+1;try{console.warn('[fire-rejected]',m.why||'volley',m.requestSeq);}catch{}}return;
     case 'clock-sync': {const now=performance.now(),rtt=now-m.clientAt;if(rtt>=0&&rtt<10000&&rtt<=net.clockRtt){net.clockRtt=rtt;net.clockOffset=(m.clientAt+now)/2-m.serverTime;}return;}
     case 'stats': net.stats = m; renderStats(); return;
     case 'maintenance': try{dispatchEvent(new CustomEvent('spacehunt-maintenance',{detail:{mode:m.mode,newHunts:m.newHunts,gameOpen:true}}));}catch{} return;   // t1193u: drain banner on/off (closing arrives as reject code maintenance)
@@ -9201,7 +9202,13 @@ const psHooks = {
     applyRoamSnap(snap, false, Math.round(Math.sqrt(list.length)));
     list.forEach((o, i) => { if (wasDead[i] && o.alive && PS_GUARDS) PS_GUARDS.startRoamer(o.k); });
   },
-  you(you, timers, text) { PS_MODE.sync(you, timers, text); },
+  you(you, timers, text) {
+    PS_MODE.sync(you, timers, text);
+    const cl = PS_CLIENT && PS_CLIENT.state && PS_CLIENT.state.state && PS_CLIENT.state.state.cluster;
+    const deg = !!(cl && (cl.quorumOk === false || cl.stalled === true));
+    if (deg && !psHooks._degShown) { psHooks._degShown = true; try { showFlash('Кластер не синхронизирован — бой остановлен'); } catch (_) {} }
+    else if (!deg && psHooks._degShown) { psHooks._degShown = false; }
+  },
   appear(e) {
     if (e.t === 'roam-appear' && PS_GUARDS) PS_GUARDS.startRoamer(e.k);
     if (['plasma', 'plasma-rel', 'plasma-end', 'plasma-plan', 'fire-rejected', 'npc-fire', 'hurt', 'kill', 'guard-snap', 'authority-state'].includes(e.t)) { try { onNet({ ...e }); } catch (_) {} return; }   // server combat -> existing handlers

@@ -180,6 +180,7 @@ export class ClusterSocket {
     if (m.t === 'roamers' || m.t === 'pstate') return this.deliver(m);   // t2283 smooth: node ship snapshot with server velocity
     if (m.t === 'ps-welcome') {
       this.fails = 0; this.live = true; this.psMode = true; this.leader = m.node || this.leader;
+      this.label.welcomed(m);
       this.open(); this.status('live', { node: m.node || null, sid: m.sid ?? this.sid, you: m.you || m.me || null, ps: true, spectator: !!m.spectator });
       this.deliver(m);
       if (this.lostAt) { this.stats.lastSwitchMs = Date.now() - this.lostAt; this.lostAt = 0; }
@@ -229,7 +230,7 @@ export class ClusterSocket {
       }
       return; }
     const theirs = m.seq; const out = { ...m };
-    if (theirs != null || m.epoch != null) { Object.assign(out, this.label.next()); if (theirs != null) { this.seqMap.set(out.seq, theirs); if (m.t === 'fire' && Number.isSafeInteger(m.volleyIndex)) { this.volleyMap.set(out.seq, m.volleyIndex); if (this.volleyMap.size > 512) this.volleyMap.delete(this.volleyMap.keys().next().value); } if (this.seqMap.size > 512) this.seqMap.delete(this.seqMap.keys().next().value); } }
+    if (theirs != null || m.epoch != null) { Object.assign(out, this.label.next()); if (theirs != null) { this.seqMap.set(out.seq, theirs); if ((m.t === 'fire' || (m.t === 'ps' && m.k === 'fire')) && Number.isSafeInteger(m.volleyIndex)) { this.volleyMap.set(out.seq, m.volleyIndex); if (this.volleyMap.size > 512) this.volleyMap.delete(this.volleyMap.keys().next().value); } if (this.seqMap.size > 512) this.seqMap.delete(this.seqMap.keys().next().value); } }
     out.c = this.label.conn; this.signed(out); if (out.t === 'ps' && out.k === 'exit') this.leaving = this.chain;
   }
   flushQueue() { const q = this.queue, now = Date.now(); this.queue = []; this.queueing = false; for (const x of q) if (x.k || now - x.at < 3000) this.send(x.str); }
